@@ -1,8 +1,8 @@
 # VIPER-AI – Roadmap
 
-**Stand:** 2026-10-24
+**Stand:** 2026-12-02
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.0.0 (24.10.2026)
+**Erreicht:** VIPER-AI v1.1.0 (02.12.2026)
 **Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -27,6 +27,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | Architektur-Bereinigung | erledigt | ein Runtime-Root aus `runtime_paths.py`, Host/Origin-Prüfung für schreibende Web-Aufrufe |
 | M7 Task-Wahrheit in VIPER, Windows und Linux | erledigt, produktiv seit 24.10.2026 | `viper_ai/tasks`: Definitionen in VIPER, Backends Windows-Aufgabenplanung und systemd-Benutzer-Timer; CLI und Web gegen dieselbe Verwaltung |
 | **v1.0.0** | **erreicht (24.10.2026)** | erster stabiler Release: Web-only, kein Qt, kein APScheduler, Task-Wahrheit in VIPER, Windows und Linux |
+| **v1.1.0** | **erreicht (02.12.2026)** | mehrere Depots (Cash, Strategien, Swing-Kampagnen je Depot), Bewertungskennzahlen aus eigenen Daten mit automatischer Datenpflege, EUR-FX-Triangulation |
 
 ## Leitlinien
 
@@ -361,7 +362,7 @@ manuell starten, unter Windows und Linux. Keine zweite Task-Wahrheit außerhalb 
 
 Offen, nicht Teil von v1.0.0:
 
-- Produktion auf das Paket v1.0.0 aktualisieren (läuft mit Commit `708515b`, fachlich gleicher Code, Paketversion noch `0.6.0`).
+- Produktion auf das Paket v1.1.0 aktualisieren (lief zuletzt dokumentiert mit Commit `708515b`, Paketversion `0.6.0`), mit den Migrationen aus [CHANGELOG.md, 1.1.0 „Upgrade“](CHANGELOG.md#110---2026-12-02).
 - Einmaliger EZB-Backfill in der Produktionsdatenbank für die vollständige Depothistorie (M3b) – nur nach Freigabe.
 - Linux-Backend bisher nur unter WSL Debian mit systemd geprüft, nicht im Dauerbetrieb.
 - Tabellen `scheduled_job` / `job_run` des verworfenen M3a liegen ungelesen in der Produktionsdatenbank; kein Schema-Rückbau geplant.

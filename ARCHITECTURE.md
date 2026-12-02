@@ -1,7 +1,7 @@
 # VIPER-AI – Architektur
 
-**Stand:** 2026-10-24
-**Release:** VIPER-AI v1.0.0
+**Stand:** 2026-12-02
+**Release:** VIPER-AI v1.1.0
 
 Dieses Dokument beschreibt die Gesamtarchitektur, den tatsächlichen Ist-Stand und das Ziel der Roadmap ([ROADMAP.md](ROADMAP.md)).
 Abschnitt 2 beschreibt nur, was im Code existiert; Abschnitte 3 bis 6 beschreiben das Ziel und sagen jeweils, was davon umgesetzt ist.

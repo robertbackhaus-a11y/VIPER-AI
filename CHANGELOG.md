@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
+Several depots, valuation multiples from VIPER's own data and their automatic completion, EUR FX triangulation.
+
+### Upgrade
+- Update the installation (README, "Update"), then run the additive migrations against the database, each first as a dry run and then with `--write`: `Migrate-TradingAnalysisCases.py` (schema version 2), `Migrate-TradingPortfolios.py`, `Migrate-TradingPortfolioCash.py`, `Migrate-TradingPortfolioStrategies.py` (the three portfolio migrations make their own backup copy), `Migrate-TradingValuationMetrics.py` and `Migrate-TradingFundamentalsCompletion.py` (`viper-ai run <script> [--write]`).
+- `viper-ai tasks deploy`: the FX task also loads CNY and NZD, the Fundamentals task runs `Refresh-TradingFundamentals.py --write` ("Fundamentals + Valuation").
+- Optional, to fill the valuation at once instead of at the next Sunday run: `viper-ai run Refresh-TradingFundamentals.py --write`.
+
 ### Added
 - FX: `fx_resolver.resolve_fx_rate` triangulates a pair of two non-EUR currencies through EUR (`SOURCE -> EUR -> TARGET`, e.g. USD->AUD, CNY->USD, NZD->AUD) when both stored ECB EUR rates exist on the same ECB day within the usual age limit; a direct EUR pair is resolved as before, there is no other intermediate currency and no longer chain, and the source reads `ECB via EUR`. A currency without ECB rates (TWD) stays a gap. The ECB backfill and its task also load CNY and NZD.
 - Several portfolios (depots) in the one trading database, kept apart and evaluated together. New table `portfolio` (id, name, description, active, created_at), `transactions.portfolio_id`, positions per portfolio and security in `portfolio_position`; `positions` is now a view that adds up all portfolios per security, so every existing reader keeps working. Security master data, prices, FX, fundamentals, news and the watchlist stay global (strategies and Swing campaigns per depot: see below). One convention for every read (`portfolio_scope.scope`): a connection is given a portfolio context (an id = one depot, none = "Gesamt", all active depots consolidated); the same security in several depots is added up with its cost basis. Migration `Migrate-TradingPortfolios.py` (dry run by default, `--write` with a backup copy): the existing data become the default depot "Main" (id 1), the external id is unique per depot, `analysis_case.portfolio_id` records the context of an analysis; the migration verifies that the positions, the transactions and the totals are unchanged.

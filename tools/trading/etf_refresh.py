@@ -10,8 +10,10 @@ Files (``universe`` next to ``sector_map_v1.json``; git-ignored, protected from 
 
 Sources, one strict parser per provider format (no generic heuristic; a changed format is an error, never a guess):
 
-* iShares (XUSE, IS3N): ``<product page>/latest-holdings.csv`` -- the published CSV with the 12 columns ``Ticker, Name, Sector, Asset Class, Market Value, Weight (%),
-  Notional Value, Shares, Price, Location, Exchange, Market Currency``; the sector allocation is the ``exposureBreakdowns.sector`` block of the product page (its JSON).
+* iShares (XUSE, IS3N): the holdings CSV of the product page's "Download Holdings" button, ``varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document``
+  (``component=holdings``, ``portfolioId=<product id>``, empty ``asOfDate`` = the latest) -- the published CSV with the 12 columns ``Ticker, Name, Sector, Asset Class,
+  Market Value, Weight (%), Notional Value, Shares, Price, Location, Exchange, Market Currency``; the sector allocation is the ``exposureBreakdowns.sector`` block of the product
+  page (its JSON).  The ``<product page>/latest-holdings.csv`` the page still names in its metadata answers 400 ``Unknown site: uk`` since the page rebuild of November 2026.
 * Invesco (SPXS): ``dng-api.invesco.com .../holdings/index?idType=isin`` -- the benchmark composition of the swap (S&P 500), NOT ``holdings/fund`` (the collateral basket).
   Its weights add up to more than 100 % (coarse rounding); they are stored as published, never normalised (the excess is the rounding drift of ``effective_exposure``: a
   reconciliation item, never a company).  Invesco publishes no structured sector allocation (only the factsheet PDF), so the look-through entry of SPXS is not refreshed here.
@@ -95,14 +97,23 @@ class EtfSpec:
         return self.format == "ishares"
 
 
+ISHARES_HOLDINGS_URL = ("https://www.ishares.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ISHARES"
+                        "&targetSite=ishares-uk&locale=en_GB&portfolioId={portfolio_id}&userType=individual&asOfDate=&component=holdings")
+
+
+def ishares_holdings_url(portfolio_id: str) -> str:
+    """The URL the "Download Holdings" button of an iShares UK product page calls (``portfolio_id`` = the number in the product page URL); the answer is the holdings CSV."""
+    if not portfolio_id.isdigit():
+        raise ValueError(f"an iShares portfolio id is a number, not {portfolio_id!r}")
+    return ISHARES_HOLDINGS_URL.format(portfolio_id=portfolio_id)
+
+
 SPECS: tuple[EtfSpec, ...] = (
     EtfSpec("IE000R4ZNTN3", "XUSE", "iShares MSCI World ex-USA UCITS ETF USD Acc", "iShares (BlackRock)", eh.PHYSICAL, "ishares",
-            "https://www.ishares.com/uk/individual/en/products/340748/ishares-msci-world-ex-usa-ucits-etf/latest-holdings.csv",
-            "https://www.ishares.com/uk/individual/en/products/340748/ishares-msci-world-ex-usa-ucits-etf/latest-holdings.csv (full holdings file)",
+            ishares_holdings_url("340748"), ishares_holdings_url("340748") + " (full holdings file, Download Holdings of the product page)",
             "https://www.ishares.com/uk/individual/en/products/340748/ishares-msci-world-ex-usa-ucits-etf", "https://www.ishares.com/uk/individual/en/products/340748/ishares-msci-world-ex-usa-ucits-etf", ("XUSE",)),
     EtfSpec("IE00BKM4GZ66", "IS3N", "iShares Core MSCI EM IMI UCITS ETF USD Acc", "iShares (BlackRock)", eh.PHYSICAL, "ishares",
-            "https://www.ishares.com/uk/individual/en/products/264659/ishares-msci-emerging-markets-imi-ucits-etf/latest-holdings.csv",
-            "https://www.ishares.com/uk/individual/en/products/264659/ishares-msci-emerging-markets-imi-ucits-etf/latest-holdings.csv (full holdings file)",
+            ishares_holdings_url("264659"), ishares_holdings_url("264659") + " (full holdings file, Download Holdings of the product page)",
             "https://www.ishares.com/uk/individual/en/products/264659/ishares-msci-emerging-markets-imi-ucits-etf", "https://www.ishares.com/uk/individual/en/products/264659/ishares-msci-emerging-markets-imi-ucits-etf", ("EIMI", "IS3N")),
     EtfSpec("IE00B3YCGJ38", "SPXS", "Invesco S&P 500 UCITS ETF Acc", "Invesco", eh.SYNTHETIC_INDEX, "invesco",
             "https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/holdings/index?idType=isin",

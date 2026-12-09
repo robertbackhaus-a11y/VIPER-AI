@@ -241,7 +241,7 @@ ETF_STATUS_TEXT = {"MISSING": "fehlt", "INVALID": "ungültig"}
 
 
 def build_etf_rows(freshness: Optional[Mapping[str, Any]], now: Optional[datetime] = None) -> tuple[list[list[str]], list[str]]:
-    """``(rows, levels)`` of the small ETF table under the tasks: the six datasets, each with its stand, age and verdict.  The SPXS sector allocation says "manuell" and shows
+    """``(rows, levels)`` of the small ETF table under the tasks: the six datasets, each with its stand, age and verdict.  A manually kept sector allocation (none at present) says "manuell" and shows
     its date and age; it never turns the task red."""
     now = now or datetime.now()
     payload = freshness if isinstance(freshness, Mapping) and freshness.get("ok") is not False else None
@@ -251,7 +251,7 @@ def build_etf_rows(freshness: Optional[Mapping[str, Any]], now: Optional[datetim
     for d in tm.etf_datasets(facts, now):
         if d.manual:
             status = "manuell gepflegt" + (" – älter als die Grenze der Loader" if d.level != tm.UNKNOWN and d.age_days is not None and d.age_days > int(facts.get("stale_after_days") or 120) else "")
-            note = "Invesco veröffentlicht die Sektorverteilung nur als Factsheet-PDF; wird nicht automatisch aktualisiert"
+            note = "keine strukturierte Quelle; wird nicht automatisch aktualisiert"
             level = "warning" if d.age_days is not None and d.age_days > tm.MANUAL_FRESH_D else ""
         else:
             status = ETF_STATUS_TEXT.get(d.status) or tm.LEVEL_TEXT[d.level]

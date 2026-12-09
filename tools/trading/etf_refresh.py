@@ -16,7 +16,8 @@ Sources, one strict parser per provider format (no generic heuristic; a changed 
   page (its JSON).  The ``<product page>/latest-holdings.csv`` the page still names in its metadata answers 400 ``Unknown site: uk`` since the page rebuild of November 2026.
 * Invesco (SPXS): ``dng-api.invesco.com .../holdings/index?idType=isin`` -- the benchmark composition of the swap (S&P 500), NOT ``holdings/fund`` (the collateral basket).
   Its weights add up to more than 100 % (coarse rounding); they are stored as published, never normalised (the excess is the rounding drift of ``effective_exposure``: a
-  reconciliation item, never a company).  Invesco publishes no structured sector allocation (only the factsheet PDF), so the look-through entry of SPXS is not refreshed here.
+  reconciliation item, never a company).  The sector allocation is the index side of ``weightedHoldings/index?breakdown=sector`` (the sector chart of the product page; the
+  same date as ``holdings/index``), never ``weightedHoldings/fund`` (the collateral basket); Invesco's ``other`` is stored as ``Others`` (it does not say which sectors).
 
 Rows that cannot carry exposure are not stored: a NON-equity row (FX forward, cash, future, money market ...) whose published weight is exactly 0 contributes nothing to the
 effective exposure, to the "other" part of the fund or to the sum of the published weights, so dropping it changes no figure (the provider's raw row count, the stored count and the
@@ -90,11 +91,12 @@ class EtfSpec:
     page_url: Optional[str] = None  # iShares: the product page (sector allocation)
     page_source: Optional[str] = None
     page_tickers: tuple[str, ...] = ()  # the tickers the product page names in its title (the UK page of IS3N says EIMI, the London listing)
+    sector_url: Optional[str] = None  # Invesco: the structured sector breakdown (iShares reads it from ``page_url``)
 
     @property
     def sector_automated(self) -> bool:
-        """Only iShares publishes the sector allocation in a structured form; Invesco's exists as a factsheet PDF only (maintained by hand)."""
-        return self.format == "ishares"
+        """Whether the sector allocation is refreshed here: iShares from the product page, Invesco from its sector breakdown."""
+        return bool(self.page_url if self.format == "ishares" else self.sector_url)
 
 
 ISHARES_HOLDINGS_URL = ("https://www.ishares.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ISHARES"
@@ -117,10 +119,17 @@ SPECS: tuple[EtfSpec, ...] = (
             "https://www.ishares.com/uk/individual/en/products/264659/ishares-msci-emerging-markets-imi-ucits-etf", "https://www.ishares.com/uk/individual/en/products/264659/ishares-msci-emerging-markets-imi-ucits-etf", ("EIMI", "IS3N")),
     EtfSpec("IE00B3YCGJ38", "SPXS", "Invesco S&P 500 UCITS ETF Acc", "Invesco", eh.SYNTHETIC_INDEX, "invesco",
             "https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/holdings/index?idType=isin",
-            "https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/holdings/index?idType=isin (benchmark composition of the swap, S&P 500; NOT the collateral basket holdings/fund)"),
+            "https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/holdings/index?idType=isin (benchmark composition of the swap, S&P 500; NOT the collateral basket holdings/fund)",
+            page_source="https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/weightedHoldings/index (sector breakdown of the swap's benchmark, S&P 500; NOT weightedHoldings/fund)",
+            sector_url=("https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/weightedHoldings/index?idType=isin&breakdown=sector&productCode=ETF"
+                        "&replicationMethod=Synthetic&assetType=Equity")),
 )
 INVESCO_FUND_URL = "https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/{isin}?idType=isin"
 INVESCO_NAME_PART = "S&P 500"
+# Invesco's sector keys -> the GICS names the look-through and the mapping file use (as in the factsheet); an unknown key is a format change, never a guess
+INVESCO_SECTORS = {"informationTechnology": "Information Technology", "financials": "Financials", "healthCare": "Health Care", "communicationServices": "Communication Services",
+                   "consumerDiscretionary": "Consumer Discretionary", "industrials": "Industrials", "consumerStaples": "Consumer Staples", "energy": "Energy",
+                   "utilities": "Utilities", "materials": "Materials", "realEstate": "Real Estate", "other": "Others"}
 
 Fetcher = Callable[[str], bytes]
 
@@ -245,6 +254,36 @@ def parse_invesco_identity(raw: bytes, isin: str) -> str:
     except (ValueError, KeyError, TypeError) as exc:
         raise RefreshError("FORMAT_CHANGED", "the share class answer has no shareClassFullName") from exc
     return name
+
+
+def parse_invesco_sectors(raw: bytes, isin: str) -> tuple[str, dict[str, float]]:
+    """``(as_of, {sector: %})`` of the Invesco ``weightedHoldings/index?breakdown=sector`` answer: ``{"isin", "effectiveDate", "holdingWeights": [{name, value}]}``
+    (served as ``text/csv`` but JSON).  Without its filter parameters Invesco answers ``{}``: that is a format error, not an empty fund."""
+    try:
+        payload = json.loads(_text(raw))
+    except ValueError as exc:
+        raise RefreshError("FORMAT_CHANGED", "the sector answer is not JSON") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("holdingWeights"), list) or not isinstance(payload.get("effectiveDate"), str):
+        raise RefreshError("FORMAT_CHANGED", "expected an object with 'effectiveDate' and 'holdingWeights'")
+    if str(payload.get("isin") or "").upper() != isin:
+        raise RefreshError("NOT_THE_FUND", f"the sector answer is for {payload.get('isin')!r}, not {isin}")
+    try:
+        as_of = date.fromisoformat(payload["effectiveDate"][:10]).isoformat()
+    except ValueError as exc:
+        raise RefreshError("FORMAT_CHANGED", f"unreadable effectiveDate {payload['effectiveDate']!r}") from exc
+    sectors: dict[str, float] = {}
+    for item in payload["holdingWeights"]:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or isinstance(item.get("value"), bool) or not isinstance(item.get("value"), (int, float)):
+            raise RefreshError("FORMAT_CHANGED", "a sector row is not (name, number)")
+        name = INVESCO_SECTORS.get(item["name"])
+        if name is None:
+            raise RefreshError("FORMAT_CHANGED", f"unknown Invesco sector {item['name']!r}")
+        if name in sectors:
+            raise RefreshError("DUPLICATE", f"sector {name!r} occurs twice")
+        sectors[name] = float(item["value"])
+    if not sectors:
+        raise RefreshError("EMPTY", "the sector list is empty")
+    return as_of, sectors
 
 
 def parse_ishares_sectors(raw: bytes, tickers: tuple[str, ...]) -> tuple[str, dict[str, float]]:
@@ -500,7 +539,7 @@ def refresh(universe_dir: Path, *, write: bool = False, what: Iterable[str] = (H
         style = _style(text) if text else ({"separators": (",", ":"), "ensure_ascii": False} if kind == HOLDINGS else {"indent": 2, "ensure_ascii": False})
         refreshed: set[str] = set()
         for spec in chosen:
-            if kind == LOOKTHROUGH and spec.format != "ishares":
+            if kind == LOOKTHROUGH and not spec.sector_automated:
                 continue  # reported below as NOT_AUTOMATED
             old = (stored or {}).get("etfs", {}).get(spec.isin)
             row: dict[str, Any] = {"etf": spec.symbol, "isin": spec.isin, "dataset": kind, "provider": spec.provider, "source": spec.holdings_source if kind == HOLDINGS else spec.page_source,
@@ -533,11 +572,11 @@ def refresh(universe_dir: Path, *, write: bool = False, what: Iterable[str] = (H
             refreshed.add(spec.isin)
         if kind == LOOKTHROUGH:
             for spec in chosen:
-                if spec.format == "invesco":
+                if not spec.sector_automated:
                     old = (stored or {}).get("etfs", {}).get(spec.isin)
                     age = (today - date.fromisoformat(old["as_of"])).days if old and old.get("as_of") else None
                     report["etfs"].append({"etf": spec.symbol, "isin": spec.isin, "dataset": kind, "provider": spec.provider, "status": "NOT_AUTOMATED", "errors": [], "written": False,
-                                           "warnings": ["NO_STRUCTURED_SOURCE: Invesco publishes the sector allocation only in the factsheet PDF; the stored entry is kept"
+                                           "warnings": ["NO_STRUCTURED_SOURCE: no structured sector allocation is known for this ETF; the stored entry is kept"
                                                         + (f" (as of {old['as_of']}, {age} days old)" if old else " (there is none)")], "as_of": old.get("as_of") if old else None})
         info: dict[str, Any] = {"written": False, "refreshed": sorted(refreshed), "backup": None, "error": None, "bytes_before": len(text.encode("utf-8")) if text else 0,
                                 "bytes_after": len(_dump(payload, style).encode("utf-8")) if refreshed else (len(text.encode("utf-8")) if text else 0)}
@@ -627,11 +666,15 @@ def _build_entry(spec: EtfSpec, kind: str, old: Optional[dict[str, Any]], fetche
             entry["omitted_zero_weight_rows"] = omitted
         entry["holdings"] = holdings
     else:
-        if spec.format != "ishares" or not spec.page_url:
+        if not spec.sector_automated:
             raise RefreshError("NOT_AUTOMATED", "no structured source")
-        as_of, sectors = parse_ishares_sectors(fetcher(spec.page_url), spec.page_tickers or (spec.symbol,))
+        if spec.format == "ishares":
+            as_of, sectors = parse_ishares_sectors(fetcher(spec.page_url), spec.page_tickers or (spec.symbol,))
+            source = f"{spec.page_source} (exposure breakdown, sector, as of {_long_date(as_of)})"
+        else:
+            as_of, sectors = parse_invesco_sectors(fetcher(spec.sector_url), spec.isin)
+            source = f"{spec.page_source} (as of {_long_date(as_of)})"
         errors, warnings = validate_sectors(spec, as_of, sectors, old, today)
-        entry = {"name": name, "provider": spec.provider, "as_of": as_of,
-                 "source": f"{spec.page_source} (exposure breakdown, sector, as of {_long_date(as_of)})", "sectors": sectors}
+        entry = {"name": name, "provider": spec.provider, "as_of": as_of, "source": source, "sectors": sectors}
     entry["_errors"], entry["_warnings"] = errors, warnings
     return entry

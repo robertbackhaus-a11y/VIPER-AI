@@ -5,6 +5,9 @@
 ### Fixed
 - ETF data refresh: the XUSE and IS3N holdings download failed with HTTP 400 since 2026-11-15 (every weekly run ended PARTIAL, exit code 3, the stored holdings stayed at 2026-11-05). iShares rebuilt its product pages; the `<product page>/latest-holdings.csv` they still name in their metadata answers `400 Unknown site: uk`, whatever the headers. The holdings now come from the endpoint the page's "Download Holdings" button calls (`varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?...&portfolioId=<product id>&asOfDate=&component=holdings`), which returns the same 12-column CSV; parser, validation and the sector allocation from the product page are unchanged.
 
+### Changed
+- ETF data refresh: the SPXS sector allocation is refreshed automatically from Invesco's structured sector breakdown of the swap's benchmark (`weightedHoldings/index?breakdown=sector&productCode=ETF&replicationMethod=Synthetic&assetType=Equity`, never `weightedHoldings/fund`, the collateral basket) instead of being kept by hand from the factsheet PDF; Invesco's `other` is stored as `Others` (unmapped, as before). Its stand is the same as `holdings/index` (Invesco publishes the index side several weeks late; on 2026-12-09: 2026-10-23 instead of the factsheet's 2026-07-31). The Tasks page no longer shows it as manual.
+
 ## [1.1.0] - 2026-12-02
 
 Several depots, valuation multiples from VIPER's own data and their automatic completion, EUR FX triangulation.

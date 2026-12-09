@@ -89,8 +89,8 @@ def report(module: Any, directory: Path) -> dict[str, Any]:
 
 def etf_data(universe_dir: Optional[Path] = None, today: Optional[date] = None) -> dict[str, Any]:
     """The stand of the private ETF files per ETF and dataset (holdings, sector allocation) as the loaders judge it: ``APPLIED`` / ``STALE`` (older than the loaders' own limit,
-    ``stale_after_days``, which is not defined here) / ``MISSING`` / ``INVALID``.  ``manual`` marks a dataset that is not refreshed automatically (the SPXS sector allocation exists
-    only as a factsheet PDF)."""
+    ``stale_after_days``, which is not defined here) / ``MISSING`` / ``INVALID``.  ``manual`` marks a dataset that is not refreshed automatically (``EtfSpec.sector_automated``; at
+    present every dataset is refreshed)."""
     import json
 
     import etf_holdings as eh

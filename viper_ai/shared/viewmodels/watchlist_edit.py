@@ -20,7 +20,8 @@ from .watchlist import ActionMessage, WatchRow, sector_text, strategy_text
 STRATEGY_OPTIONS: list[tuple[str, Optional[str]]] = [("Keine", None), ("Swing", "swing"), ("Long-Term", "long_term")]
 EDITABLE_VALUES = {None, "swing", "long_term"}
 STRATEGY_SUCCESS = {"STRATEGY_SET", "STRATEGY_REMOVED", "UNCHANGED"}
-HELD_HINT = "Bei einer gehaltenen Position kann die Strategie hier nicht geändert werden."
+HELD_HINT = "Bei einer gehaltenen Position wird die Strategie auf der Seite Portfolio im jeweiligen Depot geändert."
+TOTAL_HINT = "In der Gesamtansicht ist die Strategie nicht änderbar (sie kann je Depot verschieden sein); bitte oben ein Depot wählen."
 OTHER_HINT = "Dieser Strategiewert wird hier nicht bearbeitet."
 PENDING_TEXT = "Geändert"
 PENDING_TIP = "Noch nicht gespeichert: „Änderung übernehmen“ speichert, „Änderung verwerfen“ macht die Änderung rückgängig."
@@ -30,7 +31,10 @@ MESSAGE_TEXT = {
     "STRATEGY_REMOVED": "Strategie entfernt.",
     "UNCHANGED": "Die Strategie war bereits so gesetzt.",
     "BLOCKED_HELD_POSITION": "Strategie kann bei einer gehaltenen Position nicht geändert werden.",
-    "BLOCKED_ACTIVE_CAMPAIGN": "Strategie kann bei einer aktiven Campaign nicht geändert werden.",
+    "BLOCKED_ACTIVE_CAMPAIGN": "Für das Wertpapier läuft eine offene Swing-Kampagne; die Strategie wird nur zusammen mit dem Abschluss der Kampagne geändert. Es wurde nichts geändert.",
+    "BLOCKED_HELD_REQUIRES_STRATEGY": "Eine gehaltene Position braucht eine Strategie (Swing oder Long-Term); es wurde nichts geändert.",
+    "SWING_CAMPAIGN_REQUIRED": "Eine gehaltene Swing-Position braucht eine offene Swing-Kampagne; der Wechsel ist nur zusammen mit dem Start der Kampagne möglich. Es wurde nichts geändert.",
+    "CAMPAIGN_INITIALIZATION_REQUIRED": "Die Swing-Kampagne lässt sich nicht eindeutig starten; es wurde nichts geändert.",
     "NOT_FOUND": "Das Wertpapier wurde nicht gefunden.",
     "INVALID_IDENTIFIER": "Das Wertpapier konnte nicht eindeutig bestimmt werden.",
     "INVALID_STRATEGY": "Ungültige Strategie.",
@@ -87,11 +91,21 @@ def describe_strategy(res_ok: bool, data: Any, fallback_error: str = "") -> Acti
     tip = format_reason_code(result).tip
     text = MESSAGE_TEXT.get(result)
     if result in STRATEGY_SUCCESS:
-        return ActionMessage("info", text or "", result != "UNCHANGED", result, tip)
+        lines = [text or ""]
+        started, closed = d.get("campaign_started"), d.get("campaign_closed")
+        if isinstance(started, dict):
+            lines.append(f"Swing-Kampagne gestartet am {started.get('opened_at')} (Basis {started.get('original_quantity')} Stück).")
+        if isinstance(closed, dict):
+            lines.append(f"Swing-Kampagne (seit {str(closed.get('opened_at'))[:10]}) zum {closed.get('closed_at')} abgeschlossen.")
+        return ActionMessage("info", "\n".join(lines), result != "UNCHANGED", result, tip)
     if result == "ERROR":
         return ActionMessage("blocker", f"Die Strategie wurde nicht gespeichert: {d.get('message') or 'unbekannter Fehler'}", False, result, tip)
-    level = "warning" if result in ("BLOCKED_HELD_POSITION", "BLOCKED_ACTIVE_CAMPAIGN", "ASSIGNMENT_HISTORY_UNCLEAR", "INVALID_STRATEGY", "NOT_FOUND", "INVALID_IDENTIFIER") else "blocker"
-    return ActionMessage(level, text or f"Die Strategie wurde nicht gespeichert ({format_reason_code(result)}).", False, result, tip)
+    level = "warning" if result in ("BLOCKED_HELD_POSITION", "BLOCKED_HELD_REQUIRES_STRATEGY", "BLOCKED_ACTIVE_CAMPAIGN", "SWING_CAMPAIGN_REQUIRED",
+                                    "CAMPAIGN_INITIALIZATION_REQUIRED", "ASSIGNMENT_HISTORY_UNCLEAR", "INVALID_STRATEGY", "NOT_FOUND", "INVALID_IDENTIFIER") else "blocker"
+    text = text or f"Die Strategie wurde nicht gespeichert ({format_reason_code(result)})."
+    if d.get("reason"):
+        text += f" Grund: {d.get('reason')}"
+    return ActionMessage(level, text, False, result, tip)
 
 
 def priority_saved(res_ok: bool, data: Any) -> bool:

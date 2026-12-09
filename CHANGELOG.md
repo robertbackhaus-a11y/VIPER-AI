@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- The strategy of a held position can be changed: the Portfolio page has an editable strategy column (Long-Term / Swing) for the depot chosen in the header; `Gesamt` only shows it (`Mixed` with the depots in the tooltip when they differ). `set_security_strategy` no longer refuses held positions (`BLOCKED_HELD_POSITION` came from the Watchlist-only edit); it changes the strategy together with the campaign the change needs, or not at all: Long-Term -> Swing of a held position starts the Swing campaign on the day of the change with the import's explicit-start rule (`start_campaign`, else `SWING_CAMPAIGN_REQUIRED`; must reconcile exactly, else `CAMPAIGN_INITIALIZATION_REQUIRED`), Swing -> Long-Term with an open campaign closes it on the last Swing day (`close_campaign`, else `BLOCKED_ACTIVE_CAMPAIGN`), a held position keeps a strategy (`BLOCKED_HELD_REQUIRES_STRATEGY`). No new endpoint; the import (`--strategy SYMBOL=swing|long_term`) is unchanged.
+
 ## [1.1.0] - 2026-12-02
 
 Several depots, valuation multiples from VIPER's own data and their automatic completion, EUR FX triangulation.

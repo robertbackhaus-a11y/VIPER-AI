@@ -184,7 +184,10 @@ _TEXTS: dict[str, tuple[str, str]] = {
     "INVALID_IDENTIFIER": ("Ungültige Kennung", "Die übergebene Kennung des Wertpapiers ist ungültig; es wurde nichts geschrieben."),
     "INVALID_STRATEGY": ("Ungültige Strategie", "Erlaubt sind Swing, Long-Term oder keine Strategie; es wurde nichts geschrieben."),
     "BLOCKED_HELD_POSITION": ("Gehaltene Position", "Bei einer aktuell gehaltenen Position hängt die Strategie am Campaign-Ablauf und wird hier nicht isoliert geändert."),
-    "BLOCKED_ACTIVE_CAMPAIGN": ("Aktive Campaign", "Für das Wertpapier läuft eine offene Swing-Campaign; ihre Strategie wird hier nicht geändert."),
+    "BLOCKED_ACTIVE_CAMPAIGN": ("Aktive Campaign", "Für das Wertpapier läuft eine offene Swing-Campaign; die Strategie wird nur zusammen mit ihrem Abschluss geändert."),
+    "BLOCKED_HELD_REQUIRES_STRATEGY": ("Strategie nötig", "Eine gehaltene Position braucht eine Strategie (Swing oder Long-Term); sie kann nicht entfernt werden."),
+    "SWING_CAMPAIGN_REQUIRED": ("Swing-Kampagne nötig", "Eine gehaltene Swing-Position braucht eine offene Swing-Kampagne; der Wechsel geht nur zusammen mit ihrem Start."),
+    "BLOCKED_TOTAL_VIEW": ("Gesamtansicht", "In der Gesamtansicht ist die Strategie einer gehaltenen Position nicht änderbar; sie kann je Depot verschieden sein."),
     "ASSIGNMENT_HISTORY_UNCLEAR": ("Historie unklar", "Die Strategiezuordnungen des Wertpapiers sind nicht eindeutig (zum Beispiel mehrere aktive oder zukünftige); es wurde nichts geändert."),
     # -- sector edit (the answers of set_security_sector) ---------------------------------------------------------------------------
     "SECTOR_SET": ("Sektor gespeichert", "Die Sektor-Zuordnung wurde in der lokalen Sector-Map gespeichert; die öffentliche Sector-Map blieb unverändert."),

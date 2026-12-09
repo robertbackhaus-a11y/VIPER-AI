@@ -30,6 +30,7 @@ from .deps import tasks as vm_tasks
 from .deps import transaction_import as vm_import
 from .deps import watchlist as vm_watchlist
 from .deps import watchlist_edit as vm_edit
+from .engine import PORTFOLIO
 from .views import jsonable
 
 IMPORT_DIR_NAME = "web-import"  # uploaded export files: <settings folder>\web-import (never the trading root, never the package)
@@ -104,17 +105,32 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         ok, data, message = await act("remove_watchlist_candidate", {"security_id": security_id})
         return jsonable(vm_watchlist.describe_action(ok, data, message))
 
+    def held_in_total(security_id: int) -> bool:
+        """The strategy of a held security cannot be changed in the total ("Gesamt"): with per-portfolio strategies it may differ per depot."""
+        def check(conn) -> bool:
+            if not state.engine.module("portfolio_scope").strategies_available(conn):
+                return False
+            return conn.execute("SELECT 1 FROM positions WHERE security_id = ? AND shares > 0 LIMIT 1", (security_id,)).fetchone() is not None
+        return engine.with_readonly(check)
+
     @app.post("/api/watchlist/{security_id}/edit")
     async def watchlist_edit(security_id: int, request: Request):
-        """"Änderung übernehmen": strategy, then priority, then sector; a failure stops the sequence (``MainWindow.apply_watchlist_edit``)."""
+        """"Änderung übernehmen": strategy, then priority, then sector; a failure stops the sequence (``MainWindow.apply_watchlist_edit``).
+
+        Also the strategy edit of the Portfolio page (the same action ``set_security_strategy`` in the depot of the request): ``start_campaign`` /
+        ``close_campaign`` confirm the campaign change a held position needs.  In the total no held security gets a new strategy."""
         changes = await request.json()
         if "priority" in changes:
             problem = vm_watchlist.check_priority(changes["priority"])
             if problem:
                 raise HTTPException(422, problem)
+        if "strategy" in changes and PORTFOLIO.get() is None and await held_in_total(security_id):
+            return {"saved": [], "message": jsonable(vm_watchlist.ActionMessage("warning", vm_edit.TOTAL_HINT, False, "BLOCKED_TOTAL_VIEW"))}
         steps = []
         if "strategy" in changes:
-            steps.append(("strategy", "set_security_strategy", {"security_id": security_id, "strategy": changes["strategy"]}))
+            arguments = {"security_id": security_id, "strategy": changes["strategy"]}
+            arguments.update({flag: True for flag in ("start_campaign", "close_campaign") if changes.get(flag) is True})
+            steps.append(("strategy", "set_security_strategy", arguments))
         if "priority" in changes:
             steps.append(("priority", "set_watchlist_priority", {"security_id": security_id, "priority": None if changes["priority"] in (None, "") else int(changes["priority"])}))
         if "sector" in changes:

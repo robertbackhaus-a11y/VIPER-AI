@@ -55,16 +55,22 @@ def holdings(conn: sqlite3.Connection, as_of: Optional[str] = None) -> dict[str,
     exposures = [e for e in context.exposures if e.quantity is not None and float(e.quantity) > 0]
     changes = sector_overview.day_changes(conn, [int(e.security_id) for e in exposures], evaluation)
     total = _num(context.total_market_value)
+    strategy_context = _strategy_context(conn, evaluation, [int(e.security_id) for e in exposures])
     rows: list[dict[str, Any]] = []
     for e in exposures:
         sid = int(e.security_id)
+        parts = strategy_context["parts"].get(sid)
         sec, cost_row = securities.get(sid), costs.get(sid)
         value = _num(e.market_value_eur)
         cost = _num(cost_row["remaining_cost_basis"]) if cost_row is not None and (cost_row["currency"] or BASE) == BASE else None
         unrealized = value - cost if value is not None and cost is not None else None
         rows.append({
             "security_id": sid, "symbol": e.symbol, "name": sec["name"] if sec else None, "isin": sec["isin"] if sec else None,
-            "asset_type": sec["asset_type"] if sec else None, "strategy": getattr(e.strategy, "value", e.strategy), "quantity": float(e.quantity),
+            "asset_type": sec["asset_type"] if sec else None,
+            "strategy": portfolio_scope.total_strategy(parts) if parts else getattr(e.strategy, "value", e.strategy),
+            "strategy_by_portfolio": [{"portfolio_id": p["portfolio_id"], "portfolio": p["portfolio"], "strategy": p["strategy"], "shares": p["shares"]}
+                                      for p in portfolio_scope.relevant_parts(parts)] if parts else None,
+            "swing_campaign_id": strategy_context["campaigns"].get(sid), "quantity": float(e.quantity),
             "price_native": _num(e.market_price_native), "price_currency": e.market_price_currency, "price_eur": _num(e.market_price_eur),
             "market_value_eur": value, "cost_basis_eur": cost, "unrealized_eur": unrealized,
             "unrealized_pct": unrealized / cost * 100.0 if unrealized is not None and cost else None,
@@ -85,6 +91,7 @@ def holdings(conn: sqlite3.Connection, as_of: Optional[str] = None) -> dict[str,
     unrealized_total = total - cost_total if total is not None and cost_total is not None else None
     return {
         "as_of": evaluation, "base_currency": BASE, "valuation_status": context.valuation_quality.status.value,
+        "portfolio_id": strategy_context["portfolio_id"], "strategy_editable": strategy_context["editable"],
         "valuation_details": list(context.valuation_quality.details),
         "totals": {
             "market_value_eur": total, "cost_basis_eur": cost_total, "unrealized_eur": unrealized_total,
@@ -96,6 +103,22 @@ def holdings(conn: sqlite3.Connection, as_of: Optional[str] = None) -> dict[str,
         },
         "positions": rows,
     }
+
+
+def _strategy_context(conn: sqlite3.Connection, day: str, security_ids: list[int]) -> dict[str, Any]:
+    """The strategy facts of the holdings beyond the engine's one strategy per row: the parts of the total of several portfolios
+    (``portfolio_scope.total_strategy_breakdown``: one strategy when all deciding portfolios share it, else ``mixed``), the open Swing campaign of each
+    holding in the connection's context, and whether the strategy can be changed here: only in ONE portfolio, never in the total, where one security
+    may have different strategies in different portfolios (without per-portfolio strategies there is one strategy per security)."""
+    current = portfolio_scope.current(conn)
+    per_portfolio = portfolio_scope.strategies_available(conn)
+    campaigns: dict[int, int] = {}
+    if security_ids and conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'swing_campaign'").fetchone() is not None:
+        marks = ",".join("?" * len(security_ids))
+        campaigns = {int(r[0]): int(r[1]) for r in conn.execute(
+            f"SELECT security_id, MIN(id) FROM swing_campaign WHERE status = 'open' AND security_id IN ({marks}) GROUP BY security_id", security_ids)}
+    return {"portfolio_id": current, "editable": current is not None or not per_portfolio,
+            "parts": portfolio_scope.total_strategy_breakdown(conn, day), "campaigns": campaigns if current is not None or not per_portfolio else {}}
 
 
 def transactions(conn: sqlite3.Connection, security_id: Optional[int] = None, limit: int = TRANSACTION_LIMIT) -> list[dict[str, Any]]:

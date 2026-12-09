@@ -3,7 +3,7 @@
 // Portfolio (#/portfolio), position detail with price chart and transactions (#/position/<security_id>) and the transaction history
 // (#/transactions). Data: /api/portfolio, /api/securities/<id>/prices, /api/transactions.
 
-import { DASH, dataTable, day, el, eur, get, kv, num, panel, pct, qty, signed, tone } from "./core.js";
+import { DASH, dataTable, day, el, eur, get, kv, num, panel, pct, post, qty, signed, tone } from "./core.js";
 
 export async function render(target, arg, name) {
   if (name === "position") return position(target, Number(arg));
@@ -13,11 +13,42 @@ export async function render(target, arg, name) {
 
 const TYPE_TEXT = { BUY: "Kauf", SELL: "Verkauf", DIVIDEND: "Dividende", COST: "Kosten", TRANSFERIN: "Einlieferung", TRANSFEROUT: "Auslieferung" };
 
-async function holdings(target) {
+async function holdings(target, note = null) {
   const p = await get("/api/portfolio");
   const t = p.totals;
+  const message = el("div", { id: "pf-message" });
+  if (note) message.replaceChildren(note);
+  const show = (m) => message.replaceChildren(el("div", { class: `note ${m.level}`, "data-tip": m.tip || null, style: "white-space:pre-line" }, m.text));
+  const change = async (r, wanted, select) => {
+    // the strategy of ONE depot (the one chosen in the header); a held position changes together with its Swing campaign, or not at all
+    const body = { strategy: wanted };
+    let question = `${r.symbol}: Strategie auf ${strategyText(wanted)} ändern (gilt ab heute, nur für dieses Depot)?`;
+    if (wanted === "swing") {
+      body.start_campaign = true;
+      question += "\n\nEine gehaltene Swing-Position braucht eine offene Swing-Kampagne: sie wird ab heute gestartet (Basis = Bestand vor heute zum Einstandskurs, Käufe/Verkäufe ab heute werden abgeglichen). Lässt sie sich nicht eindeutig starten, wird nichts geändert.";
+    } else if (r.swing_campaign_id) {
+      body.close_campaign = true;
+      question += `\n\nDie offene Swing-Kampagne (#${r.swing_campaign_id}) wird zum letzten Swing-Tag (gestern) abgeschlossen; es wird kein Verkauf gebucht. Geht das nicht, wird nichts geändert.`;
+    }
+    if (!confirm(question)) { select.value = r.strategy || ""; return; }
+    const result = await post(`/api/watchlist/${r.security_id}/edit`, body);
+    show(result.message);
+    await holdings(target, message.firstChild);
+  };
+  const strategyCell = (v, r) => {
+    if (!p.strategy_editable) {
+      const tip = (r.strategy_by_portfolio || []).map((x) => `${x.portfolio}: ${strategyText(x.strategy)}`).join("\n");
+      return el("span", { "data-tip": tip || "In der Gesamtansicht nicht änderbar: bitte oben ein Depot wählen." }, strategyText(v));
+    }
+    const select = el("select", { onclick: (e) => e.stopPropagation(), onchange: (e) => change(r, e.target.value, e.target) },
+      ...(["swing", "long_term"].includes(v) ? [] : [el("option", { value: v || "", selected: true, disabled: true }, strategyText(v))]),
+      ...[["long_term", "Long-Term"], ["swing", "Swing"]].map(([value, label]) => el("option", { value, selected: value === v }, label)));
+    return select;
+  };
   target.replaceChildren(
-    el("div", { class: "head" }, el("div", {}, el("h1", {}, "Portfolio"), el("div", { class: "muted small" }, `${p.positions.length} offene Positionen · Bewertung ${day(p.as_of)} · EUR`))),
+    el("div", { class: "head" }, el("div", {}, el("h1", {}, "Portfolio"), el("div", { class: "muted small" }, `${p.positions.length} offene Positionen · Bewertung ${day(p.as_of)} · EUR`
+      + (p.strategy_editable ? " · Strategie änderbar für das gewählte Depot" : " · Strategie nur in einem Depot änderbar")))),
+    message,
     el("div", { class: "kpis" },
       box("Depotwert", eur(t.market_value_eur)), box("Einstandswert", eur(t.cost_basis_eur)),
       box("Unrealisiert", el("span", { class: tone(t.unrealized_eur) }, `${signed(t.unrealized_eur, (v) => eur(v))} (${signed(t.unrealized_pct, (v) => pct(v))})`)),
@@ -25,7 +56,7 @@ async function holdings(target) {
     panel(null, dataTable(p.positions, [
       { key: "symbol", label: "Symbol" },
       { key: "name", label: "Name" },
-      { key: "strategy", label: "Strategie", fmt: strategyText },
+      { key: "strategy", label: "Strategie", fmt: strategyCell },
       { key: "quantity", label: "Stück", num: true, fmt: qty },
       { key: "price_native", label: "Kurs", num: true, fmt: (v, r) => (v === null ? DASH : `${num(v)} ${r.price_currency || ""}`) },
       { key: "market_value_eur", label: "Marktwert", num: true, fmt: (v) => eur(v) },

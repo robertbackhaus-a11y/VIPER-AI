@@ -1319,29 +1319,36 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "set_security_sector", "result": "ERROR", "changed": False, "error": type(exc).__name__, "message": str(exc)[:200]}
 
-    def _set_security_strategy_sync(self, security_id, strategy, portfolio_id=None) -> dict:
+    def _set_security_strategy_sync(self, security_id, strategy, portfolio_id=None, start_campaign=False, close_campaign=False) -> dict:
         admin = self._load_runtime_trading_module("strategy_admin")
         conn = self._connect()
         try:
             conn.execute("PRAGMA busy_timeout=5000;")  # the scheduled collectors write too; wait a few seconds instead of failing at once
-            return admin.set_security_strategy(conn, security_id, strategy, portfolio_id=portfolio_id)
+            return admin.set_security_strategy(conn, security_id, strategy, portfolio_id=portfolio_id, start_campaign=start_campaign, close_campaign=close_campaign)
         finally:
             conn.close()
 
-    async def set_security_strategy(self, security_id: int, strategy: str | None, portfolio_id: int | None = None) -> dict:
-        """ACTION (writes only strategy_assignment; for the desktop GUI only): set the strategy of ONE security that is not held, or remove it.
+    async def set_security_strategy(self, security_id: int, strategy: str | None, portfolio_id: int | None = None, start_campaign: bool = False,
+                                    close_campaign: bool = False) -> dict:
+        """ACTION (writes strategy_assignment and, only when confirmed, the Swing campaign the change needs; for the GUI only): set the strategy of ONE
+        security in one depot, or remove it. Held positions may change their strategy.
 
-        strategy is swing, long_term or null (= remove the active assignment). Blocked without any write: a currently held position
-        (BLOCKED_HELD_POSITION) and a security with an open swing campaign (BLOCKED_ACTIVE_CAMPAIGN). Other results: STRATEGY_SET, STRATEGY_REMOVED,
-        UNCHANGED (already so), NOT_FOUND, INVALID_IDENTIFIER, INVALID_STRATEGY, ASSIGNMENT_HISTORY_UNCLEAR, ERROR. No campaign is opened or closed,
-        no position, watchlist row, promotion or order is touched. A not held swing security becomes an entry candidate of the planner (simulation only).
+        strategy is swing, long_term or null (= remove the active assignment). Refused without any write: null for a held position
+        (BLOCKED_HELD_REQUIRES_STRATEGY); swing for a held position without start_campaign=true (SWING_CAMPAIGN_REQUIRED: a held swing position needs
+        an open campaign, started on the day of the change with the explicit-start rule of the import and reconciled exactly, else
+        CAMPAIGN_INITIALIZATION_REQUIRED); leaving swing while a campaign is open without close_campaign=true (BLOCKED_ACTIVE_CAMPAIGN: the campaign is
+        then closed on the last day of the swing assignment, no sale is recorded). Other results: STRATEGY_SET, STRATEGY_REMOVED, UNCHANGED (already
+        so), NOT_FOUND, INVALID_IDENTIFIER, INVALID_STRATEGY, ASSIGNMENT_HISTORY_UNCLEAR, ERROR. Everything is one transaction. No position,
+        transaction, watchlist row, promotion or order is touched. A not held swing security becomes an entry candidate of the planner (simulation only).
 
         :param security_id: the security_id of the Security Master
         :param strategy: swing, long_term or null to remove the strategy
         :param portfolio_id: the depot whose strategy is set (strategies are kept per depot); omitted = the default depot
+        :param start_campaign: true confirms starting the Swing campaign a held position needs for swing
+        :param close_campaign: true confirms closing the open Swing campaign when leaving swing
         """
         try:
-            return await asyncio.to_thread(self._set_security_strategy_sync, security_id, strategy, portfolio_id)
+            return await asyncio.to_thread(self._set_security_strategy_sync, security_id, strategy, portfolio_id, start_campaign is True, close_campaign is True)
         except Exception as exc:
             return {"ok": False, "operation": "set_security_strategy", "result": "ERROR", "changed": False, "error": type(exc).__name__, "message": str(exc)[:200]}
 

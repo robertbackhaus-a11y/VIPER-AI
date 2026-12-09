@@ -74,6 +74,7 @@
         "sector_overview.py",
         "security_aliases.py",
         "security_onboarding.py",
+        "security_master_edit.py",
         "import_workflow.py",
         "single_name_exposure.py",
         "strategy_admin.py",

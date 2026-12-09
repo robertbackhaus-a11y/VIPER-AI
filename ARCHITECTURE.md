@@ -39,7 +39,7 @@ SQLite <root>\data\trading.db  +  private *_local.json  +  Reports (candidate-di
 Trading-Engine tools/trading/  (analysis_engine, decision_engine, trading_orchestrator, portfolio_action_planner,
   │                             sector_overview, effective_exposure, transaction_import, watchlist_admin, ...)
   ▼
-Fassade mcp-tools/trading_sqlite.py: Klasse Tools (27 Methoden; Policy tool_policy.py: 17 READ, 10 ACTION)
+Fassade mcp-tools/trading_sqlite.py: Klasse Tools (29 Methoden; Policy tool_policy.py: 17 READ, 12 ACTION)
   ├── MCP-Server server.py (stdio; Profile read / gui / admin)  →  MCP-Clients (LLM-Frontends)
   └── Qt-GUI gui/ (PySide6)  über einen eigenen MCP-Kindprozess (Profil gui)
         ├── View-Modelle gui/viewmodels/  (reine Formatierung, Qt-frei)

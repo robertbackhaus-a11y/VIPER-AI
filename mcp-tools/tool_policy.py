@@ -9,7 +9,7 @@ Every public method of ``trading_sqlite.Tools`` is either READ (reads the databa
 The server registers only the tools of one profile (environment variable ``TRADING_TOOL_PROFILE``):
 
 * ``read`` (default): the READ tools.  Every analysis and chat client runs with it; it cannot write anything.
-* ``gui``: READ plus ``GUI_ACTIONS``, the narrow writes behind explicit buttons of the desktop GUI (watchlist, onboarding, strategy, sector, transaction import).
+* ``gui``: READ plus ``GUI_ACTIONS``, the narrow writes behind explicit buttons of the desktop GUI (watchlist, onboarding, strategy, sector, master data, transaction import).
   The GUI starts its own server process with this profile; its chat is still offered the READ tools only.
 * ``admin``: every classified tool, including ``sql_execute`` (arbitrary SQL) and ``approve_swing_promotion``.  Only for a deliberate manual session.
 
@@ -56,6 +56,10 @@ POLICY: dict[str, str] = {
     "set_security_strategy": ACTION,
     # action: sets or removes the LOCAL sector entry of ONE security (sector_map_local.json only, never the database); explicit apply of the Watchlist page, never the chat
     "set_security_sector": ACTION,
+    # actions: correct the master data of ONE existing security (security row + provider symbols, dry run first) and fetch suggestions for it (web access,
+    # writes nothing); explicit buttons of the page "Stammdaten", never the chat
+    "update_security_master": ACTION,
+    "lookup_security_master": ACTION,
     # actions: the transaction import. check_transaction_import reads a local CSV and writes nothing (a dry run), import_transactions writes in ONE transaction after a check
     # (token); both are explicit buttons of the Import page, never the chat (a file path is not something an LLM may be given)
     "check_transaction_import": ACTION,
@@ -64,7 +68,7 @@ POLICY: dict[str, str] = {
 
 # the ACTIONs the GUI itself may call (explicit button + confirmation where destructive); profile gui
 GUI_ACTIONS: frozenset[str] = frozenset({"add_watchlist_candidate", "remove_watchlist_candidate", "set_watchlist_priority", "onboard_security", "set_security_strategy", "set_security_sector",
-                                         "check_transaction_import", "import_transactions"})
+                                         "update_security_master", "lookup_security_master", "check_transaction_import", "import_transactions"})
 
 PROFILE_ENV = "TRADING_TOOL_PROFILE"
 PROFILE_READ, PROFILE_GUI, PROFILE_ADMIN = "read", "gui", "admin"

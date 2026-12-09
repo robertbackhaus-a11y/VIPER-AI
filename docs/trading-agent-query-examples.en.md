@@ -380,7 +380,7 @@ Short phrasings that reliably lead to the right tool.
 
 ## A. Technical Mapping
 
-All 27 MCP tools with their access type. Names and parameters are taken from the current code. Which of them a client sees depends on the server's tool profile (`TRADING_TOOL_PROFILE`): by default (`read`) only the 17 reading tools; the web front end has the rights of `gui` (plus the eight actions); `sql_execute` and `approve_swing_promotion` exist only in the profile `admin`. The questions that name `sql_execute` therefore need a client started with `admin`.
+All 29 MCP tools with their access type. Names and parameters are taken from the current code. Which of them a client sees depends on the server's tool profile (`TRADING_TOOL_PROFILE`): by default (`read`) only the 17 reading tools; the web front end has the rights of `gui` (plus the ten actions); `sql_execute` and `approve_swing_promotion` exist only in the profile `admin`. The questions that name `sql_execute` therefore need a client started with `admin`.
 
 | Tool | Access | Purpose | Key parameters | Chapters |
 |---|---|---|---|---|
@@ -406,6 +406,8 @@ All 27 MCP tools with their access type. Names and parameters are taken from the
 | `remove_watchlist_candidate` | Write (watchlist only) | Remove one security from the watchlist; positions, strategies and campaigns stay untouched | `security_id` | – |
 | `run_trading_orchestrator` | Read | Portfolio status with actions, allocation, capital and entry plan | `as_of`, `detail` | 1, 2, 9, 10, 11, 14 |
 | `set_security_sector` | Write (local sector map only, web front end only) | Set the sector group of a security locally or remove the local entry (`sector` = an existing group or `null`); a held position or an open campaign does not block it; writes only `sector_map_local.json`, never the database and never `sector_map_v1.json` | `security_id`, `sector` | – |
+| `update_security_master` | Write (master data of an existing security, web front end only) | Correct symbol, name, WKN, exchange, trading currency, country, industry and provider symbols (Yahoo, FMP, SEC CIK); check first (`dry_run`), then write in one transaction; conflicts with other securities block; every change is logged with old and new value | `security_id`, `changes` | `dry_run` |
+| `lookup_security_master` | Read with web access (writes nothing, web front end only) | Suggestions for the master data of a security from Yahoo Finance, the ISIN and the SEC ticker index, each with its source | `security_id` | – |
 | `set_security_strategy` | Write (strategy assignment only, web front end only) | Set or remove the strategy of a security that is not held (`swing`, `long_term` or `null`); blocked without any write for a held position or an open campaign; creates no campaign and no order | `security_id`, `strategy` | – |
 | `set_watchlist_priority` | Write (watchlist only) | Set or clear the priority of one watchlist entry | `security_id`, `priority` | – |
 | `sql_execute` | Write possible (unrestricted) | Arbitrary SQL on the local database | `sql` | 7, 11, 12 |
@@ -417,7 +419,7 @@ All 27 MCP tools with their access type. Names and parameters are taken from the
 Status values and tool names are not translated.
 
 - `PROMOTE` is not a `BUY`; `DISCOVERY` is not `PROMOTE`; `NEWS` is not a signal. No orders are created.
-- Only `approve_swing_promotion` (after explicit approval), `sql_execute` and the three narrow watchlist tools `add_watchlist_candidate`, `remove_watchlist_candidate` and `set_watchlist_priority` can write data, and so can `onboard_security` (creates one new security in the Security Master) `set_security_strategy` (sets or removes the strategy of a security that is not held) and `set_security_sector` (sets or removes the local sector entry in `sector_map_local.json`) (the watchlist tools only the watchlist table; only explicit buttons of the web front end call them and the chat never offers them); all other tools only read.
+- Only `approve_swing_promotion` (after explicit approval), `sql_execute` and the three narrow watchlist tools `add_watchlist_candidate`, `remove_watchlist_candidate` and `set_watchlist_priority` can write data, and so can `onboard_security` (creates one new security in the Security Master) `set_security_strategy` (sets or removes the strategy of a security that is not held) `set_security_sector` (sets or removes the local sector entry in `sector_map_local.json`) and `update_security_master` (corrects the master data of an existing security) (the watchlist tools only the watchlist table; only explicit buttons of the web front end call them and the chat never offers them); all other tools only read.
 - The discovery and news readers read the last finished report and run neither a scan nor a web request. State and age are always returned.
 - Compact is the default. `detail=true` returns large raw data and should only be requested explicitly. Answers stay below the MCP size limit (40,000 characters).
 - The engine computes, the front end displays: totals, counts and rankings are not recomputed or guessed.

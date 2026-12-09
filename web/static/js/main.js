@@ -12,6 +12,7 @@ const ROUTES = {
   planner: "planner",
   watchlist: "watchlist",
   sectors: "sectors",
+  masterdata: "masterdata",
   tasks: "tasks",
   import: "import",
   chat: "chat",

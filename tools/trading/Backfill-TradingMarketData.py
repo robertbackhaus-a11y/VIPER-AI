@@ -13,6 +13,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import runtime_paths  # sibling module: the runtime root (VIPER_TRADING_ROOT) and its default paths
+import security_master_edit  # sibling module: fills empty master data from the resolved listing
 from typing import Optional
 
 
@@ -1546,6 +1547,13 @@ def import_security(
     print(
         f"    -> Yahoo symbol: {symbol}"
     )
+
+    # Empty master data (symbol, exchange, currency) of the security is filled from this verified listing; nothing is overwritten.
+    try:
+        for change in security_master_edit.fill_from_listing(conn, security["id"]):
+            print(f"    -> master data {change['field']}: {change['to']} ({change['source']})")
+    except Exception as exc:  # noqa: BLE001 - the price import goes on; the gap stays visible on the page "Stammdaten"
+        print(f"    -> master data not filled: {type(exc).__name__}: {exc}")
 
     last_date = get_last_trade_date(
         conn,

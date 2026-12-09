@@ -75,7 +75,7 @@ export async function render(target) {
     if (Object.keys(edits).length) {
       actions.append(el("button", { class: "primary", onclick: () => apply(r) }, "Übernehmen"), " ", el("button", { onclick: () => { delete pending[r.security_id]; draw(); } }, "Verwerfen"));
     } else {
-      actions.append(el("button", { class: "danger", onclick: () => remove(r) }, "Entfernen"));
+      actions.append(el("button", { onclick: () => { location.hash = `#/masterdata/${r.security_id}`; } }, "Stammdaten"), " ", el("button", { class: "danger", onclick: () => remove(r) }, "Entfernen"));
     }
     tr.append(actions);
     return tr;

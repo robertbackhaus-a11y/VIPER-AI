@@ -83,7 +83,7 @@ There is no per-row FX rate and no `source` column: foreign-currency positions a
 ## 7. Security identification
 
 - A row is matched to an existing security in this order, always exactly and never fuzzy: ISIN, source symbol, symbol, WKN, normalized name. A symbol that belongs to a security with a different ISIN is refused as ambiguous.
-- Not found: the row is `UNKNOWN_SECURITY` and nothing is guessed. With `--create-securities` the importer creates the security from the file (needs `name` and `isin` or `symbol`; currency and asset type come from the row). Without a Yahoo mapping a new security has no market data yet; see section 18.
+- Not found: the row is `UNKNOWN_SECURITY` and nothing is guessed. With `--create-securities` the importer creates the security from the file (needs `name` and `isin` or `symbol`; the asset type comes from the row). The currency of the row is the one of the booking, not the trading currency of the listing: the security is created without a currency, and the market-data task fills symbol, exchange and trading currency from the verified Yahoo listing (empty fields only); the page Stammdaten corrects the rest. Without a Yahoo mapping a new security has no market data yet; see section 18.
 - A security is created once per file even if it has many rows.
 
 ## 8. Duplicate handling

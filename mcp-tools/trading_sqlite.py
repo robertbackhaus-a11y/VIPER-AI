@@ -1404,6 +1404,48 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "onboard_security", "result": "ERROR", "changed": False, "error": type(exc).__name__, "message": str(exc)[:200]}
 
+    def _security_master_sync(self, function: str, *args, **kwargs) -> dict:
+        master = self._load_runtime_trading_module("security_master_edit")
+        conn = self._connect()
+        try:
+            conn.execute("PRAGMA busy_timeout=5000;")  # the scheduled collectors write too; wait a few seconds instead of failing at once
+            return getattr(master, function)(conn, *args, **kwargs)
+        finally:
+            conn.close()
+
+    async def update_security_master(self, security_id: int, changes: dict, dry_run: bool = True) -> dict:
+        """ACTION (corrects the master data of ONE existing security: the security row and its provider symbols; for the GUI only): the values come
+        from the caller, nothing is looked up.
+
+        changes holds only the fields to change: symbol, name, wkn, exchange, currency (ISO 4217, the trading currency of the listing), country
+        (ISO 3166 alpha-2), industry, and providers {"yahoo": "XYZ.DE", "fmp": "XYZ", "sec": "<CIK>"}; an empty value clears the field. ISIN and
+        asset type are not editable. dry_run=true (the default) validates and checks for conflicts and writes nothing (READY); dry_run=false repeats
+        the checks under the write lock and writes all changes in ONE transaction (UPDATED). Other results: UNCHANGED, NOT_FOUND, INVALID_INPUT,
+        SYMBOL_CONFLICT, WKN_CONFLICT, ALIAS_CONFLICT (a value that belongs to another security; nothing is written), ERROR. Each written change is
+        logged with old and new value in <root>/logs/security-master-changes.jsonl. No position, transaction, strategy, campaign or sector is touched.
+
+        :param security_id: the security_id of the Security Master
+        :param changes: the fields to change (see above)
+        :param dry_run: true = check only (default), false = write
+        """
+        try:
+            return await asyncio.to_thread(self._security_master_sync, "update", security_id, changes, dry_run=dry_run)
+        except Exception as exc:
+            return {"ok": False, "operation": "update_security_master", "result": "ERROR", "changed": False, "error": type(exc).__name__, "message": str(exc)[:200]}
+
+    async def lookup_security_master(self, security_id: int) -> dict:
+        """ACTION (web access, writes nothing; for the GUI only, an explicit button): suggestions for the master data of ONE security from Yahoo Finance
+        (the listing of its ISIN or stored Yahoo symbol: symbol, exchange, currency, industry), the country code of its ISIN, and the CIK of the SEC
+        ticker index (only for an exact ticker whose company name matches). Every suggestion names its source and is applied only by
+        update_security_master. Result: SUGGESTIONS (with notes on what could not be found), NOT_FOUND, INVALID_INPUT.
+
+        :param security_id: the security_id of the Security Master
+        """
+        try:
+            return await asyncio.to_thread(self._security_master_sync, "lookup", security_id)
+        except Exception as exc:
+            return {"ok": False, "operation": "lookup_security_master", "result": "ERROR", "changed": False, "error": type(exc).__name__, "message": str(exc)[:200]}
+
     def _transaction_import_sync(self, write: bool, file_path: str, format: str, create_securities: bool, include_historical: bool,
                                  strategies: list[str] | None, campaign_opened_at: list[str] | None, plan_token: str | None, accept_aliases: list[str] | None = None,
                                  start_campaigns: bool = True, remove_transactions: list[int] | None = None, portfolio_id: int | None = None) -> dict:

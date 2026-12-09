@@ -1,8 +1,8 @@
 # Copyright (C) 2026 Robert Backhaus
 # SPDX-License-Identifier: Apache-2.0
 
-"""The endpoints behind the pages that replace the desktop GUI (M3): planner, watchlist with its actions, sectors and single-name exposure,
-tasks, transaction import, settings and diagnostics.
+"""The endpoints behind the pages that replace the desktop GUI (M3): planner, watchlist with its actions, master data, sectors and single-name
+exposure, tasks, transaction import, settings and diagnostics.
 
 Every endpoint does what the matching handler of ``gui/app.py`` does - the same tool, the same arguments, the same view model, the same order of
 writes - so the wording, the checks and the safety rules stay those of the desktop GUI.  Nothing here computes trading figures.
@@ -165,6 +165,64 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             return {"result": "", "level": "warning", "text": "Bitte ausfüllen: " + ", ".join(missing), "lines": [], "can_create": False, "created": False, "existing": None}
         ok, data, message = await act("onboard_security", {**arguments, "dry_run": not body.get("create")})
         return jsonable(vm_onboarding.describe_onboarding(ok, data, message))
+
+    # -- master data ("Stammdaten") ---------------------------------------------------------------------------------------------------
+    MASTER_LABELS = {"symbol": "Symbol", "name": "Name", "wkn": "WKN", "exchange": "Börse", "currency": "Handelswährung", "country": "Land", "industry": "Branche",
+                     "providers.yahoo": "Yahoo-Symbol", "providers.sec": "SEC-CIK", "providers.fmp": "FMP-Symbol"}
+
+    def master():
+        return engine.module("security_master_edit")
+
+    @app.get("/api/masterdata")
+    async def masterdata_gaps(all: bool = False):
+        """The securities with master-data gaps (held or on the watchlist; ``all=true``: every active security)."""
+        return {"rows": await engine.with_readonly(lambda conn: master().master_gaps(conn, relevant_only=not all)), "gap_texts": master().GAP_TEXT}
+
+    @app.get("/api/masterdata/{security_id}")
+    async def masterdata_one(security_id: int):
+        data = await engine.with_readonly(lambda conn: master().describe(conn, security_id))
+        if not data.get("ok"):
+            raise HTTPException(404, "Wertpapier nicht gefunden")
+        return data
+
+    @app.post("/api/masterdata/{security_id}/lookup")
+    async def masterdata_lookup(security_id: int):
+        """"Vorschläge holen": Yahoo Finance and SEC are asked; nothing is written."""
+        ok, data, message = await act("lookup_security_master", {"security_id": security_id})
+        return data if ok and isinstance(data, dict) else {"ok": False, "message": message or "Keine Vorschläge", "suggestions": {}, "notes": []}
+
+    @app.post("/api/masterdata/{security_id}")
+    async def masterdata_save(security_id: int, request: Request):
+        """``save=false`` checks the changes (dry run), ``save=true`` writes them; then the sector, if it is part of the request (an existing group or null)."""
+        body = await request.json()
+        changes, save = body.get("changes") or {}, body.get("save") is True
+        lines, done = [], []
+        if changes:
+            ok, data, message = await act("update_security_master", {"security_id": security_id, "changes": changes, "dry_run": not save})
+            data = data if isinstance(data, dict) else {}
+            result = data.get("result") or "ERROR"
+            text = data.get("message") or message or result
+            details = [f"{MASTER_LABELS.get(e.get('field'), e.get('field'))}: {e.get('reason')}" for e in data.get("errors") or []]
+            details += [f"{c.get('value')} gehört zu #{c.get('security_id')} {c.get('symbol') or ''} {c.get('name') or ''}".strip() for c in data.get("conflicts") or []]
+            plan = [f"{MASTER_LABELS.get(p['field'], p['field'])}: {p.get('from') or '—'} → {p.get('to') or '—'}" for p in data.get("plan") or []]
+            good = ok and result in ("READY", "UPDATED", "UNCHANGED")
+            if not good:
+                return {"ok": False, "level": "error", "text": "\n".join([text, *details]), "result": result, "plan": plan}
+            lines.append(text)
+            lines += plan
+            if save and result == "UPDATED":
+                done.append("masterdata")
+        if not save and "sector" in body:
+            lines.append(f"Sektor-Gruppe → {body.get('sector') or 'nicht zugeordnet'} (wird beim Speichern in der lokalen Sector-Map gesetzt)")
+        if save and "sector" in body:
+            ok, data, message = await act("set_security_sector", {"security_id": security_id, "sector": body.get("sector")})
+            text = (data or {}).get("message") if isinstance(data, dict) else None
+            result = (data or {}).get("result") if isinstance(data, dict) else None
+            if not ok or result not in ("SECTOR_SET", "SECTOR_OVERRIDE_REMOVED", "UNCHANGED"):
+                return {"ok": False, "level": "error", "text": "\n".join([*lines, f"Sektor nicht gespeichert: {text or message or result}"]), "saved": done}
+            lines.append(text or "Sektor gespeichert.")
+            done.append("sector")
+        return {"ok": True, "level": "info", "text": "\n".join(lines) or "Nichts zu ändern.", "saved": done, "can_save": not save}
 
     # -- sectors ------------------------------------------------------------------------------------------------------------------
     @app.get("/api/views/sectors")

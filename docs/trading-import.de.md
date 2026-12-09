@@ -83,7 +83,7 @@ Es gibt weder einen FX-Kurs je Zeile noch eine Spalte `source`: Fremdwährungspo
 ## 7. Wertpapier-Identifikation
 
 - Eine Zeile wird einem vorhandenen Wertpapier in dieser Reihenfolge zugeordnet, immer exakt und nie unscharf: ISIN, Source-Symbol, Symbol, WKN, normalisierter Name. Ein Symbol, das zu einem Wertpapier mit anderer ISIN gehört, wird als mehrdeutig abgelehnt.
-- Nicht gefunden: Die Zeile ist `UNKNOWN_SECURITY`, und es wird nichts geraten. Mit `--create-securities` legt der Import das Wertpapier aus der Datei an (braucht `name` sowie `isin` oder `symbol`; Währung und Asset-Typ kommen aus der Zeile). Ohne Yahoo-Zuordnung hat ein neues Wertpapier noch keine Marktdaten; siehe Abschnitt 18.
+- Nicht gefunden: Die Zeile ist `UNKNOWN_SECURITY`, und es wird nichts geraten. Mit `--create-securities` legt der Import das Wertpapier aus der Datei an (braucht `name` sowie `isin` oder `symbol`; der Asset-Typ kommt aus der Zeile). Die Währung der Zeile ist die der Buchung, nicht die Handelswährung des Listings: das Wertpapier wird ohne Währung angelegt, der Marktdaten-Task trägt Symbol, Börse und Handelswährung aus dem geprüften Yahoo-Listing nach (nur leere Felder); den Rest korrigiert die Seite Stammdaten. Ohne Yahoo-Zuordnung hat ein neues Wertpapier noch keine Marktdaten; siehe Abschnitt 18.
 - Ein Wertpapier wird pro Datei nur einmal angelegt, auch wenn es viele Zeilen hat.
 
 ## 8. Duplikatbehandlung

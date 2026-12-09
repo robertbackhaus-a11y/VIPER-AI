@@ -14,9 +14,10 @@ Sources, one strict parser per provider format (no generic heuristic; a changed 
   (``component=holdings``, ``portfolioId=<product id>``, empty ``asOfDate`` = the latest) -- the published CSV with the 12 columns ``Ticker, Name, Sector, Asset Class,
   Market Value, Weight (%), Notional Value, Shares, Price, Location, Exchange, Market Currency``; the sector allocation is the ``exposureBreakdowns.sector`` block of the product
   page (its JSON).  The ``<product page>/latest-holdings.csv`` the page still names in its metadata answers 400 ``Unknown site: uk`` since the page rebuild of November 2026.
-* Invesco (SPXS): ``dng-api.invesco.com .../holdings/index?idType=isin`` -- the benchmark composition of the swap (S&P 500), NOT ``holdings/fund`` (the collateral basket).
-  Its weights add up to more than 100 % (coarse rounding); they are stored as published, never normalised (the excess is the rounding drift of ``effective_exposure``: a
-  reconciliation item, never a company).  The sector allocation is the index side of ``weightedHoldings/index?breakdown=sector`` (the sector chart of the product page; the
+* Invesco (SPXS): the economic exposure of the swap is the S&P 500.  Invesco's own index list (``dng-api.invesco.com .../holdings/index``) is published about seven
+  weeks late, so the holdings come from the full holdings CSV of the iShares Core S&P 500 UCITS ETF (CSPX, same endpoint and parser as XUSE / IS3N), which holds the
+  S&P 500 physically and is published daily -- a proxy for the index composition, named as such in ``source`` and ``note``; NEVER ``holdings/fund`` (the collateral basket of
+  the swap).  The share class is still checked against Invesco (its name must contain "S&P 500").  The sector allocation is the index side of ``weightedHoldings/index?breakdown=sector`` (the sector chart of the product page; the
   same date as ``holdings/index``), never ``weightedHoldings/fund`` (the collateral basket); Invesco's ``other`` is stored as ``Others`` (it does not say which sectors).
 
 Rows that cannot carry exposure are not stored: a NON-equity row (FX forward, cash, future, money market ...) whose published weight is exactly 0 contributes nothing to the
@@ -92,6 +93,17 @@ class EtfSpec:
     page_source: Optional[str] = None
     page_tickers: tuple[str, ...] = ()  # the tickers the product page names in its title (the UK page of IS3N says EIMI, the London listing)
     sector_url: Optional[str] = None  # Invesco: the structured sector breakdown (iShares reads it from ``page_url``)
+    holdings_format: Optional[str] = None  # the format of ``holdings_url`` when it is not the fund provider's own ("ishares" for the CSPX proxy of SPXS)
+    note: Optional[str] = None  # stored as ``note`` of a holdings entry (what the list stands for)
+
+    @property
+    def holdings_parser(self) -> str:
+        return self.holdings_format or self.format
+
+    @property
+    def proxy(self) -> bool:
+        """The holdings are another fund's list of the same index (the provider's own list is not usable)."""
+        return self.holdings_parser != self.format
 
     @property
     def sector_automated(self) -> bool:
@@ -118,11 +130,15 @@ SPECS: tuple[EtfSpec, ...] = (
             ishares_holdings_url("264659"), ishares_holdings_url("264659") + " (full holdings file, Download Holdings of the product page)",
             "https://www.ishares.com/uk/individual/en/products/264659/ishares-msci-emerging-markets-imi-ucits-etf", "https://www.ishares.com/uk/individual/en/products/264659/ishares-msci-emerging-markets-imi-ucits-etf", ("EIMI", "IS3N")),
     EtfSpec("IE00B3YCGJ38", "SPXS", "Invesco S&P 500 UCITS ETF Acc", "Invesco", eh.SYNTHETIC_INDEX, "invesco",
-            "https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/holdings/index?idType=isin",
-            "https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/holdings/index?idType=isin (benchmark composition of the swap, S&P 500; NOT the collateral basket holdings/fund)",
+            ishares_holdings_url("253743"),
+            ishares_holdings_url("253743") + " (iShares Core S&P 500 UCITS ETF, CSPX: the S&P 500 held physically, as the proxy of the swap's benchmark; NOT the collateral basket)",
             page_source="https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/weightedHoldings/index (sector breakdown of the swap's benchmark, S&P 500; NOT weightedHoldings/fund)",
             sector_url=("https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/IE00B3YCGJ38/weightedHoldings/index?idType=isin&breakdown=sector&productCode=ETF"
-                        "&replicationMethod=Synthetic&assetType=Equity")),
+                        "&replicationMethod=Synthetic&assetType=Equity"),
+            holdings_format="ishares",
+            note=("Synthetic ETF: economic exposure = the S&P 500 index (the swap's benchmark, not the collateral basket). The constituents and weights are those of the "
+                  "iShares Core S&P 500 UCITS ETF (CSPX), which holds the index physically and publishes daily; Invesco's own index list is published about seven weeks late. "
+                  "Weights as published, NOT scaled; CSPX's cash and derivative lines are 'other'.")),
 )
 INVESCO_FUND_URL = "https://dng-api.invesco.com/cache/v1/accounts/en_IE/shareclasses/{isin}?idType=isin"
 INVESCO_NAME_PART = "S&P 500"
@@ -359,7 +375,12 @@ def validate_holdings(spec: EtfSpec, as_of: str, holdings: list[dict[str, Any]],
     duplicates = len(keys) - len(set(keys))
     if duplicates:
         errors.append(f"DUPLICATE_ROWS: {duplicates} equity row(s) occur more than once")
-    if spec.kind == eh.SYNTHETIC_INDEX:
+    if spec.kind == eh.SYNTHETIC_INDEX and spec.proxy:
+        if sum(1 for h in holdings if h.get("asset_class") == eh.EQUITY) < 450:
+            errors.append(f"TOO_FEW_HOLDINGS: {sum(1 for h in holdings if h.get('asset_class') == eh.EQUITY)} equity rows in the index proxy")
+        if any(not h.get("ticker") or h.get("ticker") == "-" or not h.get("exchange") or h.get("exchange") == "-" for h in holdings if h.get("asset_class") == eh.EQUITY):
+            errors.append("IDENTIFIER_MISSING: every equity row of the index proxy needs a ticker and an exchange")
+    elif spec.kind == eh.SYNTHETIC_INDEX:
         if any(not _ISIN.match(h.get("isin", "")) for h in holdings):
             errors.append("IDENTIFIER_MISSING: every index constituent needs a valid ISIN")
         if any(h.get("asset_class") != eh.EQUITY for h in holdings):
@@ -381,7 +402,9 @@ def validate_holdings(spec: EtfSpec, as_of: str, holdings: list[dict[str, Any]],
         if len(holdings) < MIN_COUNT_RATIO * len(old_rows):
             errors.append(f"HOLDINGS_COUNT_DROPPED: {len(holdings)} rows instead of {len(old_rows)}")
         old_keys = {_key(h) for h in old_rows if h.get("asset_class", eh.EQUITY) == eh.EQUITY}
-        if old_keys and len(old_keys & set(keys)) < MIN_OVERLAP * len(old_keys):
+        if old_keys and {k[0] for k in old_keys} != {k[0] for k in keys}:
+            warnings.append(f"SOURCE_CHANGED: the stored list ({old.get('source', '?')[:80]}) uses other identifiers; the overlap with it is not checked this once")
+        elif old_keys and len(old_keys & set(keys)) < MIN_OVERLAP * len(old_keys):
             errors.append(f"NOT_THE_FUND: only {len(old_keys & set(keys))} of {len(old_keys)} stored equity rows are in the new list")
     return errors, warnings
 
@@ -646,12 +669,13 @@ def _note(total: float, as_of: str) -> str:
 def _build_entry(spec: EtfSpec, kind: str, old: Optional[dict[str, Any]], fetcher: Fetcher, today: date) -> dict[str, Any]:
     name = (old or {}).get("name") or spec.name
     if kind == HOLDINGS:
-        if spec.format == "ishares":
-            as_of, holdings = parse_ishares_holdings(fetcher(spec.holdings_url))
-        else:
+        if spec.format == "invesco":
             identity = parse_invesco_identity(fetcher(INVESCO_FUND_URL.format(isin=spec.isin)), spec.isin)
             if INVESCO_NAME_PART not in identity:
                 raise RefreshError("NOT_THE_FUND", f"the share class behind {spec.isin} is {identity!r}")
+        if spec.holdings_parser == "ishares":
+            as_of, holdings = parse_ishares_holdings(fetcher(spec.holdings_url))
+        else:
             as_of, holdings = parse_invesco_index(fetcher(spec.holdings_url))
         provider_rows, provider_total = len(holdings), sum(h["weight"] for h in holdings)
         holdings, omitted = split_zero_noise(holdings)
@@ -659,7 +683,9 @@ def _build_entry(spec: EtfSpec, kind: str, old: Optional[dict[str, Any]], fetche
         if abs(sum(h["weight"] for h in holdings) - provider_total) > 1e-9:
             errors.append("SUM_CHANGED: the omitted rows changed the sum of the published weights")  # cannot happen for weight-0 rows; a guard, not an expectation
         entry: dict[str, Any] = {"name": name, "provider": spec.provider, "as_of": as_of, "kind": spec.kind, "source": spec.holdings_source}
-        if spec.kind == eh.SYNTHETIC_INDEX:
+        if spec.note:
+            entry["note"] = spec.note
+        elif spec.kind == eh.SYNTHETIC_INDEX:
             entry["note"] = _note(sum(h["weight"] for h in holdings), as_of)
         if omitted:
             entry["provider_rows"] = provider_rows

@@ -92,8 +92,8 @@ SPECS: dict[str, TaskSpec] = {
         Need(DISCOVERY, CD, SOFT, "liest den letzten Discovery-Report für die Yahoo-Headlines der Kandidaten (ohne Report läuft der Task weiter: DISCOVERY_REPORT_UNAVAILABLE)"),
     ), "get_market_intelligence, Opportunity View, Watchlist (News-Status)", "Braucht weder Marktdaten noch FX."),
     ER: TaskSpec(ER, "ETF-Daten", ETF_DATA, (), "Effective Exposure und Einzelwert-Guard, Sektor-Look-through der MCP-Tools",
-                 "Wöchentlich sonntags; Holdings und Sektoren (XUSE, IS3N, SPXS) aus den Anbieterdaten (SPXS: Indexseite des Swaps bei Invesco, "
-                 "veröffentlicht mit einigen Wochen Verzug). Bei einem Fehler bleiben die alten gültigen Dateien bestehen."),
+                 "Wöchentlich sonntags; Holdings und Sektoren (XUSE, IS3N, SPXS) aus den Anbieterdaten (SPXS: Holdings des iShares CSPX als Proxy für den S&P 500, "
+                 "Sektoren von Invesco mit einigen Wochen Verzug). Bei einem Fehler bleiben die alten gültigen Dateien bestehen."),
 }
 
 SOURCE_TEXT = {MARKET_DATA: "Marktdaten", FX: "FX-Kurse", EVENTS_NEWS: "Events / News", FUNDAMENTALS: "Fundamentals", DISCOVERY: "Discovery-Report", INTELLIGENCE: "Intelligence-Report",

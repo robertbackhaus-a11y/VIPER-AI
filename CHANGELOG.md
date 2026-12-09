@@ -7,6 +7,7 @@
 
 ### Changed
 - ETF data refresh: the SPXS sector allocation is refreshed automatically from Invesco's structured sector breakdown of the swap's benchmark (`weightedHoldings/index?breakdown=sector&productCode=ETF&replicationMethod=Synthetic&assetType=Equity`, never `weightedHoldings/fund`, the collateral basket) instead of being kept by hand from the factsheet PDF; Invesco's `other` is stored as `Others` (unmapped, as before). Its stand is the same as `holdings/index` (Invesco publishes the index side several weeks late; on 2026-12-09: 2026-10-23 instead of the factsheet's 2026-07-31). The Tasks page no longer shows it as manual.
+- ETF data refresh: the SPXS holdings come from the full holdings CSV of the iShares Core S&P 500 UCITS ETF (CSPX, published daily, same endpoint and parser as XUSE / IS3N) as a proxy for the swap's S&P 500 benchmark, because Invesco publishes its index list (`holdings/index`) about seven weeks late (2026-10-23 on 2026-12-09). The entry keeps kind `synthetic_index`, provider Invesco and the Invesco share-class check; `source` and `note` name the proxy; weights are stored as published (about 100 % instead of Invesco's 102-103 %), CSPX's cash and derivative lines count as other. The first run after the switch skips the overlap check against the stored Invesco list (other identifiers: ISIN vs. ticker + exchange) and says so (`SOURCE_CHANGED`).
 
 ## [1.1.0] - 2026-12-02
 

@@ -49,7 +49,7 @@ FUNDAMENTALS_FRESH_H, FUNDAMENTALS_STALE_H = 8 * 24.0, 15 * 24.0  # weekly task:
 DISCOVERY_FRESH_H = 36.0  # daily report; stale = the project's REPORT_STALE rule (evaluation date older than discovery_report_max_age_days)
 ISHARES_FRESH_D = 10  # iShares publishes daily; the weekly run (Sunday) leaves data of the Friday before, up to a week old, plus a grace period of a few days
 INVESCO_FRESH_D = 45  # Invesco publishes the index composition monthly (the stand is a month end): up to ~45 days is normal; the loaders' own 120-day limit decides "stale"
-MANUAL_FRESH_D = 90  # the manually kept SPXS sector allocation (factsheet): informational, never a failure of the task
+MANUAL_FRESH_D = 90  # a manually kept sector allocation (none at present; SPXS is refreshed from Invesco since 2026-12): informational, never a failure of the task
 INTELLIGENCE_FRESH_H = 15.0  # twice a day (08:15 / 17:45): the longest regular gap is the night, 14.5 h; stale = the project's report_max_age_hours (24)
 
 
@@ -92,8 +92,8 @@ SPECS: dict[str, TaskSpec] = {
         Need(DISCOVERY, CD, SOFT, "liest den letzten Discovery-Report für die Yahoo-Headlines der Kandidaten (ohne Report läuft der Task weiter: DISCOVERY_REPORT_UNAVAILABLE)"),
     ), "get_market_intelligence, Opportunity View, Watchlist (News-Status)", "Braucht weder Marktdaten noch FX."),
     ER: TaskSpec(ER, "ETF-Daten", ETF_DATA, (), "Effective Exposure und Einzelwert-Guard, Sektor-Look-through der MCP-Tools",
-                 "Wöchentlich sonntags; Holdings (XUSE, IS3N, SPXS) und Sektoren (XUSE, IS3N) aus den Anbieterdaten. Der SPXS-Sektor ist manuell (Invesco veröffentlicht ihn nur als PDF) "
-                 "und macht den Task nie zu einem Fehler. Bei einem Fehler bleiben die alten gültigen Dateien bestehen."),
+                 "Wöchentlich sonntags; Holdings und Sektoren (XUSE, IS3N, SPXS) aus den Anbieterdaten (SPXS: Holdings des iShares CSPX als Proxy für den S&P 500, "
+                 "Sektoren von Invesco mit einigen Wochen Verzug). Bei einem Fehler bleiben die alten gültigen Dateien bestehen."),
 }
 
 SOURCE_TEXT = {MARKET_DATA: "Marktdaten", FX: "FX-Kurse", EVENTS_NEWS: "Events / News", FUNDAMENTALS: "Fundamentals", DISCOVERY: "Discovery-Report", INTELLIGENCE: "Intelligence-Report",
@@ -282,7 +282,7 @@ def etf_datasets(facts: Optional[Mapping[str, Any]], now: datetime) -> list[EtfD
     """The six datasets in the order of the page (holdings of XUSE, IS3N, SPXS, then the sector allocations) from the ``etf_data`` source of ``get_data_freshness``.
 
     The loaders' own limit (``stale_after_days``, 120) decides "stale"; below it the stand is "current" up to the provider's cadence (iShares: ``ISHARES_FRESH_D`` days,
-    Invesco's monthly list: ``INVESCO_FRESH_D``) and "older" beyond.  The manual SPXS sector allocation is judged against ``MANUAL_FRESH_D`` and the loader limit for the display only.
+    Invesco's monthly list: ``INVESCO_FRESH_D``) and "older" beyond.  A manual sector allocation (none at present) is judged against ``MANUAL_FRESH_D`` and the loader limit for the display only.
     """
     if not isinstance(facts, Mapping) or facts.get("available") is False:
         return []
@@ -333,7 +333,7 @@ def _etf_freshness(facts: Optional[Mapping[str, Any]], now: datetime) -> Freshne
     lines = [f"{etf_label(d)}: {fmt_day(d.as_of)} ({d.age_days} Tage alt, {LEVEL_TEXT[d.level]}{', ' + d.status if d.status not in ('APPLIED',) else ''})" if d.as_of
              else f"{etf_label(d)}: {d.status}" for d in datasets]
     result.detail = ("Stand je Datensatz: " + "; ".join(lines) + f". Regel: aktuell bis {ISHARES_FRESH_D} Tage (iShares, wöchentlicher Lauf) bzw. {INVESCO_FRESH_D} Tage (Invesco, monatliche Liste), "
-                     f"veraltet nach {int(facts.get('stale_after_days') or 120)} Tagen (Grenze der Loader, unverändert). Der manuelle SPXS-Sektor wird gezeigt, bestimmt aber weder den Stand noch den Task-Status.")
+                     f"veraltet nach {int(facts.get('stale_after_days') or 120)} Tagen (Grenze der Loader, unverändert). Ein manuell gepflegter Sektor würde gezeigt, bestimmt aber weder den Stand noch den Task-Status.")
     return result
 
 

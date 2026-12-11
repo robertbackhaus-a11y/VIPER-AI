@@ -16,6 +16,7 @@ file only when its content differs and runs ``daemon-reload`` only then, so a se
 
 from __future__ import annotations
 
+import logging
 import os
 import shlex
 import subprocess
@@ -25,6 +26,8 @@ from typing import Optional
 
 from .definitions import PREFIX, TaskDefinition
 from .status import TaskInfo, definition_triggers
+
+LOG = logging.getLogger(__name__)  # without a configured handler: stderr, i.e. the console or web.log
 
 MARKER = "# Managed by VIPER-AI (viper-ai tasks); changes made here are overwritten by the next deploy."
 CALENDAR_DAY = {"daily": "*-*-*", "monday": "Mon *-*-*", "tuesday": "Tue *-*-*", "wednesday": "Wed *-*-*", "thursday": "Thu *-*-*", "friday": "Fri *-*-*",
@@ -88,7 +91,8 @@ class SystemdBackend:
     def _systemctl(self, *args: str, check: bool = True) -> str:
         code, out, err = self.runner.run(["systemctl", "--user", *args], 60.0)
         if check and code != 0:
-            raise RuntimeError(f"systemctl --user {' '.join(args)}: {err.strip() or code}")
+            LOG.warning("systemctl --user %s: exit code %s: %s", " ".join(args), code, err.strip() or "no message")  # raw output to the log only
+            raise RuntimeError(f"systemd hat den Befehl abgelehnt (systemctl --user {args[0]}, Code {code}; Details im Log)")
         return out
 
     def files(self, name: str, task: TaskDefinition, command) -> dict[Path, str]:

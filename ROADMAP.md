@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-11
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.2.1 (11.12.2026)
+**Erreicht:** VIPER-AI v1.2.2 (11.12.2026)
 **Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -30,6 +30,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.1.0** | **erreicht (02.12.2026)** | mehrere Depots (Cash, Strategien, Swing-Kampagnen je Depot), Bewertungskennzahlen aus eigenen Daten mit automatischer Datenpflege, EUR-FX-Triangulation |
 | **v1.2.0** | **erreicht (11.12.2026)** | Stammdatenpflege: Seite Stammdaten, geprüfter Yahoo-Symbolwechsel, Split-Neuabruf, SEC-CIK-Prüfung, Änderungsprotokoll `security_master_change` |
 | **v1.2.1** | **erreicht (11.12.2026)** | Security Release: pypdf 6.21.4, geprüfte GitHub-Actions-Updates; keine Migration |
+| **v1.2.2** | **erreicht (11.12.2026)** | Security Release: keine internen Details in Fehlerantworten, Sicherheits-Mindestversionen transitiver Pakete (meteorjson statt orjson); keine Migration |
 
 ## Leitlinien
 
@@ -364,7 +365,7 @@ manuell starten, unter Windows und Linux. Keine zweite Task-Wahrheit außerhalb 
 
 Offen, nicht Teil von v1.0.0:
 
-- Produktion auf das Paket v1.2.1 aktualisieren (installiert ist v1.2.0), reguläres Paketupdate ohne Migration: [CHANGELOG.md, 1.2.1 „Upgrade“](CHANGELOG.md#121---2026-12-11). Nur nach separater Freigabe.
+- Produktion auf das Paket v1.2.2 aktualisieren (installiert ist v1.2.1, die transitiven Pakete sind seit 11.12.2026 bereits angehoben), reguläres Paketupdate ohne Migration: [CHANGELOG.md, 1.2.2 „Upgrade“](CHANGELOG.md#122---2026-12-11). Nur nach separater Freigabe.
 - Einmaliger EZB-Backfill in der Produktionsdatenbank für die vollständige Depothistorie (M3b) – nur nach Freigabe.
 - Linux-Backend bisher nur unter WSL Debian mit systemd geprüft, nicht im Dauerbetrieb.
 - Tabellen `scheduled_job` / `job_run` des verworfenen M3a liegen ungelesen in der Produktionsdatenbank; kein Schema-Rückbau geplant.
@@ -376,7 +377,18 @@ Offen, nicht Teil von v1.0.0:
   den IR-Import (`Backfill-TradingFundamentalsIR.py`, HENSOLDT und TSMC) und das Entschlüsseln der AES-verschlüsselten Berichte (leeres Benutzerpasswort) nachprüfen.
 - **FastAPI:** gezieltes Update auf mindestens die Version, die die Kompatibilität mit der eingesetzten OpenTelemetry-Version sicherstellt (Stand 11.12.2026:
   0.165.2 behebt die Logging-Kompatibilität mit OpenTelemetry 1.46; `mcp` bringt `opentelemetry-api` 1.46.1 mit, gepinnt ist `fastapi==0.162.0`). Den aktuellen Stand
-  bei der Umsetzung erneut prüfen. Der offene Dependabot-Gruppen-PR #7 (Pydantic, FastAPI 0.165.1, LangGraph, Checkpoint-SQLite) ist zurückgestellt.
+  bei der Umsetzung erneut prüfen. Der offene Dependabot-Gruppen-PR #12 (Pydantic 2.14.4, FastAPI 0.165.2, LangGraph 1.2.25, Checkpoint-SQLite 3.1.3; ersetzt #7)
+  ist zurückgestellt; keines der vier Updates ist sicherheitsbedingt (Prüfung 11.12.2026).
+- **Security Release v1.2.2 (veröffentlicht 11.12.2026):** Fehlerantworten des Webs geben keine rohen technischen Details mehr aus (Task-Start,
+  PowerShell-/systemctl-Ausgaben, Depot-Schreibfehler, Betriebssystem-Dateifehler; Anlass CodeQL `py/stack-trace-exposure` #5–#11, Details nur im Log).
+  Sicherheits-Mindestversionen in `pyproject.toml`: `opentelemetry-api>=1.45.2,<1.46`, `langsmith>=0.16.11`, `langgraph-sdk>=0.4.16` (meteorjson statt orjson).
+  Die Produktions-venv hat diese Pakete bereits seit 11.12.2026 (pip 26.3.1, orjson entfernt; Sicherung `backup\update-deps-20261211-130351`).
+  Bewusst verbleibend: Fachmeldungen von VIPER (Validierung, fehlendes Skript, Laufzeit-Root) und die Fehlertexte der MCP-Fassade (`"error": str(exc)`).
+- **meteorjson ist eine Übergangslösung:** Fork von orjson durch Trail of Bits, Sicherheitskorrekturen angekündigt bis 31.05.2027. **Spätestens im April 2027
+  prüfen**, ob langsmith/langgraph-sdk (und Checkpoint-SQLite ab 3.2.0) eine sicherheitsgepflegte JSON-Implementierung nutzen (gepflegtes orjson, Standardbibliothek
+  oder pydantic_core) und die Mindestversionen entsprechend anpassen. Keine eigene JSON-Bibliothek.
+- **Nächste funktionale Version (nicht v1.2.2):** FastAPI ≥ 0.165.2 zusammen mit OpenTelemetry 1.46 (dann die Obergrenze `<1.46` entfernen), Checkpoint-SQLite 3.2.0,
+  Pydantic- und LangGraph-Update, pypdf 7.x; PR #12 nicht pauschal übernehmen.
 - **Weitere Abhängigkeiten:** keine vorsorglichen Updates ohne konkreten Sicherheits-, Kompatibilitäts- oder Funktionsbedarf.
 
 ## Minimaler Prüfungsumfang

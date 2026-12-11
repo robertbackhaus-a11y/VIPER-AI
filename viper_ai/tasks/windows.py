@@ -20,6 +20,7 @@ PowerShell is used as the transport (JSON and XML out, a generated XML in); task
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import tempfile
@@ -28,6 +29,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Protocol
 from xml.sax.saxutils import escape
+
+LOG = logging.getLogger(__name__)  # without a configured handler: stderr, i.e. the console or web.log
 
 from .definitions import TaskDefinition
 from .status import TaskInfo, TriggerInfo
@@ -195,7 +198,9 @@ class WindowsBackend:
     def _ps(self, script: str, timeout: float = 60.0) -> str:
         code, out, err = self.runner.run(powershell_args(script), timeout)
         if code != 0:
-            raise RuntimeError(f"PowerShell-Fehler ({code}): {err.strip().splitlines()[0] if err.strip() else 'keine Meldung'}")
+            # the raw PowerShell error can quote the script, task XML or paths: it goes to the log, the caller (page, CLI) gets a fixed text
+            LOG.warning("PowerShell exit code %s: %s", code, err.strip() or "no message")
+            raise RuntimeError(f"Die Windows-Aufgabenplanung hat den Befehl abgelehnt (PowerShell-Code {code}; Details im Log)")
         return out
 
     def wanted_xml(self, task: TaskDefinition, name: str, command) -> str:

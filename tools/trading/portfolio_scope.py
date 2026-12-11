@@ -31,6 +31,7 @@ The total of strategies and campaigns is not a new strategy or campaign: one sec
 
 from __future__ import annotations
 
+import logging
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -309,7 +310,11 @@ def _execute(conn: sqlite3.Connection, sql: str, params: tuple) -> sqlite3.Curso
         return conn.execute(sql, params)
     except sqlite3.IntegrityError as exc:
         conn.rollback()
-        raise ValueError("Ein Depot mit diesem Namen gibt es schon" if "UNIQUE" in str(exc) else str(exc)) from exc
+        if "UNIQUE" in str(exc):
+            raise ValueError("Ein Depot mit diesem Namen gibt es schon") from exc
+        # any other constraint: the SQLite wording names tables and columns, so it goes to stderr (console / web.log) and not into the answer
+        logging.getLogger(__name__).warning("portfolio write rejected by the database: %s", exc)
+        raise ValueError("Die Datenbank hat die Änderung abgelehnt (Integritätsprüfung; Details im Log)") from exc
 
 
 def _commit(conn: sqlite3.Connection, sql: str, params: tuple) -> sqlite3.Cursor:

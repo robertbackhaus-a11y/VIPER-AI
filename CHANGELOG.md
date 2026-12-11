@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-11
+
+Security release: error answers of the web no longer pass on internal details, and the package definition carries security floors for three transitive dependencies. No functional change, no database migration.
+
+### Security
+- Web, Tasks page: when "Jetzt ausführen" fails with an unexpected error (for example a timeout of the scheduler call or a missing PowerShell), the page no longer shows the exception text, which can contain the full command line and paths; it shows "Start fehlgeschlagen (Details in web.log)" and the details go to the console or `web.log` (found by CodeQL `py/stack-trace-exposure` #9, #10).
+- Scheduled tasks (Tasks page and `viper-ai tasks`): when the Windows Task Scheduler or systemd rejects a command, the answer no longer quotes the raw PowerShell / `systemctl` error output (which can quote the script, the task XML or paths); it says which scheduler refused and with which code, and the raw output goes to the log (stderr: console or `web.log`). The checked messages of VIPER itself stay: invalid time or day, deleted task, missing script, environment of the runtime root (CodeQL #5–#8).
+- Depot management (settings page): a write the database rejects for a reason other than a duplicate name no longer answers the raw SQLite message (table and column names); the page gets a fixed message and the details go to the log. All validation messages stay as they were (CodeQL #11).
+- Web, missing files: an error of the operating system (file not found, with its internal path) answers "Eine benötigte Datei fehlt (Details in web.log)"; VIPER's own message for a missing trading database stays as it is.
+- Dependencies: security floors of transitive packages, so that a fresh installation and `pip install --upgrade` of an existing one get the fixed versions:
+  - `opentelemetry-api>=1.45.2,<1.46` (comes with `mcp` and `fastapi`): CVE-2026-126360 / GHSA-mf5v-w3w3-f6cg, ReDoS when the `traceparent` of an MCP request's `_meta` is parsed; fixed in 1.45.2. Below 1.46 because `fastapi` 0.162 does not recognize the logs module of OpenTelemetry 1.46 (its native telemetry then switches itself on); the cap goes with the FastAPI update of the next functional version. Also in `requirements.txt`.
+  - `langsmith>=0.16.11` and `langgraph-sdk>=0.4.16` (extra `web`, come with `langgraph`): from these versions they use `meteorjson` instead of `orjson`. `orjson` 3.13.0 has four advisories without a fixed release (CVE-2026-111182, CVE-2026-111186, CVE-2026-111189, CVE-2026-120506); VIPER never called it, but it was installed. `meteorjson` is a drop-in fork by Trail of Bits with security fixes announced until 2027-05-31, a transitional solution, not a choice of VIPER (see ROADMAP).
+- Remaining technical messages by design: the tools of the MCP facade answer `{"ok": false, "error": ...}` with the text of the exception (the contract of the MCP and web clients, no stack trace); the global `ValueError` handler answers the validation message (it carries checked messages such as an unknown or deactivated depot).
+
+### Upgrade
+Regular package update from v1.2.1 or v1.2.0, no migration: the release diff changes no schema, no migration script and no runtime file. Stop VIPER and the MCP clients, make sure no VIPER task is running, then `C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install --upgrade "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.2.2"`, check `C:\tools\Viper-AI\.venv\Scripts\viper-ai.exe --version` (1.2.2) and start VIPER again. Database, configuration and private files stay as they are. `pip install --upgrade` brings the transitive packages to the new floors, but it does not remove a package that is no longer needed: on an installation that has `orjson`, remove it afterwards with `<venv>\Scripts\python.exe -m pip uninstall orjson` (nothing in the VIPER environment requires it any more; `pip check` stays clean). pip itself is a tool of the environment, not a dependency of VIPER: update it separately (`<venv>\Scripts\python.exe -m pip install --upgrade "pip>=26.2"`, six advisories up to 26.2). The production environment got these package updates on 2026-12-11 with VIPER-AI 1.2.1 already (pip 26.3.1, opentelemetry-api 1.45.3, langsmith 0.16.12, langgraph-sdk 0.4.16, meteorjson 3.13.0, `orjson` removed).
+
 ## [1.2.1] - 2026-12-11
 
 Security release: pypdf 6.19.0 -> 6.21.4. No functional change, no database migration.

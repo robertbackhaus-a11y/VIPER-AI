@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from datetime import datetime
 from pathlib import Path
@@ -33,6 +34,7 @@ from .views import jsonable
 
 STATIC = Path(__file__).resolve().parent / "static"
 ORCHESTRATOR_TTL_S = 60  # the orchestrator takes seconds; pages opened within this time share one result (refresh=true forces a new run)
+LOG = logging.getLogger(__name__)  # without a configured handler: stderr, i.e. the console or web.log
 OLLAMA_STATUS_TIMEOUT_S = 1.5  # the header check of Ollama must not hold back the status line; details stay on the settings page
 
 
@@ -176,7 +178,10 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
 
     @app.exception_handler(FileNotFoundError)
     async def missing(_request: Request, exc: FileNotFoundError):
-        return JSONResponse({"ok": False, "error": "NOT_FOUND", "message": str(exc)}, status_code=503)
+        if exc.errno is not None:  # raised by the operating system (open, stat, ...): its text names an internal path, so it goes to the log only
+            LOG.warning("file not found: %s", exc)
+            return JSONResponse({"ok": False, "error": "NOT_FOUND", "message": "Eine benötigte Datei fehlt (Details in web.log)"}, status_code=503)
+        return JSONResponse({"ok": False, "error": "NOT_FOUND", "message": str(exc)}, status_code=503)  # VIPER's own message, e.g. the missing database
 
     # -- status ---------------------------------------------------------------------------------------------------------------------
     @app.get("/api/status")

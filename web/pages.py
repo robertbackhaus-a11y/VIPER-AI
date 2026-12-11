@@ -11,6 +11,7 @@ writes - so the wording, the checks and the safety rules stay those of the deskt
 from __future__ import annotations
 
 import asyncio
+import logging
 import ntpath
 import re
 import uuid
@@ -36,6 +37,7 @@ from .views import jsonable
 IMPORT_DIR_NAME = "web-import"  # uploaded export files: <settings folder>\web-import (never the trading root, never the package)
 MAX_UPLOAD_BYTES = 50_000_000
 TASK_POLL_HINT_S = 3
+LOG = logging.getLogger(__name__)  # without a configured handler Python's last-resort handler writes to stderr, i.e. the console or web.log
 
 
 def _ok(data: Any) -> bool:
@@ -295,8 +297,11 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         state.task_watches[sched] = vm_tasks.RunWatch(sched, datetime.now())
         try:
             started, message = await asyncio.to_thread(manager().run, key)
-        except Exception as exc:  # noqa: BLE001
+        except RuntimeError as exc:  # the error message of the scheduler backend (PowerShell / systemctl), worded for the page
             started, message = False, f"Start fehlgeschlagen: {exc}"
+        except Exception:  # noqa: BLE001 - anything else (timeout, missing PowerShell, ...) can carry the command line: details to web.log only
+            LOG.exception("starting the task %s failed", sched)
+            started, message = False, "Start fehlgeschlagen (Details in web.log)"
         if not started:
             state.task_watches.pop(sched, None)
             return {"ok": False, "message": message}

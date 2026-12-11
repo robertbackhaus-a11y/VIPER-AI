@@ -30,6 +30,9 @@ dependencies = [
     "mcp==2.3.0",
     "pydantic==2.13.5",
     "pypdf==6.21.4",
+    # security floor of a transitive dependency (mcp, fastapi): CVE-2026-126360 is fixed in 1.45.2; below 1.46 because fastapi 0.162 does not know
+    # the logs module of OpenTelemetry 1.46 (fixed in fastapi 0.165.2) - drop the cap together with that FastAPI update
+    "opentelemetry-api>=1.45.2,<1.46",
 ]
 
 [project.optional-dependencies]
@@ -39,6 +42,10 @@ web = [
     "fastapi==0.162.0",
     "langgraph==1.2.17",
     "langgraph-checkpoint-sqlite==3.1.2",
+    # security floors of transitive dependencies of langgraph: from these versions on they use meteorjson instead of orjson (four orjson advisories
+    # without a fixed release); an existing installation keeps an installed orjson until it is removed (pip uninstall orjson)
+    "langsmith>=0.16.11",
+    "langgraph-sdk>=0.4.16",
 ]
 
 [project.scripts]

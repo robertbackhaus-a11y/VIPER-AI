@@ -1404,6 +1404,57 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "onboard_security", "result": "ERROR", "changed": False, "error": type(exc).__name__, "message": str(exc)[:200]}
 
+    def _security_master_sync(self, function: str, *args, **kwargs) -> dict:
+        master = self._load_runtime_trading_module("security_master_edit")
+        conn = self._connect()
+        try:
+            conn.execute("PRAGMA busy_timeout=5000;")  # the scheduled collectors write too; wait a few seconds instead of failing at once
+            return getattr(master, function)(conn, *args, **kwargs)
+        finally:
+            conn.close()
+
+    async def update_security_master(self, security_id: int, changes: dict, expected: dict | None = None, sources: dict | None = None,
+                                     dry_run: bool = True) -> dict:
+        """ACTION (corrects the master data of ONE existing security; for the GUI only, explicit "Prüfen" / "Speichern" of the page Stammdaten, never the
+        chat): the values come from the caller, nothing is guessed.
+
+        changes holds only what is to change: symbol, name, wkn, exchange, currency (ISO 4217, the trading currency of the listing), country (ISO 3166
+        alpha-2), industry, providers {"yahoo": "XYZ.DE", "fmp": "XYZ", "sec": "<CIK>"}, sector (an existing sector group or null) and refetch_history
+        (true: reload the Yahoo history of the stored symbol under the same checks); an empty value clears a field. ISIN and asset type are not editable.
+        dry_run=true (the default) validates everything and writes nothing: READY with the plan, warnings, the check of a changed Yahoo listing and the
+        expected values to send back. dry_run=false needs expected ({field: value as seen}) for every changed field; the values are compared again inside
+        the write transaction. A changed Yahoo symbol is fetched and its identity checked first (ISIN search, exchange, currency, type, existing history);
+        a different series replaces the stored history in the same transaction, only after it was validated. A new SEC CIK must be named by the SEC
+        ticker index for an issuer of this name. Results: READY, UPDATED, PARTIAL (master data saved, sector not; steps and retry say what to repeat),
+        UNCHANGED, NOT_FOUND, INVALID_INPUT, SYMBOL_CONFLICT, WKN_CONFLICT, ALIAS_CONFLICT, CONCURRENT_CHANGE, IDENTITY_MISMATCH, IDENTITY_UNCLEAR,
+        LISTING_UNAVAILABLE, HISTORY_INCOMPLETE, HISTORY_NEEDS_YAHOO, CIK_MISMATCH, CIK_UNCONFIRMED, SECTOR_INVALID, MIGRATION_REQUIRED, ERROR. Every database change is audited in security_master_change in the same transaction. No position, transaction,
+        strategy or campaign is touched.
+
+        :param security_id: the security_id of the Security Master
+        :param changes: the fields to change (see above)
+        :param expected: the current values as the caller saw them (from the dry run); required with dry_run=false
+        :param sources: optional {field: where the value came from}; default "manuell"
+        :param dry_run: true = check only (default), false = write
+        """
+        try:
+            return await asyncio.to_thread(self._security_master_sync, "update", security_id, changes, expected=expected, sources=sources,
+                                           dry_run=dry_run, origin="update_security_master")
+        except Exception as exc:
+            return {"ok": False, "operation": "update_security_master", "result": "ERROR", "changed": False, "error": type(exc).__name__, "message": str(exc)[:200]}
+
+    async def lookup_security_master(self, security_id: int) -> dict:
+        """ACTION (web access, writes nothing; for the GUI only, an explicit button "Vorschläge holen"): suggestions for the master data of ONE security
+        from Yahoo Finance (the listing of its stored Yahoo symbol or of its ISIN: symbol, exchange, currency, industry), the country code of its ISIN and
+        the CIK of the SEC ticker index (only for an exact ticker whose company name matches). Every suggestion names its source and is applied only by
+        update_security_master. Result: SUGGESTIONS (with notes on what could not be found), NOT_FOUND, INVALID_INPUT.
+
+        :param security_id: the security_id of the Security Master
+        """
+        try:
+            return await asyncio.to_thread(self._security_master_sync, "lookup", security_id)
+        except Exception as exc:
+            return {"ok": False, "operation": "lookup_security_master", "result": "ERROR", "changed": False, "error": type(exc).__name__, "message": str(exc)[:200]}
+
     def _transaction_import_sync(self, write: bool, file_path: str, format: str, create_securities: bool, include_historical: bool,
                                  strategies: list[str] | None, campaign_opened_at: list[str] | None, plan_token: str | None, accept_aliases: list[str] | None = None,
                                  start_campaigns: bool = True, remove_transactions: list[int] | None = None, portfolio_id: int | None = None) -> dict:

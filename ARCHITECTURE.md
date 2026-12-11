@@ -1,7 +1,7 @@
 # VIPER-AI – Architektur
 
-**Stand:** 2026-12-02
-**Release:** VIPER-AI v1.1.0
+**Stand:** 2026-12-11
+**Release:** VIPER-AI v1.2.0
 
 Dieses Dokument beschreibt die Gesamtarchitektur, den tatsächlichen Ist-Stand und das Ziel der Roadmap ([ROADMAP.md](ROADMAP.md)).
 Abschnitt 2 beschreibt nur, was im Code existiert; Abschnitte 3 bis 6 beschreiben das Ziel und sagen jeweils, was davon umgesetzt ist.
@@ -39,7 +39,7 @@ SQLite <root>\data\trading.db  +  private *_local.json  +  Reports (candidate-di
 Trading-Engine tools/trading/  (analysis_engine, decision_engine, trading_orchestrator, portfolio_action_planner,
   │                             sector_overview, effective_exposure, transaction_import, watchlist_admin, ...)
   ▼
-Fassade mcp-tools/trading_sqlite.py: Klasse Tools (27 Methoden; Policy tool_policy.py: 17 READ, 10 ACTION)
+Fassade mcp-tools/trading_sqlite.py: Klasse Tools (29 Methoden; Policy tool_policy.py: 17 READ, 12 ACTION)
   ├── MCP-Server server.py (stdio; Profile read / gui / admin)  →  MCP-Clients (LLM-Frontends)
   └── Qt-GUI gui/ (PySide6)  über einen eigenen MCP-Kindprozess (Profil gui)
         ├── View-Modelle gui/viewmodels/  (reine Formatierung, Qt-frei)

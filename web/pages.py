@@ -1,8 +1,8 @@
 # Copyright (C) 2026 Robert Backhaus
 # SPDX-License-Identifier: Apache-2.0
 
-"""The endpoints behind the pages that replace the desktop GUI (M3): planner, watchlist with its actions, sectors and single-name exposure,
-tasks, transaction import, settings and diagnostics.
+"""The endpoints behind the pages that replace the desktop GUI (M3): planner, watchlist with its actions, master data, sectors and single-name
+exposure, tasks, transaction import, settings and diagnostics.
 
 Every endpoint does what the matching handler of ``gui/app.py`` does - the same tool, the same arguments, the same view model, the same order of
 writes - so the wording, the checks and the safety rules stay those of the desktop GUI.  Nothing here computes trading figures.
@@ -165,6 +165,39 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             return {"result": "", "level": "warning", "text": "Bitte ausfüllen: " + ", ".join(missing), "lines": [], "can_create": False, "created": False, "existing": None}
         ok, data, message = await act("onboard_security", {**arguments, "dry_run": not body.get("create")})
         return jsonable(vm_onboarding.describe_onboarding(ok, data, message))
+
+    # -- master data ("Stammdaten") -----------------------------------------------------------------------------------------------------
+    # Reads go to security_master_edit over a read-only connection; "Vorschläge holen", "Prüfen" and "Speichern" are the two GUI actions of the
+    # facade (lookup_security_master, update_security_master), so the page and an MCP client use the same validation and write path.
+    def master():
+        return engine.module("security_master_edit")
+
+    @app.get("/api/masterdata")
+    async def masterdata_gaps(all: bool = False):
+        """The securities with master-data gaps (held or on the watchlist; ``all=true``: every active security)."""
+        return {"rows": await engine.with_readonly(lambda conn: master().master_gaps(conn, relevant_only=not all)), "gap_texts": master().GAP_TEXT}
+
+    @app.get("/api/masterdata/{security_id}")
+    async def masterdata_one(security_id: int):
+        data = await engine.with_readonly(lambda conn: master().describe(conn, security_id))
+        if not data.get("ok"):
+            raise HTTPException(404, "Wertpapier nicht gefunden")
+        return data
+
+    @app.post("/api/masterdata/{security_id}/lookup")
+    async def masterdata_lookup(security_id: int):
+        """"Vorschläge holen": Yahoo Finance and SEC are asked; nothing is written."""
+        ok, data, message = await act("lookup_security_master", {"security_id": security_id})
+        return data if isinstance(data, dict) else {"ok": False, "message": message or "Keine Vorschläge", "suggestions": {}, "notes": []}
+
+    @app.post("/api/masterdata/{security_id}")
+    async def masterdata_save(security_id: int, request: Request):
+        """``save=false`` checks (dry run), ``save=true`` writes; ``expected`` are the values the page showed.  The answer of the action is passed on unchanged."""
+        body = await request.json()
+        arguments = {"security_id": security_id, "changes": body.get("changes") or {}, "expected": body.get("expected"), "sources": body.get("sources"),
+                     "dry_run": body.get("save") is not True}
+        ok, data, message = await act("update_security_master", arguments)
+        return data if isinstance(data, dict) else {"ok": False, "result": "ERROR", "message": message or "Aufruf fehlgeschlagen"}
 
     # -- sectors ------------------------------------------------------------------------------------------------------------------
     @app.get("/api/views/sectors")

@@ -85,7 +85,7 @@ async function position(target, id) {
   target.replaceChildren(
     el("div", { class: "head" }, el("div", {}, el("h1", {}, `${sec.symbol || DASH} · ${sec.name}`),
       el("div", { class: "muted small" }, [sec.isin, sec.asset_type, prices.currency ? `Handelswährung ${prices.currency}` : null].filter(Boolean).join(" · "))),
-      el("div", { class: "right" }, el("a", { href: "#/portfolio" }, "← Portfolio"))),
+      el("div", { class: "right" }, el("a", { href: `#/masterdata/${id}` }, "Stammdaten"), " ", el("a", { href: "#/portfolio" }, "← Portfolio"))),
     el("div", { class: "grid cols-3" },
       el("div", { class: "span-2" }, panel(`Kursverlauf (Tagesschluss, ${prices.currency || DASH})`, chartBox,
         el("p", { class: "muted small" }, prices.bars.length ? `${prices.bars.length} Tagesbalken, ${day(prices.bars[0].trade_date)} bis ${day(prices.bars[prices.bars.length - 1].trade_date)}` : "Keine Kursdaten"))),

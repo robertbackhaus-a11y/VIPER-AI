@@ -622,6 +622,32 @@ ON valuation_metrics(security_id, as_of_date DESC);
 
 
 -- ============================================================
+-- 3c. SECURITY MASTER AUDIT
+-- Eine Zeile je geändertem Stammdatenfeld, in derselben Transaktion
+-- wie die Änderung (manuell oder automatisch).
+-- Siehe security_master_edit.py / Migrate-TradingSecurityMasterAudit.py.
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS security_master_change (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    change_set      TEXT NOT NULL,
+    security_id     INTEGER NOT NULL,
+    field           TEXT NOT NULL,
+    old_value       TEXT,
+    new_value       TEXT,
+    source          TEXT NOT NULL CHECK (length(trim(source)) > 0),
+    origin          TEXT NOT NULL,
+    mode            TEXT NOT NULL CHECK (mode IN ('manual', 'automatic')),
+    detail          TEXT,
+    changed_at      TEXT NOT NULL,
+    FOREIGN KEY (security_id) REFERENCES security(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_security_master_change_security
+ON security_master_change(security_id, changed_at DESC, id DESC);
+
+
+-- ============================================================
 -- 13c. FUNDAMENTALS COMPLETION
 -- Lücken je Wertpapier und Bewertungseingabe und die Research-
 -- Aufträge, die sie schließen sollen.
@@ -1108,6 +1134,9 @@ VALUES ('valuation_metrics_schema_version', '1');
 
 INSERT OR IGNORE INTO metadata(key, value)
 VALUES ('fundamentals_completion_schema_version', '1');
+
+INSERT OR IGNORE INTO metadata(key, value)
+VALUES ('security_master_audit_schema_version', '1');
 
 INSERT OR IGNORE INTO metadata(key, value)
 VALUES ('database_type', 'swing_trading');

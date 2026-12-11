@@ -2,7 +2,7 @@
 
 ![VIPER-AI, local trading assistant](web/static/logo.png)
 
-Version: v1.1.0 — see [CHANGELOG.md](CHANGELOG.md).
+Version: v1.2.0 — see [CHANGELOG.md](CHANGELOG.md).
 
 VIPER-AI is a local, single-user trading and portfolio analysis platform for Windows and Linux. It keeps a portfolio, its transactions,
 market and fundamental data in one SQLite database, evaluates positions and watchlist candidates deterministically, shows everything in a
@@ -14,8 +14,8 @@ write; the model only interprets. VIPER-AI analyses and simulates only: **it nev
 
 - **Web front end** (the only user interface, no Qt; `viper-ai-start` / `viper-ai start`, in the browser on `http://127.0.0.1:8765/`):
   dashboard with market value, cost basis, results, portfolio history up to MAX and allocation, portfolio and position detail with price
-  charts, transactions, planner, watchlist with its actions, sectors and effective exposure, Intelligence, tasks, transaction import, chat
-  with a local Ollama model, settings.
+  charts, transactions, planner, watchlist with its actions, master data (gaps, checked corrections, change log), sectors and effective
+  exposure, Intelligence, tasks, transaction import, chat with a local Ollama model, settings.
 - **Portfolio analysis:** SELL / TRIM / HOLD / ADD for held positions, watchlist candidate status, strategy suggestion, Swing promotion,
   the portfolio action planner, sector overview and effective exposure through ETFs, candidate discovery and market intelligence.
 - **Intelligence / reasoning:** per security observe, data check, quantitative and qualitative analysis, thesis and counter-thesis with
@@ -28,7 +28,7 @@ write; the model only interprets. VIPER-AI analyses and simulates only: **it nev
 
 ## Release state
 
-- **Current release: v1.1.0** (several depots, valuation multiples, EUR FX triangulation). Install release tags only, never the moving `main` branch.
+- **Current release: v1.2.0** (master-data management: page Stammdaten, checked Yahoo symbol change, split reload, SEC CIK check, change log). Upgrading from v1.1.0 needs one additive migration: [changelog, 1.2.0 "Upgrade"](CHANGELOG.md#120---2026-12-11). Install release tags only, never the moving `main` branch.
 - Changes after a release are listed under `[Unreleased]` in the [changelog](CHANGELOG.md).
 - Plan and architecture (in German): [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -38,7 +38,7 @@ Requirements: Windows or Linux, Python 3.12 or newer. On Windows the environment
 
 ```powershell
 py -3.12 -m venv C:\tools\Viper-AI\.venv
-C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.1.0"
+C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.2.0"
 ```
 
 The extra `web` brings the web front end and the reasoning workflow (`fastapi`, `langgraph`, `langgraph-checkpoint-sqlite`). On Linux create the environment with `python3 -m venv` and use `bin/` instead of `Scripts\`. The wheel

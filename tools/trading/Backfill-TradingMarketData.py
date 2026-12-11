@@ -13,6 +13,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import runtime_paths  # sibling module: the runtime root (VIPER_TRADING_ROOT) and its default paths
+import security_master_edit  # sibling module: fills EMPTY master data from the verified listing; the series check shared with the editor
 from typing import Optional
 
 
@@ -886,7 +887,9 @@ def save_source_symbol(
     symbol: str,
     exchange: Optional[str],
     currency: Optional[str],
-) -> None:
+) -> str:
+    """Stores a newly resolved symbol only when the security has none;
+    returns the symbol that is stored afterwards."""
 
     conn.execute(
         """
@@ -906,11 +909,7 @@ def save_source_symbol(
             source_id
         )
 
-        DO UPDATE SET
-            symbol = excluded.symbol,
-            exchange = excluded.exchange,
-            currency = excluded.currency,
-            verified_at = excluded.verified_at
+        DO NOTHING
         """,
         (
             security_id,
@@ -921,6 +920,17 @@ def save_source_symbol(
             utc_now(),
         ),
     )
+
+    # An existing provider symbol is never changed here: if another process
+    # (the page "Stammdaten") stored one in the meantime, that one stays and
+    # is the one used.
+    stored = get_existing_source_symbol(
+        conn,
+        security_id,
+        source_id,
+    )
+
+    return stored or symbol
 
 
 # ============================================================
@@ -992,7 +1002,7 @@ def resolve_yahoo_symbol(
             or candidate_symbol
         )
 
-        save_source_symbol(
+        stored = save_source_symbol(
             conn,
             row["id"],
             source_id,
@@ -1005,7 +1015,7 @@ def resolve_yahoo_symbol(
             ),
         )
 
-        return resolved_symbol, False
+        return stored, stored != resolved_symbol
 
     # --------------------------------------------------------
     # Search fallback
@@ -1081,7 +1091,7 @@ def resolve_yahoo_symbol(
             or {}
         )
 
-        save_source_symbol(
+        stored = save_source_symbol(
             conn,
             row["id"],
             source_id,
@@ -1094,7 +1104,7 @@ def resolve_yahoo_symbol(
             ),
         )
 
-        return candidate_symbol, False
+        return stored, stored != candidate_symbol
 
     return None, False
 
@@ -1516,6 +1526,105 @@ def today_utc_iso() -> str:
 # SINGLE SECURITY IMPORT
 # ============================================================
 
+def series_mismatch(
+    conn: sqlite3.Connection,
+    security_id: int,
+    history: list[dict],
+    currency: Optional[str],
+    incremental: bool,
+) -> Optional[str]:
+    """None when the fetched rows continue the stored Yahoo series
+    (or nothing is stored yet), else a short description of why
+    they do not. Shared rule: security_master_edit.series_matches."""
+
+    state = security_master_edit.history_state(
+        conn,
+        security_id,
+    )
+
+    if not state["rows"]:
+        return None
+
+    check = security_master_edit.series_matches(
+        security_master_edit._stored_closes(
+            conn,
+            security_id,
+            history[0]["trade_date"],
+        ),
+        history,
+    )
+
+    stored_currency = state["currency"]
+
+    currency_differs = bool(
+        stored_currency
+        and currency
+        and str(stored_currency).upper()
+        != str(currency).upper()
+    )
+
+    if (
+        check["status"] == "MISMATCH"
+        or currency_differs
+        or (
+            not incremental
+            and check["status"] != "MATCH"
+        )
+    ):
+        return (
+            f"{check['status']}, {check['days']} common days, "
+            f"deviation {check['deviation']}, currency "
+            f"{stored_currency or '-'} -> {currency or '-'}"
+        )
+
+    return None
+
+
+def after_series_mismatch(
+    conn: sqlite3.Connection,
+    security_id: int,
+    chart: dict,
+    mismatch: str,
+) -> tuple[str, int]:
+    """A fetched series that does not continue the stored one.
+
+    A split reported by Yahoo that explains the difference exactly
+    (same symbol, exchange and currency) reloads and replaces the
+    whole history (security_master_edit.refresh_after_split, audited
+    as automatic). Anything else keeps symbol and history unchanged:
+    the security is reported FAILED and shown as not current on the
+    page Stammdaten, where the history is reloaded under checks."""
+
+    try:
+        split = security_master_edit.refresh_after_split(
+            conn,
+            security_id,
+            chart,
+        )
+    except Exception as exc:  # noqa: BLE001 - the history stays as it is
+        split = {
+            "status": "ERROR",
+            "reason": f"{type(exc).__name__}: {exc}",
+        }
+
+    if split["status"] == "REPLACED":
+        print(
+            f"    -> SPLIT {split['split']['ratio']} on "
+            f"{split['split']['date']} confirmed - history reloaded "
+            f"({split['rows']} rows)"
+        )
+        return "OK", int(split["rows"])
+
+    print(
+        "    -> SERIES MISMATCH - stored history kept "
+        f"({mismatch}; split check: {split['status']} - "
+        f"{split.get('reason')}); "
+        "check the security on the page Stammdaten"
+    )
+
+    return "FAILED", 0
+
+
 def import_security(
     conn: sqlite3.Connection,
     security: sqlite3.Row,
@@ -1547,6 +1656,35 @@ def import_security(
         f"    -> Yahoo symbol: {symbol}"
     )
 
+    # Empty master data (symbol, exchange, currency) of the security is
+    # filled from the verified listing; nothing is overwritten and every
+    # change is audited (security_master_change).
+    try:
+        filled = security_master_edit.fill_from_listing(
+            conn,
+            security["id"],
+        )
+        if filled["status"] == "MIGRATION_REQUIRED":
+            print(
+                "    -> master data not filled: audit table missing "
+                "(run Migrate-TradingSecurityMasterAudit.py --write)"
+            )
+        for change in filled["changes"]:
+            print(
+                f"    -> master data {change['field']}: "
+                f"{change['to']} ({change['source']})"
+            )
+        for item in filled["skipped"]:
+            print(
+                f"    -> master data {item['field']} not filled "
+                f"({item['reason']}); suggestion on the page Stammdaten"
+            )
+    except Exception as exc:  # noqa: BLE001 - the price import goes on; the gap stays visible on the page "Stammdaten"
+        print(
+            f"    -> master data not filled: "
+            f"{type(exc).__name__}: {exc}"
+        )
+
     last_date = get_last_trade_date(
         conn,
         security["id"],
@@ -1568,9 +1706,9 @@ def import_security(
     # Incremental reload only when the resolved symbol is unchanged
     # and we already have history: fetch a small overlap window
     # instead of the full HISTORY_RANGE. A brand-new security, or
-    # one whose provider symbol just changed, still gets a full
-    # fetch (and the old rows for that security+source are purged
-    # below, so a listing/symbol change can't leave stale rows).
+    # one whose provider symbol was only now resolved, gets a full
+    # fetch; stored rows are then replaced only if the series check
+    # below confirms they are the same series.
     incremental = (
         symbol_reused
         and last_date is not None
@@ -1659,14 +1797,61 @@ def import_security(
 
     try:
 
+        # The provider symbol may have been changed while the prices
+        # were fetched (page "Stammdaten"): then these rows belong to
+        # the old symbol and are not written.
+        if get_existing_source_symbol(
+            conn,
+            security["id"],
+            source_id,
+        ) != symbol:
+
+            conn.execute(
+                "ROLLBACK"
+            )
+
+            print(
+                "    -> SKIP - Yahoo symbol changed during the run"
+            )
+
+            return "SKIP", 0
+
+        # ----------------------------------------------------
+        # Series check, under the write lock: new rows are written
+        # next to stored ones only when they continue the stored
+        # series (same closes on the common days, same currency).
+        # A different series -- another listing or security behind
+        # the symbol, a currency, a split -- is never mixed in.
+        # ----------------------------------------------------
+        mismatch = series_mismatch(
+            conn,
+            security["id"],
+            history,
+            currency,
+            incremental,
+        )
+
+        if mismatch is not None:
+
+            conn.execute(
+                "ROLLBACK"
+            )
+
+            return after_series_mismatch(
+                conn,
+                security["id"],
+                chart,
+                mismatch,
+            )
+
         if not incremental:
 
-            # Full (re)fetch: keep Yahoo market history for this
-            # security in sync with the currently resolved provider
-            # instrument. This prevents stale rows from surviving
-            # after a listing/provider-symbol change, e.g.
-            # INGA.SW -> INGA.AS. Not needed on the incremental path,
-            # where existing rows are simply upserted in place.
+            # Full (re)fetch: the stored rows are replaced by the new
+            # series. Stored history reaches this point only when the
+            # series check above found the same series (MATCH); a
+            # listing or provider-symbol change (e.g. INGA.SW ->
+            # INGA.AS) is done on the page "Stammdaten", which fetches,
+            # validates and replaces the history in one transaction.
             conn.execute(
                 """
                 DELETE FROM market_data

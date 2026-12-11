@@ -1120,17 +1120,19 @@ def _record_from_row(
             if options.create_securities and reason.startswith("UNKNOWN_SECURITY") and not row.name:
                 reason += "; a name is required to create the security"
             return build(CLASS_UNKNOWN_SECURITY, reason, sid=None, external_id=None)
-        # the master data of a new security must pass the validation of the central create path (ISIN checksum, formats) - nothing is invented or repaired
+        # the master data of a new security must pass the validation of the central create path (ISIN checksum, formats) - nothing is invented or repaired.
+        # The currency of the row is the BOOKING currency (a US share bought in EUR on a German venue), not the trading currency of the security: the security
+        # is created without one (unknown stays unknown), and the market-data run fills it from the verified listing (security_master_edit.fill_from_listing).
         kind = (row.asset_type or "").strip().lower()
         defaulted = kind not in security_onboarding.ASSET_TYPES  # Parqet says "Security", not stock or ETF: the schema default applies and the result says so
-        clean, errors = security_onboarding.normalize(row.symbol, row.name, "stock" if defaulted else kind, row.isin, row.wkn, None, row.currency, None, symbol_required=False, isin_checksum=False)
+        clean, errors = security_onboarding.normalize(row.symbol, row.name, "stock" if defaulted else kind, row.isin, row.wkn, None, None, None, symbol_required=False, isin_checksum=False)
         if any(e["field"] == "wkn" for e in errors):  # an unusable WKN is left out, the rest of the security stays valid
-            clean, errors = security_onboarding.normalize(row.symbol, row.name, "stock" if defaulted else kind, row.isin, None, None, row.currency, None, symbol_required=False, isin_checksum=False)
+            clean, errors = security_onboarding.normalize(row.symbol, row.name, "stock" if defaulted else kind, row.isin, None, None, None, None, symbol_required=False, isin_checksum=False)
         if errors:
             return build(CLASS_UNKNOWN_SECURITY, "INVALID_MASTERDATA: " + ", ".join(f"{e['field']}:{e['reason']}" for e in errors), sid=None, external_id=None)
         key = _security_key(row, pending)
         spec = pending.setdefault(key, {
-            "key": key, "symbol": clean["symbol"], "isin": clean["isin"], "wkn": clean["wkn"], "name": row.name, "currency": row.currency,
+            "key": key, "symbol": clean["symbol"], "isin": clean["isin"], "wkn": clean["wkn"], "name": row.name, "currency": None,
             "asset_type": clean["asset_type"], "asset_type_defaulted": defaulted,
         })
         digest = fingerprint(f"new:{key}")

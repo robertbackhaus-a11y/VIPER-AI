@@ -1,8 +1,8 @@
 # VIPER-AI – Roadmap
 
-**Stand:** 2026-12-02
+**Stand:** 2026-12-11
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.1.0 (02.12.2026)
+**Erreicht:** VIPER-AI v1.2.0 (11.12.2026)
 **Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -28,6 +28,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | M7 Task-Wahrheit in VIPER, Windows und Linux | erledigt, produktiv seit 24.10.2026 | `viper_ai/tasks`: Definitionen in VIPER, Backends Windows-Aufgabenplanung und systemd-Benutzer-Timer; CLI und Web gegen dieselbe Verwaltung |
 | **v1.0.0** | **erreicht (24.10.2026)** | erster stabiler Release: Web-only, kein Qt, kein APScheduler, Task-Wahrheit in VIPER, Windows und Linux |
 | **v1.1.0** | **erreicht (02.12.2026)** | mehrere Depots (Cash, Strategien, Swing-Kampagnen je Depot), Bewertungskennzahlen aus eigenen Daten mit automatischer Datenpflege, EUR-FX-Triangulation |
+| **v1.2.0** | **erreicht (11.12.2026)** | Stammdatenpflege: Seite Stammdaten, geprüfter Yahoo-Symbolwechsel, Split-Neuabruf, SEC-CIK-Prüfung, Änderungsprotokoll `security_master_change` |
 
 ## Leitlinien
 
@@ -362,10 +363,11 @@ manuell starten, unter Windows und Linux. Keine zweite Task-Wahrheit außerhalb 
 
 Offen, nicht Teil von v1.0.0:
 
-- Produktion auf das Paket v1.1.0 aktualisieren (lief zuletzt dokumentiert mit Commit `708515b`, Paketversion `0.6.0`), mit den Migrationen aus [CHANGELOG.md, 1.1.0 „Upgrade“](CHANGELOG.md#110---2026-12-02).
+- Produktion auf das Paket v1.2.0 aktualisieren (installiert ist v1.1.0), mit der Migration aus [CHANGELOG.md, 1.2.0 „Upgrade“](CHANGELOG.md#120---2026-12-11).
 - Einmaliger EZB-Backfill in der Produktionsdatenbank für die vollständige Depothistorie (M3b) – nur nach Freigabe.
 - Linux-Backend bisher nur unter WSL Debian mit systemd geprüft, nicht im Dauerbetrieb.
 - Tabellen `scheduled_job` / `job_run` des verworfenen M3a liegen ungelesen in der Produktionsdatenbank; kein Schema-Rückbau geplant.
+- Stammdatenpflege (Seite Stammdaten, `update_security_master`, `lookup_security_master`, kontrollierter Yahoo-Symbolwechsel, Protokoll `security_master_change`): released mit v1.2.0; in der Produktion steht `Migrate-TradingSecurityMasterAudit.py` noch aus (siehe oben). Ein von Yahoo gemeldeter, eindeutig bestätigter Split lädt die Historie automatisch neu; eine neue SEC-CIK wird gegen die SEC-Tickerliste geprüft. Offen: eine nicht bestätigte Reihenabweichung bleibt eine manuelle Entscheidung über die Seite Stammdaten und wird erst nach 5 Tagen ohne Kurs als „nicht aktuell“ markiert; Splits werden nicht automatisch in `corporate_action` übernommen (Positionen weiterhin über `Manage-TradingCorporateActions.py`); Sektor-Datei und Datenbank sind nicht atomar (Teilerfolg wird ausgewiesen).
 
 ## Minimaler Prüfungsumfang
 

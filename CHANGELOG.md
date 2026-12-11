@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-11
+
+Security release: pypdf 6.19.0 -> 6.21.4. No functional change, no database migration.
+
+### Security
+- pypdf 6.21.4 (pinned in `pyproject.toml` and `requirements.txt`) fixes the 18 published advisories that affect 6.19.0. pypdf reads the IR report PDFs of `Backfill-TradingFundamentalsIR.py` (HENSOLDT, TSMC), so a crafted PDF could make the import run very long, loop endlessly or use a lot of memory (denial of service):
+  - infinite loops: EOF in the standard xref table (CVE-2026-113794, follow-up CVE-2026-119203 in the trailer search), removing tree items (CVE-2026-113793), `PdfWriter.find_outline_item` (CVE-2026-113792), cloning dictionaries (CVE-2026-119205);
+  - long runtimes: repeated references to the same missing object (CVE-2026-115572), repeated malformed cross-reference entries (CVE-2026-115585), large xref table header limits (CVE-2026-115580), page labels (CVE-2026-119206), form fields (CVE-2026-113789);
+  - large memory usage: streams with several filters (CVE-2026-113795), content streams (CVE-2026-113791), arrays and dictionaries (CVE-2026-113790), encrypted PDF files (CVE-2026-119208), cross-reference streams (CVE-2026-119209), exceptions in strict mode (CVE-2026-119207), the page tree (CVE-2026-119204);
+  - unvalidated JPEG image data (CVE-2026-113786, low).
+
+  Sources: the GitHub advisories of pypdf (`py-pdf/pypdf`) and OSV; at release time no advisory names 6.21.4. This does not mean the version has no unknown vulnerabilities.
+
+### Changed
+- CI: `github/codeql-action` init/analyze 4.38.3 -> 4.39.5 and `actions/dependency-review-action` 5.0.0 -> 5.0.1, pinned to the commit SHAs of the release tags.
+
+### Upgrade
+Regular package update from v1.2.0, no migration: the release diff changes no schema, no migration script and no runtime file. Database, configuration and the private files under the runtime root stay as they are. Stop VIPER and the MCP clients, make sure no VIPER task is running, then `C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install --upgrade "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.2.1"`, check `C:\tools\Viper-AI\.venv\Scripts\viper-ai.exe --version` (1.2.1) and start VIPER again. From v1.1.0 the migration of 1.2.0 is still needed.
+
 ## [1.2.0] - 2026-12-11
 
 Master-data management: page Stammdaten with checked suggestions, a controlled Yahoo symbol change, split reload, SEC CIK check and a change log; price series are no longer mixed. Also the iShares holdings download fix and strategy changes of held positions.

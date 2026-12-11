@@ -2,7 +2,7 @@
 
 ![VIPER-AI, local trading assistant](web/static/logo.png)
 
-Version: v1.2.0 — see [CHANGELOG.md](CHANGELOG.md).
+Version: v1.2.1 — see [CHANGELOG.md](CHANGELOG.md).
 
 VIPER-AI is a local, single-user trading and portfolio analysis platform for Windows and Linux. It keeps a portfolio, its transactions,
 market and fundamental data in one SQLite database, evaluates positions and watchlist candidates deterministically, shows everything in a
@@ -28,7 +28,7 @@ write; the model only interprets. VIPER-AI analyses and simulates only: **it nev
 
 ## Release state
 
-- **Current release: v1.2.0** (master-data management: page Stammdaten, checked Yahoo symbol change, split reload, SEC CIK check, change log). Upgrading from v1.1.0 needs one additive migration: [changelog, 1.2.0 "Upgrade"](CHANGELOG.md#120---2026-12-11). Install release tags only, never the moving `main` branch.
+- **Current release: v1.2.1** (security update of pypdf, see the [changelog](CHANGELOG.md#121---2026-12-11); no migration from v1.2.0). v1.2.0 brought the master-data management (page Stammdaten, checked Yahoo symbol change, split reload, SEC CIK check, change log). Upgrading from v1.1.0 needs one additive migration: [changelog, 1.2.0 "Upgrade"](CHANGELOG.md#120---2026-12-11). Install release tags only, never the moving `main` branch.
 - Changes after a release are listed under `[Unreleased]` in the [changelog](CHANGELOG.md).
 - Plan and architecture (in German): [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -38,7 +38,7 @@ Requirements: Windows or Linux, Python 3.12 or newer. On Windows the environment
 
 ```powershell
 py -3.12 -m venv C:\tools\Viper-AI\.venv
-C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.2.0"
+C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.2.1"
 ```
 
 The extra `web` brings the web front end and the reasoning workflow (`fastapi`, `langgraph`, `langgraph-checkpoint-sqlite`). On Linux create the environment with `python3 -m venv` and use `bin/` instead of `Scripts\`. The wheel

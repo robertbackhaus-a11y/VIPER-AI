@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-11
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.2.0 (11.12.2026)
+**Erreicht:** VIPER-AI v1.2.1 (11.12.2026)
 **Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -29,6 +29,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.0.0** | **erreicht (24.10.2026)** | erster stabiler Release: Web-only, kein Qt, kein APScheduler, Task-Wahrheit in VIPER, Windows und Linux |
 | **v1.1.0** | **erreicht (02.12.2026)** | mehrere Depots (Cash, Strategien, Swing-Kampagnen je Depot), Bewertungskennzahlen aus eigenen Daten mit automatischer Datenpflege, EUR-FX-Triangulation |
 | **v1.2.0** | **erreicht (11.12.2026)** | Stammdatenpflege: Seite Stammdaten, geprüfter Yahoo-Symbolwechsel, Split-Neuabruf, SEC-CIK-Prüfung, Änderungsprotokoll `security_master_change` |
+| **v1.2.1** | **erreicht (11.12.2026)** | Security Release: pypdf 6.21.4, geprüfte GitHub-Actions-Updates; keine Migration |
 
 ## Leitlinien
 
@@ -363,11 +364,20 @@ manuell starten, unter Windows und Linux. Keine zweite Task-Wahrheit außerhalb 
 
 Offen, nicht Teil von v1.0.0:
 
-- Produktion auf das Paket v1.2.0 aktualisieren (installiert ist v1.1.0), mit der Migration aus [CHANGELOG.md, 1.2.0 „Upgrade“](CHANGELOG.md#120---2026-12-11).
+- Produktion auf das Paket v1.2.1 aktualisieren (installiert ist v1.2.0), reguläres Paketupdate ohne Migration: [CHANGELOG.md, 1.2.1 „Upgrade“](CHANGELOG.md#121---2026-12-11). Nur nach separater Freigabe.
 - Einmaliger EZB-Backfill in der Produktionsdatenbank für die vollständige Depothistorie (M3b) – nur nach Freigabe.
 - Linux-Backend bisher nur unter WSL Debian mit systemd geprüft, nicht im Dauerbetrieb.
 - Tabellen `scheduled_job` / `job_run` des verworfenen M3a liegen ungelesen in der Produktionsdatenbank; kein Schema-Rückbau geplant.
-- Stammdatenpflege (Seite Stammdaten, `update_security_master`, `lookup_security_master`, kontrollierter Yahoo-Symbolwechsel, Protokoll `security_master_change`): released mit v1.2.0; in der Produktion steht `Migrate-TradingSecurityMasterAudit.py` noch aus (siehe oben). Ein von Yahoo gemeldeter, eindeutig bestätigter Split lädt die Historie automatisch neu; eine neue SEC-CIK wird gegen die SEC-Tickerliste geprüft. Offen: eine nicht bestätigte Reihenabweichung bleibt eine manuelle Entscheidung über die Seite Stammdaten und wird erst nach 5 Tagen ohne Kurs als „nicht aktuell“ markiert; Splits werden nicht automatisch in `corporate_action` übernommen (Positionen weiterhin über `Manage-TradingCorporateActions.py`); Sektor-Datei und Datenbank sind nicht atomar (Teilerfolg wird ausgewiesen).
+- Stammdatenpflege (Seite Stammdaten, `update_security_master`, `lookup_security_master`, kontrollierter Yahoo-Symbolwechsel, Protokoll `security_master_change`): released mit v1.2.0; in der Produktion seit 11.12.2026 installiert und migriert. Ein von Yahoo gemeldeter, eindeutig bestätigter Split lädt die Historie automatisch neu; eine neue SEC-CIK wird gegen die SEC-Tickerliste geprüft. Offen: eine nicht bestätigte Reihenabweichung bleibt eine manuelle Entscheidung über die Seite Stammdaten und wird erst nach 5 Tagen ohne Kurs als „nicht aktuell“ markiert; Splits werden nicht automatisch in `corporate_action` übernommen (Positionen weiterhin über `Manage-TradingCorporateActions.py`); Sektor-Datei und Datenbank sind nicht atomar (Teilerfolg wird ausgewiesen).
+
+### Technische Wartung für die nächste funktionale Version
+
+- **pypdf 7.x:** Migration auf eine dann aktuelle, geeignete und sicherheitsgepflegte 7.x-Version (keine Zielversion vorab festlegen). Breaking Changes prüfen,
+  den IR-Import (`Backfill-TradingFundamentalsIR.py`, HENSOLDT und TSMC) und das Entschlüsseln der AES-verschlüsselten Berichte (leeres Benutzerpasswort) nachprüfen.
+- **FastAPI:** gezieltes Update auf mindestens die Version, die die Kompatibilität mit der eingesetzten OpenTelemetry-Version sicherstellt (Stand 11.12.2026:
+  0.165.2 behebt die Logging-Kompatibilität mit OpenTelemetry 1.46; `mcp` bringt `opentelemetry-api` 1.46.1 mit, gepinnt ist `fastapi==0.162.0`). Den aktuellen Stand
+  bei der Umsetzung erneut prüfen. Der offene Dependabot-Gruppen-PR #7 (Pydantic, FastAPI 0.165.1, LangGraph, Checkpoint-SQLite) ist zurückgestellt.
+- **Weitere Abhängigkeiten:** keine vorsorglichen Updates ohne konkreten Sicherheits-, Kompatibilitäts- oder Funktionsbedarf.
 
 ## Minimaler Prüfungsumfang
 

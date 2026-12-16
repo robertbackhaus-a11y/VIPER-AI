@@ -19,6 +19,7 @@ const ROUTES = {
   settings: "settings",
   intelligence: "intelligence",
   analysis: "intelligence",
+  "decision-support": "decision_support",
   jobs: "tasks", // the former page of the integrated scheduler (removed): old links open the tasks
 };
 

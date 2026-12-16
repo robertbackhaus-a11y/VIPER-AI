@@ -2,7 +2,7 @@
 
 ![VIPER-AI, local trading assistant](web/static/logo.png)
 
-Version: v1.3.1 — see [CHANGELOG.md](CHANGELOG.md).
+Version: v1.4.0 — see [CHANGELOG.md](CHANGELOG.md).
 
 VIPER-AI is a local, single-user trading and portfolio analysis platform for Windows and Linux. It keeps a portfolio, its transactions,
 market and fundamental data in one SQLite database, evaluates positions and watchlist candidates deterministically, shows everything in a
@@ -28,7 +28,7 @@ write; the model only interprets. VIPER-AI analyses and simulates only: **it nev
 
 ## Release state
 
-- **Current release: v1.3.1** (Warm Paper GUI modernization: a visual-only update of the existing web application; see the [changelog](CHANGELOG.md#131---2026-12-16)). Upgrading from v1.2.x requires the additive `Migrate-TradingFundamentalsResearch.py` migration for the Investment Research data; the v1.3.1 update itself requires no migration. Install release tags only, never the moving `main` branch.
+- **Current release: v1.4.0** (Investment Decision Support: separate factual lenses for company quality, valuation, portfolio fit and the existing engine action; no composite score or automatic ranking). The v1.4.0 update requires no migration. Install release tags only, never the moving `main` branch.
 - Changes after a release are listed under `[Unreleased]` in the [changelog](CHANGELOG.md).
 - Plan and architecture (in German): [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -38,7 +38,7 @@ Requirements: Windows or Linux, Python 3.12 or newer. On Windows the environment
 
 ```powershell
 py -3.12 -m venv C:\tools\Viper-AI\.venv
-C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.3.1"
+C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.4.0"
 ```
 
 The extra `web` brings the web front end and the reasoning workflow (`fastapi`, `langgraph`, `langgraph-checkpoint-sqlite`). On Linux create the environment with `python3 -m venv` and use `bin/` instead of `Scripts\`. The wheel

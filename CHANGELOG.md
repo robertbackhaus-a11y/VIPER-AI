@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-16
+
+### Investment Decision Support
+- A read-only comparison now presents company quality, valuation, portfolio fit and the existing decision-engine action as separate perspectives for up to five user-selected securities. It adds no composite score, automatic ranking, new sizing, order, database table or migration.
+- The Warm-Paper web application adds the **Entscheidungsunterstützung** page. It preserves the user's selection order and identifies unavailable data rather than deriving a substitute conclusion.
+- Intelligence cases carry the same three deterministic perspectives beside their existing technical engine context; the local model is explicitly instructed to keep them separate.
+
 ## [1.3.1] - 2026-12-16
 
 ### Warm Paper GUI Modernization

@@ -450,6 +450,17 @@ function resultBlocks(c) {
     const labelled = (map, values) => Object.entries(values || {}).map(([k, v]) => [map[k] || k, fmt(k, v)]);
     const raw = (values) => Object.entries(values || {}).map(([k, v]) => [k, v ?? DASH]);
     const d = c.display || {};
+    const support = o.decision_support || quant.decision_support || {};
+    if (support.company_quality || support.valuation || support.portfolio_fit) {
+      const company = support.company_quality || {}, valuation = support.valuation || {}, fit = support.portfolio_fit || {};
+      blocks.push(el("div", { class: "grid cols-3", style: "margin-top:16px" },
+        panel("Unternehmensqualität", kv([["Datenstatus", (company.quality || {}).status || DASH], ["Periode", company.period_end || DASH], ["Quelle", company.source || DASH], ["Veröffentlichung", company.publication_date || DASH], ...labelled(FUNDAMENTAL, company.metrics)]),
+          (company.trend_findings || []).length ? el("details", { class: "more" }, el("summary", {}, "Historische Trendbefunde"), el("ul", { class: "evidence" }, company.trend_findings.map((x) => el("li", {}, x)))) : null),
+        panel("Bewertung", kv([["Datenstatus", (valuation.quality || {}).status || DASH], ["Kurs-Stichtag", valuation.metrics_as_of || DASH], ["TTM bis", valuation.ttm_period_end || DASH], ...raw(valuation.metrics)]),
+          el("p", { class: "small muted" }, `${(valuation.historical_multiples || []).length} historische Multiple-Stichtage verfügbar.`)),
+        panel("Portfolio-Eignung", kv([["Gehalten", fit.held ? "ja" : "nein"], ["Strategie", fit.strategy || DASH], ["Marktwert", eur(fit.market_value_eur)], ["Depotanteil", pct(fit.weight_pct)], ["Allokationsstatus", (fit.allocation_quality || {}).status || DASH], ["Guardrails", (fit.allocation_guardrails || []).join(", ") || DASH], ["Sektor/Korrelation", (fit.sector_correlation_projection || {}).status || DASH]]),
+          el("p", { class: "small muted" }, (fit.sector_correlation_projection || {}).reason || ""))));
+    }
     blocks.push(el("div", { class: "grid cols-2", style: "margin-top:16px" },
       panel("Risiko und Portfoliokontext", kv([
         ["Gehalten", o.held ? "ja" : "nein"], ["Marktwert", pos ? eur(pos.market_value_eur) : DASH], ["Anteil am Depot", pos ? pct(pos.weight_pct) : DASH],

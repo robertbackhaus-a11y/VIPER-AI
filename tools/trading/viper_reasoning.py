@@ -165,6 +165,7 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
     import portfolio_history
     import sector_overview
     import trading_orchestrator
+    import investment_decision_support
     from analysis_contracts import to_primitive
 
     sec = conn.execute("SELECT id, symbol, name, isin, asset_type, currency FROM security WHERE id = ?", (int(security_id),)).fetchone()
@@ -198,6 +199,9 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
     tech, fund, pos = snapshot.get("technical") or {}, snapshot.get("fundamental") or {}, snapshot.get("position") or {}
     val = snapshot.get("valuation") or {}
     decision = (record or {}).get("decision") or {}
+    decision_support = investment_decision_support.build_investment_decision_support(
+        conn, [int(security_id)], as_of=as_of
+    )["items"][0]
     observation = {
         "security": dict(sec), "as_of": evaluation, "market_data_as_of": (tech.get("quality") or {}).get("as_of"),
         "quality": {k: (snapshot.get(k) or {}).get("quality") for k in ("technical", "fundamental", "valuation", "event_risk", "risk", "position")},
@@ -215,6 +219,7 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
                    "stop": _round(decision.get("stop")), "tp1": _round(decision.get("tp1")), "tp2": _round(decision.get("tp2")),
                    "strategy": (record or {}).get("strategy") or pos.get("strategy"), "priority": (record or {}).get("priority"),
                    "plan_block_reason": (plan_action or {}).get("plan_block_reason"), "simulation_only": plan.get("simulation_only")},
+        "decision_support": decision_support,
         "position": None if position is None else {k: _round(position.get(k)) for k in ("quantity", "market_value_eur", "cost_basis_eur", "unrealized_pct", "weight_pct",
                                                                                          "day_change_pct", "strategy")},
         "held": position is not None,
@@ -237,6 +242,10 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
     engine = observation["engine"]
     if engine["action"]:
         evidence["engine:action"] = f"Engine-Aktion {engine['action']} (Gründe: {', '.join(engine['reasons']) or '—'})"
+    for lens in ("company_quality", "valuation", "portfolio_fit"):
+        value = decision_support.get(lens) or {}
+        quality = value.get("quality") or value.get("allocation_quality") or value.get("position_quality") or {}
+        evidence[f"{lens}:status"] = f"{lens} Datenstatus: {quality.get('status') or 'not_assessed'}"
     if observation["position"]:
         evidence["portfolio:position"] = f"Position: {observation['position']}"
     if sector and sector.get("sector"):
@@ -337,7 +346,7 @@ def build_graph(llm: LLM, checkpointer=None):
     def quantitative(state: State) -> dict:
         o = state["observation"]
         return {"quantitative": {"technical": o["technical"], "fundamental": o["fundamental"], "valuation": o.get("valuation") or {}, "engine": o["engine"],
-                                 "position": o["position"]}}
+                                 "position": o["position"], "decision_support": o.get("decision_support")}}
 
     def qualitative(state: State) -> dict:
         o = state["observation"]
@@ -361,7 +370,7 @@ def build_graph(llm: LLM, checkpointer=None):
         sector = {k: v for k, v in state["evidence"].items() if k == "portfolio:sector"}
         prompt = (f"Frage: {state['question']}\nWertpapier: {o['security']['symbol']} ({o['security']['name']}), gehalten: {'ja' if o['held'] else 'nein'}"
                   f" (Depot-Kontext: {o.get('portfolio_context') or 'Gesamt'})\n"
-                  "Aufgabe: These und Gegenthese mit Belegen; die Aktion wählt der nächste Schritt.\n"
+                  "Aufgabe: These und Gegenthese mit Belegen; Unternehmensqualität, Bewertung und Portfolio-Eignung bleiben getrennt. Die Aktion wählt der nächste Schritt.\n"
                   f"Datenlage: {_dumps(state['data_quality'])}\nKennzahlen (deterministisch): {_dumps(state['quantitative'])}\n"
                   f"Meldungslage: {_dumps(qual)}\n" + (f"Sektor: {_dumps(sector)}\n" if sector else "")
                   + f"Beleg-IDs: {', '.join(ids)}\n"
@@ -394,6 +403,7 @@ def build_graph(llm: LLM, checkpointer=None):
     def risk_context(state: State) -> dict:
         o = state["observation"]
         return {"risk": {"portfolio_context": o.get("portfolio_context"), "held": o["held"], "position": o["position"], "sector": o["sector"], "portfolio": o["portfolio"],
+                         "portfolio_fit": (o.get("decision_support") or {}).get("portfolio_fit"),
                          "engine_action": o["engine"]["action"], "engine_reasons": o["engine"]["reasons"], "plan_block_reason": o["engine"]["plan_block_reason"],
                          "volatility_60d_pct": o["technical"].get("volatility_60d_annualized_pct"), "drawdown_52w_pct": o["technical"].get("drawdown_52w_pct")}}
 
@@ -471,7 +481,7 @@ def _finish(db_path: str, case_id: int, state: dict) -> dict:
     dq, review = state.get("data_quality") or {}, state.get("review")
     result = {k: state.get(k) for k in ("data_quality", "quantitative", "qualitative", "hypothesis", "evidence_check", "risk", "proposal", "review", "evidence", "log")}
     result["observation"] = {k: (state.get("observation") or {}).get(k) for k in ("security", "as_of", "market_data_as_of", "held", "portfolio_context", "engine", "position",
-                                                                                    "sector", "news", "events")}
+                                                                                    "sector", "news", "events", "decision_support")}
     ro = readonly(db_path, state.get("portfolio_id"))
     try:
         fp = fingerprint(ro, state["security_id"], state.get("observation") or {})

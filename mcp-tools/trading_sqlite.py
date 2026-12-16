@@ -790,6 +790,29 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "run_trading_orchestrator", "error": "ORCHESTRATOR_FAILED", "message": str(exc)}
 
+    def _get_investment_decision_support_sync(self, security_ids: list[int], as_of: str | None, portfolio_id: int | None = None) -> dict:
+        support = self._load_runtime_trading_module("investment_decision_support")
+        conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
+        try:
+            return support.build_investment_decision_support(conn, security_ids, as_of=as_of)
+        finally:
+            conn.close()
+
+    async def get_investment_decision_support(
+        self, security_ids: list[int], as_of: str | None = None, portfolio_id: int | None = None
+    ) -> dict:
+        """Compare one to five existing securities without a composite score or ranking.
+
+        Company quality, valuation, portfolio fit, and the existing decision-engine
+        action are presented as separate read-only perspectives.  No data is fetched,
+        no portfolio change is simulated, and no recommendation is created.
+        """
+        try:
+            result = await asyncio.to_thread(self._get_investment_decision_support_sync, [int(value) for value in security_ids], as_of, portfolio_id)
+            return {"ok": True, "operation": "get_investment_decision_support", "result": result}
+        except Exception as exc:
+            return {"ok": False, "operation": "get_investment_decision_support", "error": "DECISION_SUPPORT_READ_FAILED", "message": str(exc)}
+
     # ============================================================
     # Swing candidate promotion (fixed safe operations only)
     # ============================================================

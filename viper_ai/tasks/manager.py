@@ -120,6 +120,9 @@ class TaskManager:
         tasks = [t for t in self.definitions() if keys is None or t.key in keys]
         entries = self._entries(tasks)
         current = self.backend.query(entries)
+        unavailable = [name for name, info in current.items() if info.query_error]
+        if unavailable:
+            raise RuntimeError("Status der Windows-Aufgabenplanung nicht abfragbar; keine Bereitstellung ausgeführt")
         out = [(name, self.backend.deploy(name, task, command, current.get(name), dry_run)) for name, task, command in entries]
         for key in self.store().deleted():
             if keys is None or key in keys:
@@ -163,6 +166,8 @@ class TaskManager:
             return False, f"{self.prefix}{key} ist gelöscht"
         sched = self.scheduler_name(task)
         info = self.backend.query(self._entries([task]))[sched]
+        if info.query_error:
+            return False, "Status der Windows-Aufgabenplanung nicht abfragbar"
         if not info.found:
             return False, f"{sched} ist nicht deployt (viper-ai tasks deploy)"
         if info.running:

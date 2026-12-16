@@ -402,6 +402,7 @@ CREATE TABLE fundamentals (
     shares_outstanding      REAL,
 
     source_id               INTEGER,
+    source_reference        TEXT,
 
     fetched_at              TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

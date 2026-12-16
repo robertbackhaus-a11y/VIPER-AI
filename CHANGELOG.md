@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-16
+
+### Investment Research
+- Analysis snapshots now expose reported annual history, selected factual margins and balance-sheet/cash metrics, conservative share-count change, and deterministic three-year revenue/net-income trends. They are diagnostics, not a score or trading signal.
+- SEC annual filings with a publication date can expose point-in-time historical multiples by reusing `valuation_metrics.calculate`; no second valuation engine or persisted duplicate series was added.
+- New imports can retain an optional direct source reference. `Migrate-TradingFundamentalsResearch.py` adds the nullable column without touching historical rows; SEC imports fill filing references when available.
+- Reasoning cases become stale when fundamentals or stored valuation data changes.
+
+### Scheduler robustness
+- When the Windows Task Scheduler cannot be queried because the current user lacks access, `viper-ai tasks status` now reports `Zugriff nicht möglich` instead of falsely reporting the task as not deployed.
+
+### Upgrade
+- Upgrade the package to the release tag, then run `viper-ai run Migrate-TradingFundamentalsResearch.py` as a dry run and repeat with `--write`. The migration only adds nullable `fundamentals.source_reference` and metadata marker `fundamentals_research_schema_version=1`; it does not modify historical fundamental values or register/change a scheduler task. No production rollout is part of this release.
+
 ## [1.2.2] - 2026-12-11
 
 Security release: error answers of the web no longer pass on internal details, and the package definition carries security floors for three transitive dependencies. No functional change, no database migration.

@@ -729,8 +729,8 @@ def upsert_fundamental(conn, source_id, security_id, row):
             ebit, ebitda, net_income, eps_basic, eps_diluted,
             operating_cash_flow, capex, free_cash_flow, cash, total_debt,
             total_assets, total_liabilities, total_equity, shares_outstanding,
-            source_id, fetched_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            source_id, source_reference, fetched_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (security_id, period_end, period_type, source_id) DO UPDATE SET
             fiscal_year = excluded.fiscal_year,
             fiscal_quarter = excluded.fiscal_quarter,
@@ -753,6 +753,7 @@ def upsert_fundamental(conn, source_id, security_id, row):
             total_liabilities = excluded.total_liabilities,
             total_equity = excluded.total_equity,
             shares_outstanding = excluded.shares_outstanding,
+            source_reference = COALESCE(excluded.source_reference, fundamentals.source_reference),
             fetched_at = excluded.fetched_at
         """,
         (
@@ -763,7 +764,7 @@ def upsert_fundamental(conn, source_id, security_id, row):
             row.get("free_cash_flow"), row.get("cash"), row.get("total_debt"), row.get("total_assets"),
             row.get("total_liabilities"), row.get("total_equity"), row.get("shares_outstanding"),
             # a fill keeps the row's fetch time: the stored values do not become visible later (point in time)
-            source_id, row.get("fetched_at") or datetime.now(timezone.utc).isoformat(),
+            source_id, row.get("source_reference"), row.get("fetched_at") or datetime.now(timezone.utc).isoformat(),
         ),
     )
 

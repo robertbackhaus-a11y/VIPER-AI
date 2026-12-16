@@ -23,6 +23,8 @@ from analysis_contracts import (
     DataQuality,
     EventRiskAnalysis,
     FundamentalAnalysis,
+    FundamentalPeriod,
+    HistoricalValuation,
     PositionContext,
     PortfolioContext,
     PortfolioSecurityExposure,
@@ -217,6 +219,70 @@ def _growth_pct(current: Optional[float], previous: Optional[float]) -> Optional
     return (float(current) - float(previous)) / abs(float(previous)) * 100.0
 
 
+def _ratio_pct(numerator: Optional[float], denominator: Optional[float]) -> Optional[float]:
+    if numerator is None or denominator is None or denominator == 0:
+        return None
+    return float(numerator) / float(denominator) * 100.0
+
+
+def _annual_history(conn: sqlite3.Connection, row: sqlite3.Row, as_of: str) -> list[sqlite3.Row]:
+    """The latest reported annual series from one source and currency only."""
+    query = """
+        SELECT * FROM fundamentals
+        WHERE security_id = ? AND source_id IS ? AND currency IS ?
+          AND period_type = 'annual'
+    """ + _FUNDAMENTAL_VISIBLE_SQL + " ORDER BY period_end DESC, id DESC LIMIT 4"
+    return conn.execute(query, (row["security_id"], row["source_id"], row["currency"], as_of, as_of, as_of)).fetchall()
+
+
+def _trend_findings(history: list[sqlite3.Row]) -> tuple[str, ...]:
+    if len(history) < 3:
+        return ()
+    findings: list[str] = []
+    for field, label in (("revenue", "Umsatz"), ("net_income", "Nettoergebnis")):
+        values = [float(r[field]) for r in reversed(history[:3]) if r[field] is not None]
+        if len(values) == 3 and values[0] < values[1] < values[2]:
+            findings.append(f"{label}: drei jährliche Berichtsperioden steigend")
+        elif len(values) == 3 and values[0] > values[1] > values[2]:
+            findings.append(f"{label}: drei jährliche Berichtsperioden fallend")
+    return tuple(findings)
+
+
+def _shares_change_pct(conn: sqlite3.Connection, row: sqlite3.Row, previous: Optional[sqlite3.Row]) -> Optional[float]:
+    """Reported share-count change, only when no split-scale discontinuity is visible."""
+    if previous is None or row["shares_outstanding"] is None or previous["shares_outstanding"] is None:
+        return None
+    has_actions = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='corporate_action'").fetchone()
+    if has_actions is None:
+        return None
+    split = conn.execute(
+        "SELECT 1 FROM corporate_action WHERE security_id = ? AND action_type = 'STOCK_SPLIT' "
+        "AND effective_date > ? AND effective_date <= ? LIMIT 1",
+        (row["security_id"], previous["period_end"], row["period_end"]),
+    ).fetchone()
+    if split is not None:
+        return None
+    factor = float(row["shares_outstanding"]) / float(previous["shares_outstanding"])
+    if not 0.5 <= factor <= 2.0:
+        return None
+    return _growth_pct(row["shares_outstanding"], previous["shares_outstanding"])
+
+
+def _cash_conversion_pct(row: sqlite3.Row) -> Optional[float]:
+    """OCF / income only for a corporate cash-flow statement with an investment basis.
+
+    Banks and similar financial statements often carry operating cash flow but
+    no meaningful capex/free-cash-flow basis.  Leaving the ratio empty is more
+    honest than presenting a mechanically correct but financially misleading
+    percentage.
+    """
+    if row["net_income"] is None or float(row["net_income"]) <= 0:
+        return None
+    if row["free_cash_flow"] is None and row["capex"] is None:
+        return None
+    return _ratio_pct(row["operating_cash_flow"], row["net_income"])
+
+
 def _build_fundamental(
     conn: sqlite3.Connection,
     security_id: int,
@@ -243,6 +309,7 @@ def _build_fundamental(
         )
 
     comparable = _previous_comparable_fundamental(conn, row, visible_as_of)
+    history = _annual_history(conn, row, visible_as_of)
     revenue = row["revenue"]
     net_income = row["net_income"]
     operating_income = row["operating_income"]
@@ -299,6 +366,26 @@ def _build_fundamental(
             if free_cash_flow is not None and revenue not in (None, 0)
             else None
         ),
+        gross_margin_pct=_ratio_pct(row["gross_profit"], revenue),
+        net_margin_pct=_ratio_pct(net_income, revenue),
+        net_debt=(float(row["total_debt"]) - float(row["cash"])
+                  if row["total_debt"] is not None and row["cash"] is not None else None),
+        cash_conversion_pct=_cash_conversion_pct(row),
+        roe_pct=(_ratio_pct(net_income, (float(row["total_equity"]) + float(comparable["total_equity"])) / 2.0)
+                 if row["period_type"] == "annual" and comparable is not None and row["total_equity"] is not None
+                 and comparable["total_equity"] is not None else None),
+        shares_outstanding=row["shares_outstanding"],
+        shares_change_pct=_shares_change_pct(conn, row, comparable),
+        source=conn.execute("SELECT name FROM data_sources WHERE id = ?", (row["source_id"],)).fetchone()[0],
+        source_reference=row["source_reference"] if "source_reference" in row.keys() else None,
+        publication_date=row["filing_date"], retrieved_at=row["fetched_at"],
+        historical_periods=tuple(FundamentalPeriod(
+            period_end=item["period_end"], period_type=item["period_type"], fiscal_year=item["fiscal_year"],
+            revenue=item["revenue"], net_income=item["net_income"], gross_margin_pct=_ratio_pct(item["gross_profit"], item["revenue"]),
+            net_margin_pct=_ratio_pct(item["net_income"], item["revenue"]), operating_cash_flow=item["operating_cash_flow"],
+            free_cash_flow=item["free_cash_flow"], shares_outstanding=item["shares_outstanding"],
+        ) for item in history),
+        trend_findings=_trend_findings(history),
     )
 
 
@@ -318,6 +405,7 @@ def _build_valuation(
     requested_as_of: Optional[str],
     evaluation_as_of: str,
 ) -> ValuationAnalysis:
+    historical = _historical_multiples(conn, security_id, evaluation_as_of)
     counts = {
         "estimates": _count_for_security(conn, "estimates", security_id, "as_of_date", requested_as_of),
         "ratings": _count_for_security(conn, "ratings", security_id, "as_of_date", requested_as_of),
@@ -333,7 +421,8 @@ def _build_valuation(
     completion = fundamentals_completion.gap_details(conn, security_id)
     if row is None:
         quality = _module_quality(counts, requested_as_of)
-        return ValuationAnalysis(quality=DataQuality(quality.status, quality.details + completion, quality.as_of), **analyst)
+        return ValuationAnalysis(quality=DataQuality(quality.status, quality.details + completion, quality.as_of),
+                                 historical_multiples=historical, **analyst)
     # The calculated multiples are the valuation data; analyst estimates/ratings/price targets are a separate, later block and do not
     # decide this quality.  Every multiple that could not be calculated keeps the module PARTIAL with its reason.
     missing = tuple(
@@ -354,7 +443,28 @@ def _build_valuation(
         market_cap=row["market_cap"],
         enterprise_value=row["enterprise_value"],
         **{name: row[name] for name in valuation_metrics.MULTIPLES},
+        historical_multiples=historical,
     )
+
+
+def _historical_multiples(conn: sqlite3.Connection, security_id: int, as_of: str) -> tuple[HistoricalValuation, ...]:
+    """Reconstruct up to four SEC filing-date multiples without storing a second series."""
+    rows = conn.execute(
+        "SELECT f.filing_date FROM fundamentals f JOIN data_sources d ON d.id = f.source_id "
+        "WHERE f.security_id = ? AND f.period_type = 'annual' AND f.filing_date IS NOT NULL "
+        "AND f.filing_date <= ? AND d.name = 'SEC EDGAR' ORDER BY f.filing_date DESC, f.id DESC LIMIT 4",
+        (security_id, as_of),
+    ).fetchall()
+    out: list[HistoricalValuation] = []
+    for item in rows:
+        calculated = valuation_metrics.calculate(conn, security_id, item["filing_date"])
+        if calculated is None or not any(getattr(calculated, name) is not None for name in valuation_metrics.MULTIPLES):
+            continue
+        out.append(HistoricalValuation(
+            as_of_date=item["filing_date"], ttm_period_end=calculated.ttm_period_end,
+            **{name: getattr(calculated, name) for name in valuation_metrics.MULTIPLES},
+        ))
+    return tuple(out)
 
 
 def _count_for_security(

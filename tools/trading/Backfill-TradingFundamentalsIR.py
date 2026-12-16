@@ -741,6 +741,7 @@ def upsert_fundamental(
             shares_outstanding,
 
             source_id,
+            source_reference,
             fetched_at
         )
 
@@ -752,7 +753,7 @@ def upsert_fundamental(
             ?, ?,
             ?, ?, ?,
             ?,
-            ?, ?
+            ?, ?, ?
         )
 
         ON CONFLICT (
@@ -828,6 +829,8 @@ def upsert_fundamental(
 
             shares_outstanding =
                 COALESCE(excluded.shares_outstanding, fundamentals.shares_outstanding),
+
+            source_reference = COALESCE(excluded.source_reference, fundamentals.source_reference),
 
             fetched_at =
                 excluded.fetched_at
@@ -919,6 +922,7 @@ def upsert_fundamental(
             ),
 
             source_id,
+            row.get("source_reference") or row.get("_pdf_url"),
             utc_now(),
         ),
     )

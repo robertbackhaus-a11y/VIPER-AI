@@ -1,6 +1,6 @@
 # VIPER-AI – Roadmap
 
-**Stand:** 2026-12-11
+**Stand:** 2026-12-16
 **Ausgangspunkt:** VIPER-AI v0.6.0
 **Erreicht:** VIPER-AI v1.2.2 (11.12.2026)
 **Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
@@ -31,6 +31,12 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.2.0** | **erreicht (11.12.2026)** | Stammdatenpflege: Seite Stammdaten, geprüfter Yahoo-Symbolwechsel, Split-Neuabruf, SEC-CIK-Prüfung, Änderungsprotokoll `security_master_change` |
 | **v1.2.1** | **erreicht (11.12.2026)** | Security Release: pypdf 6.21.4, geprüfte GitHub-Actions-Updates; keine Migration |
 | **v1.2.2** | **erreicht (11.12.2026)** | Security Release: keine internen Details in Fehlerantworten, Sicherheits-Mindestversionen transitiver Pakete (meteorjson statt orjson); keine Migration |
+| **v1.3.0** | **erreicht (16.12.2026)** | Investment Research: historische Fundamentals, nachvollziehbare Datenlage und begrenzte deterministische Trendbefunde; keine universelle Bewertungsformel oder automatische Orderausführung |
+| **v1.3.1** | **geplant** | Warm-Paper-GUI-Modernisierung nach REAPER-AI v1.6.1: rein visuell, HTML/CSS/Vanilla JavaScript, keine Engine-, API- oder Datenbankänderung |
+| **v1.4.0** | **geplant** | Investment Decision Support |
+| **v1.5.0** | **geplant** | Portfolio Construction |
+| **v1.6.0** | **geplant** | Investment Monitoring |
+| **v1.7.0** | **geplant** | Investment Review |
 
 ## Leitlinien
 
@@ -40,6 +46,11 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 - Reasoning und Prozessarchitektur werden für Trading entwickelt, nicht aus REAPER übernommen.
 - Schlanke lokale Single-User-Architektur; keine unnötigen Frameworks oder Enterprise-Strukturen.
 - Dokumentation zusammen mit jeder funktionalen Änderung aktualisieren; wenige sinnvolle Tests statt großer Testsuiten.
+- Qwen4 ist eine bevorzugte lokale Betriebsmodell-Konfiguration, kein Architektur- oder Release-Meilenstein; VIPER bleibt modell- und providerneutral.
+
+## Geplante funktionale Folge
+
+Die Release-Reihenfolge richtet sich nach den fachlichen Abhängigkeiten: v1.3.0 macht zuerst die bereits vorhandene fundamentale Datenbasis und ihre Grenzen nachvollziehbar. v1.3.1 modernisiert anschließend ausschließlich deren Darstellung. Die späteren Releases bauen auf den belegbaren Daten- und Trendbefunden auf; sie führen weder eine neue Engine noch eine automatische Orderausführung ein.
 
 ## Etappen
 
@@ -370,6 +381,7 @@ Offen, nicht Teil von v1.0.0:
 - Linux-Backend bisher nur unter WSL Debian mit systemd geprüft, nicht im Dauerbetrieb.
 - Tabellen `scheduled_job` / `job_run` des verworfenen M3a liegen ungelesen in der Produktionsdatenbank; kein Schema-Rückbau geplant.
 - Stammdatenpflege (Seite Stammdaten, `update_security_master`, `lookup_security_master`, kontrollierter Yahoo-Symbolwechsel, Protokoll `security_master_change`): released mit v1.2.0; in der Produktion seit 11.12.2026 installiert und migriert. Ein von Yahoo gemeldeter, eindeutig bestätigter Split lädt die Historie automatisch neu; eine neue SEC-CIK wird gegen die SEC-Tickerliste geprüft. Offen: eine nicht bestätigte Reihenabweichung bleibt eine manuelle Entscheidung über die Seite Stammdaten und wird erst nach 5 Tagen ohne Kurs als „nicht aktuell“ markiert; Splits werden nicht automatisch in `corporate_action` übernommen (Positionen weiterhin über `Manage-TradingCorporateActions.py`); Sektor-Datei und Datenbank sind nicht atomar (Teilerfolg wird ausgewiesen).
+- **Datenqualität, separat von v1.3:** Der Fundamentals-Lauf vom 16.12.2026 meldete einen fehlgeschlagenen TSM-IR-Parser, obwohl der isolierte Gesamtlauf mit Exitcode 0 endete. Der ETF-Refresh meldete zuletzt `NOT_THE_FUND` (keine Überlappung mit 505 gespeicherten Equity-Zeilen), ebenfalls bei erfolgreich abgeschlossenem Scheduler-Lauf. Beide Befunde erfordern eine fachliche Quellen-/Parserprüfung, aber keine Scheduler-Änderung und keine automatische Datenkorrektur.
 
 ### Technische Wartung für die nächste funktionale Version
 

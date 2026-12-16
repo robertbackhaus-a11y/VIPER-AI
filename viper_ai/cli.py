@@ -187,7 +187,7 @@ def _print_tasks(manager) -> None:
     from .tasks.definitions import schedule_text
 
     for task, info in manager.status():
-        state = "nicht deployt" if not info.found else info.state.lower()
+        state = "Zugriff nicht möglich" if info.query_error else ("nicht deployt" if not info.found else info.state.lower())
         print(f"{manager.scheduler_name(task):<32} {'aktiv' if task.enabled else 'inaktiv':<8} {schedule_text(task):<34} "
               f"OS: {state:<12} nächster Lauf: {info.next_run:%d.%m.%Y %H:%M}" if info.next_run else
               f"{manager.scheduler_name(task):<32} {'aktiv' if task.enabled else 'inaktiv':<8} {schedule_text(task):<34} OS: {state}")
@@ -212,6 +212,9 @@ def tasks_command(args: argparse.Namespace) -> int:
             print(f"Problem: {problem}")
         for task, info in manager.status():
             name = manager.scheduler_name(task)
+            if info.query_error:
+                print(f"{name}: Zugriff nicht möglich")
+                continue
             if not info.found:
                 print(f"{name}: nicht deployt")
                 continue

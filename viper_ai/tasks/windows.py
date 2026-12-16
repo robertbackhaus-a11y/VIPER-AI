@@ -173,7 +173,7 @@ def query_script(names: list[str]) -> str:
     return (
         f"$names = @({','.join(_quote(n) for n in names)}); "
         "$rows = foreach ($n in $names) { "
-        "$t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; "
+        "try { $t = Get-ScheduledTask -TaskName $n -ErrorAction Stop; "
         "if ($null -eq $t) { [pscustomobject]@{ name = $n; found = $false } } else { "
         "$i = $t | Get-ScheduledTaskInfo; "
         "[pscustomobject]@{ name = $n; found = $true; state = [string]$t.State; xml = [string](Export-ScheduledTask -TaskName $n); "
@@ -182,7 +182,8 @@ def query_script(names: list[str]) -> str:
         "last_result = [int64]$i.LastTaskResult; missed_runs = [int]$i.NumberOfMissedRuns; action_execute = [string]$t.Actions[0].Execute; "
         "start_when_available = [bool]$t.Settings.StartWhenAvailable; multiple_instances = [string]$t.Settings.MultipleInstances; time_limit = [string]$t.Settings.ExecutionTimeLimit; "
         "triggers = @($t.Triggers | ForEach-Object { [pscustomobject]@{ type = [string]$_.CimClass.CimClassName; start = [string]$_.StartBoundary; "
-        "days_interval = [int]$_.DaysInterval; weeks_interval = [int]$_.WeeksInterval; days_of_week = [int]$_.DaysOfWeek; enabled = [bool]$_.Enabled } }) } } }; "
+        "days_interval = [int]$_.DaysInterval; weeks_interval = [int]$_.WeeksInterval; days_of_week = [int]$_.DaysOfWeek; enabled = [bool]$_.Enabled } }) } } "
+        "} catch { [pscustomobject]@{ name = $n; query_error = $true } } }; "
         "ConvertTo-Json -InputObject @($rows) -Compress -Depth 5"
     )
 
@@ -216,6 +217,9 @@ class WindowsBackend:
         infos: dict[str, TaskInfo] = {}
         for name, task, command in tasks:
             item = by_name.get(name)
+            if item and item.get("query_error"):
+                infos[name] = TaskInfo(name, log_file=task.log, query_error=True)
+                continue
             if not item or not item.get("found"):
                 infos[name] = TaskInfo(name, log_file=task.log)
                 continue

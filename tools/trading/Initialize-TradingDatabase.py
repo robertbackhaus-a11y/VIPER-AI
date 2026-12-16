@@ -406,6 +406,7 @@ CREATE TABLE IF NOT EXISTS fundamentals (
     shares_outstanding      REAL,
 
     source_id               INTEGER,
+    source_reference        TEXT,
 
     fetched_at              TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -1134,6 +1135,9 @@ VALUES ('valuation_metrics_schema_version', '1');
 
 INSERT OR IGNORE INTO metadata(key, value)
 VALUES ('fundamentals_completion_schema_version', '1');
+
+INSERT OR IGNORE INTO metadata(key, value)
+VALUES ('fundamentals_research_schema_version', '1');
 
 INSERT OR IGNORE INTO metadata(key, value)
 VALUES ('security_master_audit_schema_version', '1');

@@ -2265,6 +2265,7 @@ def store_records(
                 shares_outstanding,
 
                 source_id,
+                source_reference,
                 fetched_at
             )
 
@@ -2276,7 +2277,7 @@ def store_records(
                 ?, ?,
                 ?, ?, ?,
                 ?,
-                ?, ?
+                ?, ?, ?
             )
 
             ON CONFLICT (
@@ -2351,6 +2352,8 @@ def store_records(
                 shares_outstanding =
                     excluded.shares_outstanding,
 
+                source_reference = excluded.source_reference,
+
                 fetched_at =
                     excluded.fetched_at
             """,
@@ -2391,6 +2394,7 @@ def store_records(
                 row["shares_outstanding"],
 
                 source_id,
+                row.get("source_reference"),
                 fetched_at,
             )
             for row in records
@@ -2508,6 +2512,12 @@ def import_security(
         print(
             f"    -> share classes {note}"
         )
+
+    accessions = filing_accessions(data)
+    for record in records:
+        accession = accessions.get((record.get("filing_date"), record.get("period_type")))
+        if accession:
+            record["source_reference"] = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/"
 
     if not records:
 

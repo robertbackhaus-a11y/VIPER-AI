@@ -203,11 +203,13 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
         "quality": {k: (snapshot.get(k) or {}).get("quality") for k in ("technical", "fundamental", "valuation", "event_risk", "risk", "position")},
         "technical": {k: _round(tech.get(k)) for k in ("current_price", "perf_1m_pct", "perf_3m_pct", "perf_6m_pct", "dist_sma50_pct", "dist_sma200_pct", "rsi14",
                                                         "drawdown_52w_pct", "volatility_60d_annualized_pct", "momentum_score", "data_points")},
-        "fundamental": {k: _round(fund.get(k)) for k in ("period_end", "period_type", "currency", "revenue_yoy_growth_pct", "net_income_yoy_growth_pct",
-                                                          "operating_margin_pct", "fcf_margin_pct")},
+        "fundamental": {k: _round(fund.get(k)) for k in ("period_end", "period_type", "currency", "source", "source_reference", "publication_date",
+                                                          "revenue_yoy_growth_pct", "net_income_yoy_growth_pct", "operating_margin_pct", "fcf_margin_pct",
+                                                          "gross_margin_pct", "net_margin_pct", "net_debt", "cash_conversion_pct", "roe_pct",
+                                                          "shares_outstanding", "shares_change_pct", "trend_findings")},
         # Multiples calculated from VIPER's own prices and fundamentals (source VIPER_CALCULATED), not analyst estimates; empty when an input is missing.
         "valuation": {k: _round(val.get(k)) for k in ("source", "metrics_as_of", "currency", "ttm_period_end", "market_cap", "enterprise_value", "pe_ttm", "ps_ttm",
-                                                       "pb", "ev_revenue", "ev_ebitda", "p_fcf", "fcf_yield_pct")},
+                                                       "pb", "ev_revenue", "ev_ebitda", "p_fcf", "fcf_yield_pct", "historical_multiples")},
         "engine": {"action": decision.get("action"), "confidence": decision.get("confidence"), "action_quantity": decision.get("action_quantity"),
                    "reasons": decision.get("reasons") or [], "risks": decision.get("risks") or [], "blocking_data_gaps": decision.get("blocking_data_gaps") or [],
                    "stop": _round(decision.get("stop")), "tp1": _round(decision.get("tp1")), "tp2": _round(decision.get("tp2")),
@@ -255,6 +257,8 @@ def fingerprint(conn: sqlite3.Connection, security_id: int, observation: dict) -
         "events": conn.execute("SELECT MAX(id) FROM events WHERE security_id = ?", (sid,)).fetchone()[0],
         "shares": (conn.execute("SELECT shares FROM positions WHERE security_id = ?", (sid,)).fetchone() or [0.0])[0],
         "engine_action": (observation.get("engine") or {}).get("action"),
+        "fundamentals": conn.execute("SELECT MAX(id) FROM fundamentals WHERE security_id = ?", (sid,)).fetchone()[0],
+        "valuation": conn.execute("SELECT MAX(id) FROM valuation_metrics WHERE security_id = ?", (sid,)).fetchone()[0],
     }
 
 
@@ -270,6 +274,8 @@ def staleness(conn: sqlite3.Connection, case: dict, today: Optional[date] = None
         "news": conn.execute("SELECT MAX(id) FROM news WHERE security_id = ?", (sid,)).fetchone()[0],
         "events": conn.execute("SELECT MAX(id) FROM events WHERE security_id = ?", (sid,)).fetchone()[0],
         "shares": (conn.execute("SELECT shares FROM positions WHERE security_id = ?", (sid,)).fetchone() or [0.0])[0],
+        "fundamentals": conn.execute("SELECT MAX(id) FROM fundamentals WHERE security_id = ?", (sid,)).fetchone()[0],
+        "valuation": conn.execute("SELECT MAX(id) FROM valuation_metrics WHERE security_id = ?", (sid,)).fetchone()[0],
     }
     if old:
         if current["market_data"] != old.get("market_data"):
@@ -280,6 +286,10 @@ def staleness(conn: sqlite3.Connection, case: dict, today: Optional[date] = None
             reasons.append("neue Unternehmensereignisse")
         if abs(float(current["shares"] or 0) - float(old.get("shares") or 0)) > 1e-9:
             reasons.append("Position geändert")
+        if current["fundamentals"] != old.get("fundamentals"):
+            reasons.append("neue Fundamentaldaten")
+        if current["valuation"] != old.get("valuation"):
+            reasons.append("aktualisierte Bewertung")
     return reasons
 
 

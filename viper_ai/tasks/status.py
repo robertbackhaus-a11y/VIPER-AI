@@ -52,6 +52,7 @@ class TaskInfo:
     log_hint: str = ""  # the last error-looking line at the end of the log
     action_execute: str = ""  # the program the task starts (Windows: pythonw.exe = no window)
     drift: list[str] = field(default_factory=list)  # where the deployed task differs from the VIPER definition (the next deploy corrects it)
+    query_error: bool = False  # the scheduler could not be queried (distinct from a task that is genuinely absent)
 
     @property
     def silent(self) -> Optional[bool]:

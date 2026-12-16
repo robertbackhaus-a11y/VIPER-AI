@@ -73,6 +73,21 @@ class TechnicalAnalysis:
 
 
 @dataclass(frozen=True)
+class FundamentalPeriod:
+    """One reported period, kept factual and separate from any interpretation."""
+    period_end: str
+    period_type: str
+    fiscal_year: Optional[int] = None
+    revenue: Optional[float] = None
+    net_income: Optional[float] = None
+    gross_margin_pct: Optional[float] = None
+    net_margin_pct: Optional[float] = None
+    operating_cash_flow: Optional[float] = None
+    free_cash_flow: Optional[float] = None
+    shares_outstanding: Optional[float] = None
+
+
+@dataclass(frozen=True)
 class FundamentalAnalysis:
     quality: DataQuality
     period_end: Optional[str] = None
@@ -88,6 +103,33 @@ class FundamentalAnalysis:
     net_income_yoy_growth_pct: Optional[float] = None
     operating_margin_pct: Optional[float] = None
     fcf_margin_pct: Optional[float] = None
+    gross_margin_pct: Optional[float] = None
+    net_margin_pct: Optional[float] = None
+    net_debt: Optional[float] = None
+    cash_conversion_pct: Optional[float] = None
+    roe_pct: Optional[float] = None
+    shares_outstanding: Optional[float] = None
+    shares_change_pct: Optional[float] = None
+    source: Optional[str] = None
+    source_reference: Optional[str] = None
+    publication_date: Optional[str] = None
+    retrieved_at: Optional[str] = None
+    historical_periods: tuple[FundamentalPeriod, ...] = ()
+    trend_findings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class HistoricalValuation:
+    """A point-in-time multiple reconstructed by the existing valuation engine."""
+    as_of_date: str
+    ttm_period_end: Optional[str] = None
+    pe_ttm: Optional[float] = None
+    ps_ttm: Optional[float] = None
+    pb: Optional[float] = None
+    ev_revenue: Optional[float] = None
+    ev_ebitda: Optional[float] = None
+    p_fcf: Optional[float] = None
+    fcf_yield_pct: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -110,6 +152,7 @@ class ValuationAnalysis:
     ev_ebitda: Optional[float] = None
     p_fcf: Optional[float] = None
     fcf_yield_pct: Optional[float] = None
+    historical_multiples: tuple[HistoricalValuation, ...] = ()
 
 
 @dataclass(frozen=True)

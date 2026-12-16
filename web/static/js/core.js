@@ -154,12 +154,12 @@ document.addEventListener("mousemove", (event) => {
 });
 
 // -- charts ----------------------------------------------------------------------------------------------------------------------------
-export const COLORS = ["#2ee88a", "#19c9a3", "#6cb6ff", "#b48cff", "#f2c14e", "#ff8f5c", "#ff5f6d", "#4dd4e8", "#9fe870", "#e66bd1", "#8ba198", "#5c7cff"];
+export const COLORS = ["#356843", "#456b64", "#426582", "#6b5884", "#91601c", "#b56d2c", "#a63d40", "#467a84", "#668b57", "#9a5780", "#595d56", "#687480"];
 // Every chart follows the size of its box (window, collapsed navigation, tab switch) through a ResizeObserver.
 const charts = new Map();
 export function echart(node, option) {
   const chart = echarts.init(node, null, { renderer: "canvas" });
-  chart.setOption({ backgroundColor: "transparent", textStyle: { color: "#e3efe9", fontFamily: "Segoe UI, system-ui, sans-serif" }, color: COLORS, ...option });
+  chart.setOption({ backgroundColor: "transparent", textStyle: { color: "#30332f", fontFamily: "Segoe UI, system-ui, sans-serif" }, color: COLORS, ...option });
   const observer = new ResizeObserver(() => { if (node.isConnected && node.clientWidth) chart.resize(); });
   observer.observe(node);
   charts.set(chart, observer);

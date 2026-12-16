@@ -133,21 +133,21 @@ function txTable(rows, withSecurity) {
 function priceChart(node, bars, txs) {
   const chart = LightweightCharts.createChart(node, {
     autoSize: true,
-    layout: { background: { color: "transparent" }, textColor: "#8ba198", fontFamily: "Segoe UI, system-ui, sans-serif" },
-    grid: { vertLines: { color: "#13201b" }, horzLines: { color: "#13201b" } },
-    rightPriceScale: { borderColor: "#1d2a25" }, timeScale: { borderColor: "#1d2a25" },
+    layout: { background: { color: "transparent" }, textColor: "#595d56", fontFamily: "Segoe UI, system-ui, sans-serif" },
+    grid: { vertLines: { color: "#e8e5df" }, horzLines: { color: "#e8e5df" } },
+    rightPriceScale: { borderColor: "#d5d2cb" }, timeScale: { borderColor: "#d5d2cb" },
     localization: { locale: "de-DE", priceFormatter: (v) => num(v) },
   });
   const ohlc = bars.every((b) => b.open !== null && b.high !== null && b.low !== null);
   const series = ohlc
-    ? chart.addCandlestickSeries({ upColor: "#2ee88a", downColor: "#ff5f6d", wickUpColor: "#2ee88a", wickDownColor: "#ff5f6d", borderVisible: false })
-    : chart.addAreaSeries({ lineColor: "#2ee88a", topColor: "rgba(46,232,138,.3)", bottomColor: "rgba(46,232,138,0)", lineWidth: 2 });
+    ? chart.addCandlestickSeries({ upColor: "#356843", downColor: "#a63d40", wickUpColor: "#356843", wickDownColor: "#a63d40", borderVisible: false })
+    : chart.addAreaSeries({ lineColor: "#356843", topColor: "rgba(53,104,67,.25)", bottomColor: "rgba(53,104,67,0)", lineWidth: 2 });
   series.setData(bars.map((b) => (ohlc ? { time: b.trade_date, open: b.open, high: b.high, low: b.low, close: b.close } : { time: b.trade_date, value: b.close })));
   const first = bars[0].trade_date;
   const markers = txs.filter((x) => ["BUY", "SELL", "TRANSFERIN", "TRANSFEROUT"].includes(x.transaction_type) && x.transaction_date.slice(0, 10) >= first)
     .map((x) => {
       const buy = x.transaction_type === "BUY" || x.transaction_type === "TRANSFERIN";
-      return { time: x.transaction_date.slice(0, 10), position: buy ? "belowBar" : "aboveBar", color: buy ? "#6cb6ff" : "#f2c14e", shape: buy ? "arrowUp" : "arrowDown", text: `${TYPE_TEXT[x.transaction_type]} ${qty(x.shares)}` };
+      return { time: x.transaction_date.slice(0, 10), position: buy ? "belowBar" : "aboveBar", color: buy ? "#426582" : "#91601c", shape: buy ? "arrowUp" : "arrowDown", text: `${TYPE_TEXT[x.transaction_type]} ${qty(x.shares)}` };
     })
     .sort((a, b) => (a.time < b.time ? -1 : 1));
   if (markers.length) series.setMarkers(markers);

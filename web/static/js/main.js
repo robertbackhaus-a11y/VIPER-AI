@@ -58,7 +58,7 @@ async function status() {
   try {
     const s = await get("/api/status");
     const db = s.database || {}, ollama = s.ollama || {};
-    const warn = s.warnings && s.warnings.length ? el("span", { style: "color:#f2c14e", "data-tip": s.warnings.join("\n\n") }, `⚠ ${s.warnings.length} Hinweis${s.warnings.length > 1 ? "e" : ""}`) : "";
+    const warn = s.warnings && s.warnings.length ? el("span", { style: "color:#91601c", "data-tip": s.warnings.join("\n\n") }, `⚠ ${s.warnings.length} Hinweis${s.warnings.length > 1 ? "e" : ""}`) : "";
     box.replaceChildren(warn, chip("Datenbank", db.ok, db.ok ? s.db_path : db.message || db.error),
       ollamaChip(ollama),
       el("span", { class: "muted" }, `v${s.version}`));

@@ -21,7 +21,7 @@ export async function render(target) {
   draw();
 }
 
-const tooltip = { backgroundColor: "#0b1512", borderColor: "#1f4a35", textStyle: { color: "#e3efe9" }, extraCssText: "white-space:pre-line;max-width:420px" };
+const tooltip = { backgroundColor: "#faf9f6", borderColor: "#a7aaa0", textStyle: { color: "#30332f" }, extraCssText: "white-space:pre-line;max-width:420px" };
 
 function sectorsTab(body, s) {
   if (!s.available) { body.replaceChildren(el("div", { class: "note error" }, s.error || "Keine Daten")); return; }
@@ -39,13 +39,13 @@ function sectorsTab(body, s) {
     tooltip: { ...tooltip, formatter: (p) => (p.data && p.data.tip ? p.data.tip.replace(/\n/g, "<br>") : p.name) },
     series: [{
       type: "treemap", roam: false, nodeClick: false, breadcrumb: { show: false }, width: "100%", height: "100%",
-      upperLabel: { show: true, height: 22, color: "#e3efe9", fontWeight: 600 },
-      label: { show: true, formatter: "{b}", color: "#fff", fontSize: 12 },
-      itemStyle: { borderColor: "#050706", borderWidth: 2, gapWidth: 2 },
-      levels: [{ itemStyle: { borderColor: "#1d2a25", borderWidth: 3, gapWidth: 3 } }, { itemStyle: { borderColor: "#050706", borderWidth: 1, gapWidth: 1 } }],
+      upperLabel: { show: true, height: 22, color: "#30332f", fontWeight: 600 },
+      label: { show: true, formatter: "{b}", color: "#30332f", fontSize: 12 },
+      itemStyle: { borderColor: "#faf9f6", borderWidth: 2, gapWidth: 2 },
+      levels: [{ itemStyle: { borderColor: "#d5d2cb", borderWidth: 3, gapWidth: 3 } }, { itemStyle: { borderColor: "#faf9f6", borderWidth: 1, gapWidth: 1 } }],
       data: s.sectors.map((g) => ({
-        name: g.title, value: g.value, itemStyle: { color: "#0f1714" },
-        children: g.positions.map((p) => ({ name: p.table_label, value: p.value, tip: p.tip, itemStyle: { color: p.color || "#3a4a44", borderType: p.lookthrough ? "dashed" : "solid" } })),
+        name: g.title, value: g.value, itemStyle: { color: "#e8e5df" },
+        children: g.positions.map((p) => ({ name: p.table_label, value: p.value, tip: p.tip, itemStyle: { color: p.color || "#78918b", borderType: p.lookthrough ? "dashed" : "solid" } })),
       })),
     }],
   });
@@ -67,7 +67,7 @@ function effectiveTab(body, e) {
       el("thead", {}, el("tr", {}, e.headers.companies.map((h, i) => el("th", { class: `sortable ${e.numeric.includes(i) ? "num" : ""}`, onclick: () => { down = sortCol === i ? !down : true; sortCol = i; drawCompanies(); } },
         h + (sortCol === i ? (down ? " ▾" : " ▴") : ""))))),
       el("tbody", {}, order.map((r) => el("tr", { class: e.company_levels[r] || "" }, e.company_rows[r].map((v, i) => el("td", {
-        class: `${e.numeric.includes(i) ? "num" : ""}`, style: e.highlight.includes(i) ? "color:#2ee88a;font-weight:600" : null, "data-tip": i === 0 ? e.companies[r] && e.companies[r].tip : null,
+        class: `${e.numeric.includes(i) ? "num" : ""}`, style: e.highlight.includes(i) ? "color:#356843;font-weight:600" : null, "data-tip": i === 0 ? e.companies[r] && e.companies[r].tip : null,
       }, typeof v === "object" && v ? v.t : v))))))));
   };
   body.replaceChildren(
@@ -82,8 +82,8 @@ function effectiveTab(body, e) {
     tooltip: { ...tooltip, formatter: (p) => (p.data && p.data.tip ? p.data.tip.replace(/\n/g, "<br>") : p.name) },
     series: [{
       type: "treemap", roam: false, nodeClick: false, breadcrumb: { show: false }, width: "100%", height: "100%",
-      label: { show: true, formatter: "{b}", color: "#fff", fontSize: 12 }, itemStyle: { borderColor: "#050706", borderWidth: 2, gapWidth: 2 },
-      data: e.tiles.map((t) => ({ name: t.label, value: t.value, tip: t.tip, itemStyle: { color: t.color || "#3a4a44", borderType: t.kind === "company" ? "solid" : "dashed" } })),
+      label: { show: true, formatter: "{b}", color: "#30332f", fontSize: 12 }, itemStyle: { borderColor: "#faf9f6", borderWidth: 2, gapWidth: 2 },
+      data: e.tiles.map((t) => ({ name: t.label, value: t.value, tip: t.tip, itemStyle: { color: t.color || "#78918b", borderType: t.kind === "company" ? "solid" : "dashed" } })),
     }],
   });
 }

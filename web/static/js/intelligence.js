@@ -125,7 +125,7 @@ async function overview(target) {
     if (d.running.length) poll = setTimeout(refresh, 3000);
   };
 
-  const eventList = events && Array.isArray(events.events) ? el("div", {}, events.events.map((e) => el("div", { class: "note", style: `border-color:${e.importance === "HIGH" ? "#ff5f6d" : e.importance === "MEDIUM" ? "#f2c14e" : "#1d2a25"}` },
+  const eventList = events && Array.isArray(events.events) ? el("div", {}, events.events.map((e) => el("div", { class: "note", style: `border-color:${e.importance === "HIGH" ? "#a63d40" : e.importance === "MEDIUM" ? "#91601c" : "#d5d2cb"}` },
     el("div", { class: "small muted" }, `${(e.published_at || "").replace("T", " ")} · ${e.category} · ${e.importance}${(e.affected_symbols || []).length ? " · " + e.affected_symbols.join(", ") : ""}`), e.headline))) :
     el("p", { class: "muted" }, "Market-Intelligence-Report nicht verfügbar");
 

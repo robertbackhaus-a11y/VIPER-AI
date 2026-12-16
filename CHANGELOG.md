@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-16
+
+### Warm Paper GUI Modernization
+- The local web front end now uses the Warm Paper visual language accepted for REAPER-AI v1.6.1: semantic colors, typography, spacing, controls, visible keyboard focus and reduced-motion handling are applied directly in the existing HTML, CSS and vanilla JavaScript.
+- Navigation, panels, forms, tables, status indicators, financial KPI cards, research evidence and the existing chart libraries were restyled for readable, dense financial information. Positive, negative, neutral, warning and factual states remain visually distinct.
+- The VIPER-AI header now uses a new transparent Warm-Paper-compatible logo lockup. No shared UI library, runtime dependency or frontend framework was added.
+
+### Upgrade
+- Regular package update from v1.3.0. This is a visual-only release: it has no database migration, scheduler change, engine/API change or runtime-data change. Restart the local web process after updating.
+
 ## [1.3.0] - 2026-12-16
 
 ### Investment Research

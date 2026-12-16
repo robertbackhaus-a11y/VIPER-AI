@@ -129,25 +129,25 @@ function historyChart(node, points) {
   const chart = node._chart || (node._chart = echart(node, {}));
   chart.setOption({
     grid: { left: 70, right: 20, top: 30, bottom: 30 },
-    legend: { top: 0, textStyle: { color: "#8ba198" } },
+    legend: { top: 0, textStyle: { color: "#595d56" } },
     tooltip: {
-      trigger: "axis", backgroundColor: "#0b1512", borderColor: "#1f4a35", textStyle: { color: "#e3efe9" },
+      trigger: "axis", backgroundColor: "#faf9f6", borderColor: "#a7aaa0", textStyle: { color: "#30332f" },
       valueFormatter: (v) => (v === null || v === undefined ? "nicht bewertbar" : eur(v)),
     },
-    xAxis: { type: "category", data: points.map((p) => day(p.date)), axisLine: { lineStyle: { color: "#1d2a25" } }, axisLabel: { color: "#8ba198" } },
-    yAxis: { type: "value", scale: true, splitLine: { lineStyle: { color: "#13201b" } }, axisLabel: { color: "#8ba198", formatter: (v) => `${(v / 1000).toLocaleString("de-DE")} k` } },
+    xAxis: { type: "category", data: points.map((p) => day(p.date)), axisLine: { lineStyle: { color: "#d5d2cb" } }, axisLabel: { color: "#595d56" } },
+    yAxis: { type: "value", scale: true, splitLine: { lineStyle: { color: "#e8e5df" } }, axisLabel: { color: "#595d56", formatter: (v) => `${(v / 1000).toLocaleString("de-DE")} k` } },
     series: [
-      { name: "Depotwert", type: "line", showSymbol: false, connectNulls: false, data: points.map((p) => p.market_value_eur), lineStyle: { width: 2, color: "#2ee88a" },
-        itemStyle: { color: "#2ee88a" }, areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: "rgba(46,232,138,.28)" }, { offset: 1, color: "rgba(46,232,138,0)" }]) } },
-      { name: "Investiertes Kapital", type: "line", step: "end", showSymbol: false, data: points.map((p) => p.invested_eur), lineStyle: { width: 1.5, type: "dashed", color: "#6cb6ff" }, itemStyle: { color: "#6cb6ff" } },
+      { name: "Depotwert", type: "line", showSymbol: false, connectNulls: false, data: points.map((p) => p.market_value_eur), lineStyle: { width: 2, color: "#356843" },
+        itemStyle: { color: "#356843" }, areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: "rgba(53,104,67,.22)" }, { offset: 1, color: "rgba(53,104,67,0)" }]) } },
+      { name: "Investiertes Kapital", type: "line", step: "end", showSymbol: false, data: points.map((p) => p.invested_eur), lineStyle: { width: 1.5, type: "dashed", color: "#426582" }, itemStyle: { color: "#426582" } },
     ],
   }, true);
 }
 
 function donut(node, data, formatter = (p) => `${p.name}<br>${eur(p.value)} (${pct(p.percent)})`) {
   echart(node, {
-    tooltip: { trigger: "item", backgroundColor: "#0b1512", borderColor: "#1f4a35", textStyle: { color: "#e3efe9" }, formatter },
-    legend: { type: "scroll", bottom: 0, left: "center", textStyle: { color: "#8ba198" }, pageTextStyle: { color: "#8ba198" } },
-    series: [{ type: "pie", radius: ["45%", "70%"], center: ["50%", "44%"], avoidLabelOverlap: true, label: { show: false }, itemStyle: { borderColor: "#0c1210", borderWidth: 2 }, data }],
+    tooltip: { trigger: "item", backgroundColor: "#faf9f6", borderColor: "#a7aaa0", textStyle: { color: "#30332f" }, formatter },
+    legend: { type: "scroll", bottom: 0, left: "center", textStyle: { color: "#595d56" }, pageTextStyle: { color: "#595d56" } },
+    series: [{ type: "pie", radius: ["45%", "70%"], center: ["50%", "44%"], avoidLabelOverlap: true, label: { show: false }, itemStyle: { borderColor: "#faf9f6", borderWidth: 2 }, data }],
   });
 }

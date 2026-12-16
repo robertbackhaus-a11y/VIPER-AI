@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-16
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.2.2 (11.12.2026)
+**Erreicht:** VIPER-AI v1.3.1 (16.12.2026)
 **Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -32,7 +32,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.2.1** | **erreicht (11.12.2026)** | Security Release: pypdf 6.21.4, geprüfte GitHub-Actions-Updates; keine Migration |
 | **v1.2.2** | **erreicht (11.12.2026)** | Security Release: keine internen Details in Fehlerantworten, Sicherheits-Mindestversionen transitiver Pakete (meteorjson statt orjson); keine Migration |
 | **v1.3.0** | **erreicht (16.12.2026)** | Investment Research: historische Fundamentals, nachvollziehbare Datenlage und begrenzte deterministische Trendbefunde; keine universelle Bewertungsformel oder automatische Orderausführung |
-| **v1.3.1** | **geplant** | Warm-Paper-GUI-Modernisierung nach REAPER-AI v1.6.1: rein visuell, HTML/CSS/Vanilla JavaScript, keine Engine-, API- oder Datenbankänderung |
+| **v1.3.1** | **erreicht (16.12.2026)** | Warm-Paper-GUI-Modernisierung nach REAPER-AI v1.6.1: rein visuell, HTML/CSS/Vanilla JavaScript, keine Engine-, API- oder Datenbankänderung |
 | **v1.4.0** | **geplant** | Investment Decision Support |
 | **v1.5.0** | **geplant** | Portfolio Construction |
 | **v1.6.0** | **geplant** | Investment Monitoring |

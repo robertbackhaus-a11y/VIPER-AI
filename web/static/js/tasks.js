@@ -12,7 +12,7 @@ const DAY_TEXT = { daily: "täglich", monday: "Mo", tuesday: "Di", wednesday: "M
 export async function render(target) {
   clearTimeout(timer);
   const status = el("div");
-  const logBox = el("pre", { class: "small", style: "max-height:420px;overflow:auto;white-space:pre-wrap;background:#08100d;padding:10px;border-radius:8px;border:1px solid #1d2a25" }, "Log: Task wählen");
+  const logBox = el("pre", { class: "small", style: "max-height:420px;overflow:auto;white-space:pre-wrap;background:#eeece7;padding:10px;border-radius:6px;border:1px solid #d5d2cb" }, "Log: Task wählen");
   const logTitle = el("h2", {}, "Log");
   const tableBox = el("div");
   const etfBox = el("div");
@@ -56,7 +56,7 @@ export async function render(target) {
         el("td", { "data-tip": r.drift ? `Im Scheduler abweichend: ${r.drift} – „Deployen“ stellt die VIPER-Definition her` : null }, editor(r, vm.days), r.drift ? " ⚠" : ""),
         el("td", {}, el("input", { type: "checkbox", checked: r.enabled ? "" : null, onchange: (e) => change(`/api/tasks/${encodeURIComponent(r.key)}/edit`, { enabled: e.target.checked }) })),
         el("td", { class: "wrap", "data-tip": r.last_error || null }, r.status_line || r.status),
-        el("td", { style: r.data_level === "warning" ? "color:#f2c14e" : null, class: r.data_level === "blocker" ? "down" : "" }, r.data_stand),
+        el("td", { style: r.data_level === "warning" ? "color:#91601c" : null, class: r.data_level === "blocker" ? "down" : "" }, r.data_stand),
         el("td", {}, r.last_success), el("td", {}, r.next_run), el("td", {}, r.duration),
         el("td", {}, el("button", { disabled: !r.can_run, "data-tip": r.run_hint || null, onclick: () => run(r) }, "Jetzt ausführen"), " ",
           el("button", { onclick: () => showLog(r.key) }, "Log")),

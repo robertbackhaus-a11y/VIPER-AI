@@ -146,6 +146,7 @@ _TEXTS: dict[str, tuple[str, str]] = {
     "FEES_NOT_MODELLED": ("Gebühren nicht berücksichtigt", "Orderkosten und Gebühren sind in der Planung nicht berücksichtigt."),
     "PROCEEDS_GROSS_TAXES_FEES_NOT_MODELLED": ("Erlöse brutto", "Steuern und Gebühren sind in den Verkaufserlösen nicht berücksichtigt."),
     "EXTERNAL_FUNDING_ASSUMED_AVAILABLE": ("External Funding angenommen", "Der Plan geht davon aus, dass externes Kapital zugeführt werden kann."),
+    "EXTERNAL_FUNDING_EXCLUDED_CASH_ONLY": ("Nur verfügbarer Cash", "External Funding ist eingestellt, wurde für diesen Plan aber nicht berücksichtigt."),
     "EXTERNAL_FUNDING_REQUIRED_FOR_PLAN": ("External Funding nötig", "Der Plan benötigt zusätzliches externes Kapital (reiner Planungswert, nichts wird eingezahlt)."),
     # -- watchlist page: status, data quality, candidate decision, promotion, news ------------------------------------------------
     "WATCH": ("Beobachtung", "Das Wertpapier wird beobachtet (Watchlist-Status bzw. Einstufung ohne Kaufsignal)."),

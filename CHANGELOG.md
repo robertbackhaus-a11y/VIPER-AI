@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-17
+
+### Portfolio Capital Allocation Fix
+- The Portfolio Action Planner sizes the ADD/BUY signals of the engine one after the other (ADD, then BUY by `entry_score`) against the remaining capital state. Before, every signal kept the size it had as the only purchase, so a plan could exceed the available capital and the Swing maximum. A purchase that does not fit has quantity 0 and a `plan_block_reason`.
+- `run_trading_orchestrator` (MCP, chat) plans with the available cash only; external funding needs the standing switch and `include_external_funding=true`. The web pages still follow the switch.
+- The compact answer gives ADD/BUY with the planned quantity instead of the isolated signal size; `engine_buy_count` counts BUY signals instead of all entry candidates. The chat is told to recommend funded purchases only.
+
+### Upgrade
+- Regular package update from v1.4.0. No database migration and no scheduler change. Restart the local web process and running MCP processes after updating.
+
 ## [1.4.0] - 2026-12-16
 
 ### Investment Decision Support

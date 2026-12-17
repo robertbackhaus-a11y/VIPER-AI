@@ -217,7 +217,7 @@ Der Portfolio Action Planner rechnet deterministisch, wie viel Kapital nach den 
 | 3 | „Wie viel Swing-Kapazität ist noch frei?“ | `run_trading_orchestrator()` |
 | 4 | „Warum stoppt der Plan?“ | `get_opportunity_view(status="ENTRY_READY")` (`STOPPED_CAPITAL_EXHAUSTED`) |
 | 5 | „Wie hoch ist die Summe der geplanten Entries?“ | `get_opportunity_view()` |
-| 6 | „Wird externes Kapital angenommen, und wie viel fehlt dem Plan ohne Einzahlung?“ | `run_trading_orchestrator()` (`entry_plan.funding`) |
+| 6 | „Wird externes Kapital angenommen, und wie viel fehlt dem Plan ohne Einzahlung?“ | `run_trading_orchestrator(include_external_funding=true)` (`entry_plan.funding`) |
 
 **Hinweise:**
 

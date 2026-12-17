@@ -757,15 +757,15 @@ class Tools:
     # Portfolio-level read-only orchestration
     # ============================================================
 
-    def _run_trading_orchestrator_sync(self, as_of: str | None, portfolio_id: int | None = None) -> dict:
+    def _run_trading_orchestrator_sync(self, as_of: str | None, portfolio_id: int | None = None, include_external_funding: bool = False) -> dict:
         orchestrator = self._load_runtime_trading_module("trading_orchestrator")
         conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
         try:
-            return orchestrator.run_trading_orchestrator(conn, as_of=as_of).primitive()
+            return orchestrator.run_trading_orchestrator(conn, as_of=as_of, include_external_funding=include_external_funding).primitive()
         finally:
             conn.close()
 
-    async def run_trading_orchestrator(self, as_of: str | None = None, portfolio_id: int | None = None) -> dict:
+    async def run_trading_orchestrator(self, as_of: str | None = None, portfolio_id: int | None = None, include_external_funding: bool = False) -> dict:
         """Return one read-only, portfolio-level recommendation report.
 
         Current evaluation is used when ``as_of`` is omitted.  This operation
@@ -781,11 +781,17 @@ class Tools:
         derive a new recommendation. detail=true returns the complete
         result incl. presentation_summary and rendered_summary_de.
 
+        The executable recommendation is entry_plan.overview (planned /
+        deferred) plus the SELL/TRIM actions; a BUY/ADD signal that is not
+        planned there is no recommendation. The plan uses the recorded cash
+        above the reserve plus the net proceeds of its own SELL/TRIM.
+
         :param as_of: evaluation date YYYY-MM-DD (default: current)
         :param portfolio_id: one depot (id from database_status.portfolios); omitted = all active depots consolidated
+        :param include_external_funding: true only when the user explicitly asks for a plan with external money; default: available cash only
         """
         try:
-            result = await asyncio.to_thread(self._run_trading_orchestrator_sync, as_of, portfolio_id)
+            result = await asyncio.to_thread(self._run_trading_orchestrator_sync, as_of, portfolio_id, include_external_funding)
             return {"ok": True, "operation": "run_trading_orchestrator", "result": result}
         except Exception as exc:
             return {"ok": False, "operation": "run_trading_orchestrator", "error": "ORCHESTRATOR_FAILED", "message": str(exc)}

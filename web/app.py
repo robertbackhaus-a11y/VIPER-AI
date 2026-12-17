@@ -96,7 +96,7 @@ class State:
         key = PORTFOLIO.get()
         cached = self._orchestrator.get(key)
         if refresh or cached is None or time.monotonic() - cached[0] > ORCHESTRATOR_TTL_S:
-            cached = self._orchestrator[key] = (time.monotonic(), await self.engine.read("run_trading_orchestrator"))
+            cached = self._orchestrator[key] = (time.monotonic(), await self.engine.read("run_trading_orchestrator", include_external_funding=True))  # the pages follow the standing setting
         return cached[1]
 
     def forget(self) -> None:

@@ -24,6 +24,7 @@ COMPACT_VERSION = 2
 EXECUTION_BOUNDARY_DEFAULT = "Die tatsächliche Orderausführung erfolgt außerhalb des Trading Agents."
 POSITION_ENGINE_NOTE = (
     "Position engine only (existing positions: SELL/TRIM/HOLD/ADD, BUY for zero positions). "
+    "BUY/ADD are signals per security, not instructions: planned_quantity / estimated_purchase_eur is what the plan funds (0 with plan_block_reason = do not buy). "
     "Planned NEW entries are in entry_plan; engine_buy_count/engine_add_count = 0 does not mean there are no planned entries."
 )
 OMITTED_FOR_CONTEXT = (
@@ -40,10 +41,14 @@ FUNDING_FIELDS = (
     "external_funding_available", "cash_available_eur", "cash_reserve_min_eur", "internal_deployable_capital_eur", "deployable_capital_eur",
     "external_funding_required_eur", "internal_capital_used_eur", "limiting_guard",
 )
+CASH_ONLY_FUNDING_FIELDS = (
+    "external_funding_available", "cash_available_eur", "cash_reserve_min_eur", "net_sale_proceeds_conservative_eur", "internal_deployable_capital_eur",
+    "planned_capital_total_eur", "limiting_guard",
+)
 PLANNED_ENTRY_FIELDS = (
     "rank", "symbol", "quantity", "price_eur", "capital_eur", "expected_weight_pct", "resulting_swing_allocation_pct", "cash_after_eur", "entry_score",
 )
-OVERVIEW_PLANNED_FIELDS = ("kind", "rank", "symbol", "quantity", "price_eur", "capital_eur")
+OVERVIEW_PLANNED_FIELDS = ("kind", "rank", "symbol", "quantity", "price_eur", "capital_eur", "expected_weight_pct", "resulting_swing_allocation_pct", "cash_after_eur")
 OVERVIEW_DEFERRED_FIELDS = ("kind", "rank", "symbol", "reason")
 AFTER_ACTIONS_FIELDS = (
     "planned_purchases_from_actions_eur", "cash_after_actions_eur", "deployable_cash_eur", "swing_pct", "long_term_pct",
@@ -85,13 +90,18 @@ def _position_engine(inner: Mapping[str, Any]) -> dict:
     planner_items = {(item.get("security_id"), item.get("action")): item for item in _l(plan.get("existing_position_actions")) if isinstance(item, Mapping)}
     actions = []
     for item in _l(summary.get("actions")):
+        planner_item = _d(planner_items.get((item.get("security_id"), item.get("action"))))
         entry = _pick(item, ("symbol", "action", "action_quantity", "action_quantity_basis", "priority", "reason_codes"))
-        entry.update(_pick(_d(planner_items.get((item.get("security_id"), item.get("action")))), ACTION_TAX_FIELDS))
+        if item.get("action") in ("ADD", "BUY") and "signal_quantity" in planner_item:
+            # the isolated size of the signal is not executable next to the other purchases: the model only sees the planned one
+            del entry["action_quantity"], entry["action_quantity_basis"]
+            entry["planned_quantity"] = planner_item.get("quantity")
+        entry.update(_pick(planner_item, ACTION_TAX_FIELDS))
         actions.append(entry)
     return {
         "actions": actions,
         "hold": _l(summary.get("holds")),
-        "engine_buy_count": _d(summary.get("entries")).get("count"),
+        "engine_buy_count": _d(inner.get("action_summary")).get("BUY"),
         "engine_add_count": _d(summary.get("adds")).get("count"),
         "note": POSITION_ENGINE_NOTE,
     }
@@ -140,7 +150,7 @@ def _entry_plan(inner: Mapping[str, Any]) -> dict:
             "deferred": [_pick(item, OVERVIEW_DEFERRED_FIELDS) for item in _l(overview.get("deferred")) if isinstance(item, Mapping)],
             "note": overview.get("note"),
         }
-    out["funding"] = _pick(funding, FUNDING_FIELDS) if funding.get("external_funding_available") else {"external_funding_available": False}
+    out["funding"] = _pick(funding, FUNDING_FIELDS if funding.get("external_funding_available") else CASH_ONLY_FUNDING_FIELDS)
     out["remaining_buying_capacity_eur"] = funding["remaining_buying_capacity_eur"] if funding.get("external_funding_available") else final.get("deployable_cash_eur")
     return out
 

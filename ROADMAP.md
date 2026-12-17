@@ -1,8 +1,8 @@
 # VIPER-AI – Roadmap
 
-**Stand:** 2026-12-16
+**Stand:** 2026-12-17
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.4.0 (16.12.2026)
+**Erreicht:** VIPER-AI v1.4.1 (17.12.2026)
 **Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -34,6 +34,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.3.0** | **erreicht (16.12.2026)** | Investment Research: historische Fundamentals, nachvollziehbare Datenlage und begrenzte deterministische Trendbefunde; keine universelle Bewertungsformel oder automatische Orderausführung |
 | **v1.3.1** | **erreicht (16.12.2026)** | Warm-Paper-GUI-Modernisierung nach REAPER-AI v1.6.1: rein visuell, HTML/CSS/Vanilla JavaScript, keine Engine-, API- oder Datenbankänderung |
 | **v1.4.0** | **erreicht (16.12.2026)** | Investment Decision Support: getrennte Unternehmensqualität, Bewertung, Portfolio-Eignung und bestehende Engine-Aktion; kein Gesamtscore und keine automatische Rangfolge |
+| **v1.4.1** | **erreicht (17.12.2026)** | Portfolio Capital Allocation Fix: Käufe des Aktionsplans gemeinsam innerhalb von Cash, Reserve und Swing-Maximum; keine neue Engine, keine Datenbankänderung |
 | **v1.5.0** | **geplant** | Portfolio Construction |
 | **v1.6.0** | **geplant** | Investment Monitoring |
 | **v1.7.0** | **geplant** | Investment Review |

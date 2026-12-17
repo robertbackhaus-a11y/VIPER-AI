@@ -5,12 +5,15 @@
 
 Flow::
 
-    existing SELL/TRIM (+ ADD/BUY)  ->  POST-ACTION CAPITAL
+    existing SELL/TRIM  ->  ADD, then ranked BUY (sized one after the other)  ->  POST-ACTION CAPITAL
     PROMOTE  ->  ENTRY-EVALUATION  ->  RANKING  ->  POSITION SIZING  ->  PLANNED ENTRY
 
 ``PROMOTE`` is **not** a BUY. It is only the input of the entry evaluation; the
 plan is a simulation and never creates a strategy assignment, a campaign, a
 transaction or an order.
+
+An ADD / BUY of the engine is a signal for ONE security, sized as if it were the only purchase.  The plan never adds these sizes up: it sizes every purchase
+again against the capital state left by the earlier ones, so all purchases together respect cash, reserve, Swing maximum and weight limits.
 
 Everything here is a pure function of its inputs. Nothing in this module reads
 a database, calls an external source, or involves an LLM. Capital rules are not
@@ -51,9 +54,10 @@ from analysis_contracts import (
     PortfolioContext,
     StrategyType,
 )
+from add_sizing import evaluate_add_recommendation
 from candidate_decision import BUY_SCORE_THRESHOLD
 from decision_engine import _confidence
-from entry_sizing import _weight_cap_value, evaluate_entry_recommendation, internal_external_split
+from entry_sizing import _weight_cap_value, evaluate_entry_recommendation
 from orchestrator_presentation import _fmt_eur, _fmt_pct, _fmt_quantity
 from portfolio_context import derive_allocation_guardrails
 from portfolio_risk import RiskBook, RiskInputs
@@ -98,6 +102,7 @@ _DEFERRAL_REASON = {
     "ENTRY_QUANTITY_ZERO": "ALLOWED_CAPITAL_BELOW_ONE_SHARE_PRICE",
     "ENTRY_SECURITY_WEIGHT_LIMIT": "CONCENTRATION_LIMIT",
     "ENTRY_INITIAL_WEIGHT_LIMIT": "CONCENTRATION_LIMIT",
+    "ADD_SECURITY_WEIGHT_LIMIT": "CONCENTRATION_LIMIT",
 }
 _EPS = 1e-9
 
@@ -143,7 +148,7 @@ class _State:
             external_used=self.external_used + (value - used),
         )
 
-    def as_portfolio(self, base: PortfolioContext, security_id: int) -> PortfolioContext:
+    def as_portfolio(self, base: PortfolioContext, security_id: int, held_value: float = 0.0) -> PortfolioContext:
         return replace(
             base,
             total_market_value=self.total,
@@ -153,9 +158,9 @@ class _State:
             long_term_weight_pct=self.long_term_pct,
             cash_available=self.cash,
             current_security_id=security_id,
-            current_security_market_value=0.0,
-            current_security_market_value_eur=0.0,
-            current_security_weight_pct=0.0,
+            current_security_market_value=held_value,
+            current_security_market_value_eur=held_value,
+            current_security_weight_pct=held_value / self.total * 100.0 if self.total > 0 else 0.0,
         )
 
 
@@ -280,15 +285,111 @@ def _estimate_taxes(
     }
 
 
+def _capital_stop(state: _State, config: StrategyConfig, external: bool) -> Optional[str]:
+    """Why no further purchase can be funded at all from ``state`` (``None`` = there is room left)."""
+    reserve = config.sizing.minimum_cash_reserve
+    if state.swing_pct >= config.portfolio.swing_max_pct * 100.0 - _EPS:
+        return "STOPPED_SWING_MAX_REACHED"
+    if not external and state.cash is not None and reserve is not None and state.cash <= reserve + _EPS:
+        return "STOPPED_CASH_RESERVE_REACHED"
+    return None
+
+
+def _unfunded_reason(raw: str, state: _State, price: Optional[float], config: StrategyConfig, external: bool) -> str:
+    """Plan reason of a purchase the sizing rejected; a ``STOPPED_*`` reason also ends the allocation for every lower rank."""
+    reserve = config.sizing.minimum_cash_reserve
+    deployable = None if state.cash is None or reserve is None else max(0.0, state.cash - reserve)
+    if raw in ("ENTRY_SWING_ALLOCATION_LIMIT", "ADD_SWING_ALLOCATION_LIMIT"):
+        return "STOPPED_SWING_MAX_REACHED"
+    if raw == "ADD_CASH_RESERVE_LIMIT":  # less than one share of cash above the reserve is left
+        return "STOPPED_CAPITAL_EXHAUSTED"
+    if not external and raw in ("ENTRY_QUANTITY_ZERO", "ENTRY_CASH_RESERVE_LIMIT") and (deployable is None or price is None or deployable < price):
+        return "STOPPED_CAPITAL_EXHAUSTED"
+    if (
+        raw == "ENTRY_QUANTITY_ZERO" and price is not None
+        and _weight_cap_value(total=state.total, current=state.swing, maximum=config.portfolio.swing_max_pct) < price
+    ):
+        # the Swing maximum (not cash) is what runs out: less than one share of Swing capacity is left
+        return "STOPPED_SWING_MAX_REACHED"
+    return _DEFERRAL_REASON.get(raw, raw)
+
+
+def _plan_purchases(
+    items: list[dict[str, Any]],
+    state: Optional[_State],
+    *,
+    portfolio: PortfolioContext,
+    snapshots: Mapping[int, AnalysisSnapshot],
+    config: StrategyConfig,
+    book: Optional[RiskBook],
+) -> tuple[Optional[_State], float]:
+    """Size the ADD / BUY signals one after the other against the running state (mutates only the planner's own item dicts).
+
+    ADD first (record order), then BUY by the rank of the entry evaluation (``_rank_key``).  The sizing is the engine's own
+    (``evaluate_add_recommendation`` / ``evaluate_entry_recommendation``).  Once capital or the Swing maximum is used up, no lower-ranked BUY is planned.
+    A purchase that is not planned has quantity 0 and a ``plan_block_reason``; the size of the isolated signal stays in ``signal_*``.
+    """
+    external = bool(portfolio.external_funding_available)
+    for item in items:
+        snapshot = snapshots.get(int(item["security_id"]))
+        view = _candidate_base(item, snapshot)
+        item.update({"entry_score": view["entry_score"], "signal_quantity": item["quantity"], "signal_purchase_eur": item["estimated_purchase_eur"],
+                     "quantity": 0.0, "estimated_purchase_eur": 0.0})
+    adds = [item for item in items if item["action"] == "ADD"]
+    buys = sorted((item for item in items if item["action"] == "BUY"), key=_rank_key)
+    for rank, item in enumerate(buys, start=1):
+        item["rank"] = rank
+    held = {int(e.security_id): float(e.market_value_eur) for e in portfolio.exposures if e.market_value_eur is not None}
+    total = 0.0
+    stop_reason: Optional[str] = None
+    for item in (*adds, *buys):
+        sid, is_add = int(item["security_id"]), item["action"] == "ADD"
+        snapshot = snapshots.get(sid)
+        if state is None or snapshot is None:
+            item["plan_block_reason"] = "PORTFOLIO_STATE_UNAVAILABLE" if state is None else "CANDIDATE_SNAPSHOT_UNAVAILABLE"
+            continue
+        stop_reason = stop_reason or _capital_stop(state, config, external)
+        if stop_reason is not None:
+            item["plan_block_reason"] = stop_reason
+            continue
+        context = state.as_portfolio(portfolio, sid, held.get(sid, 0.0))
+        rec = evaluate_add_recommendation(snapshot, context, config) if is_add else evaluate_entry_recommendation(snapshot, context, config)
+        if not rec.eligible:
+            reason = _unfunded_reason(rec.block_reasons[0] if rec.block_reasons else "ENTRY_BLOCKED", state, item["price_eur"], config, external)
+            item["plan_block_reason"] = reason
+            stop_reason = reason if reason.startswith("STOPPED_") else None
+            continue
+        value = float(rec.purchase_value_eur)
+        if book is not None:
+            item["risk"] = book.assess(sid, value, state.total)
+            if item["risk"]["blocked_by"]:
+                item["plan_block_reason"] = item["risk"]["blocked_by"]
+                continue
+            book.buy(sid, value)
+        state = state.after_purchase(value, cash_used=rec.internal_capital_eur)
+        total += value
+        item.update({
+            "quantity": float(rec.recommended_quantity),
+            "price_eur": float(rec.current_price_eur),
+            "estimated_purchase_eur": value,
+            "expected_weight_pct": float(rec.projected_security_weight) * 100.0,
+            "resulting_swing_allocation_pct": float(rec.projected_swing_allocation) * 100.0,
+            "cash_after_eur": state.cash,
+            "internal_capital_eur": rec.internal_capital_eur,
+            "external_funding_eur": rec.external_funding_eur,
+        })
+    return state, total
+
+
 def _existing_actions(
     records: Sequence[Mapping[str, Any]],
     state: Optional[_State],
     warnings: list[str],
     *,
     cost_basis: Optional[Mapping[int, Mapping[str, Any]]] = None,
-    tax: Optional[TaxConfig] = None,
-    external_funding: bool = False,
-    reserve: Optional[float] = None,
+    portfolio: PortfolioContext,
+    snapshots: Mapping[int, AnalysisSnapshot],
+    config: StrategyConfig,
     book: Optional[RiskBook] = None,
 ) -> tuple[list[dict[str, Any]], Optional[_State], dict[str, Any], float]:
     """Summarise actionable positions and fold them into the capital state.
@@ -296,14 +397,13 @@ def _existing_actions(
     SELL/TRIM add proceeds (qty x current EUR price, never more than the held
     quantity) -- net of the conservative tax estimate when cost bases were
     supplied, gross otherwise. ADD and initial-entry BUY recommendations are
-    existing purchases: they consume cash and Swing capacity before any new entry.
-    With a risk ``book`` they pass the sector and correlation guards one after the
-    other (record order, against the state after every accepted earlier purchase); a
-    blocked purchase is not folded into the state and carries ``plan_block_reason``.
+    signals: :func:`_plan_purchases` sizes them one after the other after the sales, so
+    they consume cash and Swing capacity before any new entry.  A purchase that does not
+    fit (or that a guard of the risk ``book`` blocks) carries ``plan_block_reason``.
     """
     items: list[dict[str, Any]] = []
     sales: list[dict[str, Any]] = []
-    purchases: list[tuple[dict[str, Any], int, float]] = []
+    purchases: list[dict[str, Any]] = []
     for record in records:
         decision = record.get("decision") or {}
         action = decision.get("action")
@@ -336,9 +436,9 @@ def _existing_actions(
                 items.append({**base, "quantity": quantity, "price_eur": price, "estimated_purchase_eur": None})
                 continue
             item = {**base, "quantity": quantity, "price_eur": price, "estimated_purchase_eur": value}
-            purchases.append((item, int(record["security_id"]), value))
+            purchases.append(item)
             items.append(item)
-    tax_summary = _estimate_taxes(sales, cost_basis, tax or TaxConfig())
+    tax_summary = _estimate_taxes(sales, cost_basis, config.tax)
     for sale in sales:
         item = sale["item"]
         item["gross_proceeds_eur"] = sale["gross"]
@@ -352,28 +452,13 @@ def _existing_actions(
                 "estimated_net_proceeds_eur_with_plan_offset": sale["net_offset"],
                 "tax_estimate_quality": sale["quality"],
             })
-    items.sort(key=lambda item: (str(item.get("priority") or "P9"), int(item.get("security_id") or 0)))
-    purchases_total = sum(value for _item, _sid, value in purchases)
     if state is not None:
         for sale in sales:
             state = state.after_sale(sale["strategy"], sale["gross"], sale["net"])
             if book is not None:
                 book.sell(int(sale["security_id"]), sale["gross"])
-        purchases_total = 0.0
-        for item, security_id, value in purchases:
-            if book is not None:
-                assessment = book.assess(security_id, value, state.total)
-                item["risk"] = assessment
-                if assessment["blocked_by"]:
-                    item["plan_block_reason"] = assessment["blocked_by"]
-                    continue
-                book.buy(security_id, value)
-            purchases_total += value
-            if external_funding and state.cash is not None and reserve is not None:
-                internal, _external = internal_external_split(cash=state.cash, reserve=reserve, purchase=value)
-                state = state.after_purchase(value, cash_used=internal)
-            else:
-                state = state.after_purchase(value)
+    state, purchases_total = _plan_purchases(purchases, state, portfolio=portfolio, snapshots=snapshots, config=config, book=book)
+    items.sort(key=lambda item: (str(item.get("priority") or "P9"), item.get("rank") or 0, int(item.get("security_id") or 0)))
     return items, state, tax_summary, purchases_total
 
 
@@ -489,8 +574,8 @@ def _evaluate_candidate(
 
 
 def _rank_key(candidate: Mapping[str, Any]):
-    priority = candidate.get("watchlist_priority")
-    return (-float(candidate["entry_score"]), -(float(priority) if priority is not None else -1e18), int(candidate["security_id"]))
+    priority, score = candidate.get("watchlist_priority"), candidate.get("entry_score")
+    return (-float(score) if score is not None else 1e18, -(float(priority) if priority is not None else -1e18), int(candidate["security_id"]))
 
 
 PURCHASE_KINDS = ("ADD", "BUY")
@@ -506,13 +591,14 @@ def entries_overview(actions: Sequence[Mapping[str, Any]], planned: Sequence[Map
         kind = action.get("action")
         if kind not in PURCHASE_KINDS:
             continue
-        item = {"kind": kind, "rank": None, "security_id": action.get("security_id"), "symbol": action.get("symbol"), "quantity": action.get("quantity"), "price_eur": action.get("price_eur")}
+        item = {"kind": kind, **{key: action.get(key) for key in ("rank", "security_id", "symbol", "quantity", "price_eur", "entry_score")}}
         if action.get("plan_block_reason"):
             all_deferred.append({**item, "reason": action["plan_block_reason"]})
         elif action.get("estimated_purchase_eur") is None:
             all_deferred.append({**item, "reason": "PURCHASE_VALUE_UNAVAILABLE"})
         else:
-            all_planned.append({**item, "capital_eur": action["estimated_purchase_eur"]})
+            all_planned.append({**item, "capital_eur": action["estimated_purchase_eur"], **{key: action.get(key) for key in (
+                "expected_weight_pct", "resulting_swing_allocation_pct", "cash_after_eur", "internal_capital_eur", "external_funding_eur")}})
     count = lambda items, kind: sum(1 for item in items if item["kind"] == kind)  # noqa: E731 - local helper
     counts = {"planned_total": len(all_planned), "deferred_total": len(all_deferred)}
     for kind in ("PROMOTE", "BUY", "ADD"):
@@ -633,12 +719,15 @@ def build_portfolio_action_plan(
     position_cost_basis: Optional[Mapping[int, Mapping[str, Any]]] = None,
     risk_inputs: Optional[RiskInputs] = None,
     single_name_exposure: Optional[Mapping[str, Any]] = None,
+    purchase_snapshots: Optional[Mapping[int, AnalysisSnapshot]] = None,
 ) -> dict[str, Any]:
     """Build the deterministic ``portfolio_action_plan``. Inputs are never mutated.
 
     ``position_cost_basis`` maps ``security_id -> {"avg_cost", "currency"}``. When
     given, SELL/TRIM proceeds are planned net of the conservative tax estimate;
     when ``None`` no tax estimate is requested and proceeds stay gross.
+
+    ``purchase_snapshots`` are the snapshots of the securities with an ADD / BUY signal; the plan sizes these purchases again, one after the other.
 
     ``risk_inputs`` (sectors and daily closes, see :mod:`portfolio_risk`) switches on the
     sector and correlation guards for ADD/BUY and new entries; without it only the
@@ -672,8 +761,8 @@ def build_portfolio_action_plan(
 
     # A. existing actions   B. post-action capital
     actions, post_state, tax_estimate, purchases_total = _existing_actions(
-        [*existing_position_results, *entry_candidate_results], initial, warnings, cost_basis=position_cost_basis, tax=cfg.tax,
-        external_funding=external, reserve=cfg.sizing.minimum_cash_reserve, book=book,
+        [*existing_position_results, *entry_candidate_results], initial, warnings, cost_basis=position_cost_basis,
+        portfolio=portfolio, snapshots=purchase_snapshots or {}, config=cfg, book=book,
     )
     proceeds_total = tax_estimate["gross_proceeds_total_eur"]
     net_basis = tax_estimate["tax_estimate_quality"] != "not_estimated"
@@ -721,7 +810,8 @@ def build_portfolio_action_plan(
     planned: list[dict[str, Any]] = []
     deferred: list[dict[str, Any]] = []
     running = post_state
-    stop_reason: Optional[str] = None
+    # capital that ran out on the ADD / BUY of the engine is not handed to the lower-ranked new entries either
+    stop_reason: Optional[str] = next((a["plan_block_reason"] for a in actions if str(a.get("plan_block_reason")).startswith("STOPPED_")), None)
     reserve = cfg.sizing.minimum_cash_reserve
     def defer(candidate: Mapping[str, Any], reason: str) -> None:
         deferred.append({"security_id": int(candidate["security_id"]), "symbol": candidate["symbol"], "rank": candidate["rank"], "entry_score": candidate["entry_score"], "reason": reason})
@@ -736,33 +826,16 @@ def build_portfolio_action_plan(
             defer(candidate, "PORTFOLIO_STATE_UNAVAILABLE")
             continue
         if stop_reason is None:
-            if running.swing_pct >= cfg.portfolio.swing_max_pct * 100.0 - _EPS:
-                stop_reason = "STOPPED_SWING_MAX_REACHED"
-            elif not external and running.cash is not None and reserve is not None and running.cash <= reserve + _EPS:
-                stop_reason = "STOPPED_CASH_RESERVE_REACHED"
+            stop_reason = _capital_stop(running, cfg, external)
         if stop_reason is not None:
             defer(candidate, stop_reason)
             continue
         rec = evaluate_entry_recommendation(_as_swing_candidate(snapshots_by_id[sid]), running.as_portfolio(portfolio, sid), cfg)
         if not rec.eligible:
             raw = rec.block_reasons[0] if rec.block_reasons else "ENTRY_BLOCKED"
-            deployable = None if running.cash is None or reserve is None else max(0.0, running.cash - reserve)
-            price = candidate["price_eur"]
-            if raw == "ENTRY_SWING_ALLOCATION_LIMIT":
-                stop_reason = "STOPPED_SWING_MAX_REACHED"
-                defer(candidate, stop_reason)
-            elif not external and raw in ("ENTRY_QUANTITY_ZERO", "ENTRY_CASH_RESERVE_LIMIT") and (deployable is None or price is None or deployable < price):
-                stop_reason = "STOPPED_CAPITAL_EXHAUSTED"
-                defer(candidate, stop_reason)
-            elif (
-                external and raw == "ENTRY_QUANTITY_ZERO" and price is not None
-                and _weight_cap_value(total=running.total, current=running.swing, maximum=cfg.portfolio.swing_max_pct) < price
-            ):
-                # with external funding the Swing maximum (not cash) is what runs out: less than one share of Swing capacity is left
-                stop_reason = "STOPPED_SWING_MAX_REACHED"
-                defer(candidate, stop_reason)
-            else:
-                defer(candidate, _DEFERRAL_REASON.get(raw, raw))
+            reason = _unfunded_reason(raw, running, candidate["price_eur"], cfg, external)
+            stop_reason = reason if reason.startswith("STOPPED_") else None
+            defer(candidate, reason)
             continue
         sizing = _sizing_view(rec)
         if book is not None:
@@ -853,7 +926,7 @@ def build_portfolio_action_plan(
                 f"at least {cfg.risk.correlation_min_common_days}); cluster weight after the purchase <= {cfg.risk.max_sector_weight * 100:g} % (BLOCKED_BY_CORRELATION); "
                 "pairs without enough common days are left out and counted, never treated as 0.0"
             ),
-            "scope": "ADD and BUY of the position engine and new entries, evaluated in order against the state after every earlier planned purchase; no re-ranking",
+            "scope": "ADD, then BUY by entry_score, then new entries, evaluated in order against the state after every earlier planned purchase",
             "external_funding": "never lifts these guards",
         }
         if guards_active
@@ -900,7 +973,7 @@ def render_plan_de(plan: Mapping[str, Any]) -> str:
         else:
             detail = f"ca. {_fmt_eur(item.get('estimated_purchase_eur'))}"
             if item.get("plan_block_reason"):
-                detail += f", im Plan blockiert: {item['plan_block_reason']}"
+                detail = f"nicht eingeplant: {item['plan_block_reason']}"
         lines.append(f"   {item['symbol']}: {item['action']}{_fmt_quantity(item.get('quantity'))} ({detail})")
         shown = True
     if not shown:

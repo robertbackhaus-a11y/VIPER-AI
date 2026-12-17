@@ -255,7 +255,8 @@ def build_planner(envelope: Any, refreshed: Optional[datetime] = None) -> Planne
         pa = _d(plan_actions.get((record.get("security_id"), action)))
         block = pa.get("plan_block_reason")
         rows.append([
-            _text(record.get("symbol")), _strategy_cell(record), _text(action), fmt_qty(record.get("position_quantity")), fmt_qty(decision.get("action_quantity")),
+            _text(record.get("symbol")), _strategy_cell(record), _text(action), fmt_qty(record.get("position_quantity")),
+            fmt_qty(pa.get("quantity") if action in PURCHASE_ACTIONS and pa else decision.get("action_quantity")),
             _text(record.get("priority")), format_reason_codes(_l(decision.get("reasons")), action=action), format_reason_code(block) if block else "",
             *(_risk_cells(pa.get("risk"))[1:3] if pa.get("risk") else [DASH, DASH]),
         ])

@@ -248,12 +248,16 @@ def run_trading_orchestrator(
     *,
     as_of: Optional[str] = None,
     config: Optional[StrategyConfig] = None,
+    include_external_funding: bool = True,
 ) -> OrchestratorResult:
     """Compose existing read-only rules into a deterministically ordered report.
 
     ``as_of=None`` is the current analysis path.  An explicit date is passed
     through unchanged to the existing temporal contracts; it is never chosen
     implicitly by the orchestrator.
+
+    ``include_external_funding=False`` evaluates with the recorded cash only, even when the standing flag ``metadata.external_funding_available`` is set;
+    ``True`` follows the flag (it never switches external funding on by itself).
     """
     evaluation_as_of = as_of or date.today().isoformat()
     strategy_config = config or StrategyConfig()
@@ -286,6 +290,9 @@ def run_trading_orchestrator(
         presentation_summary, rendered_summary_de = _degenerate_presentation(evaluation_as_of, issues)
         return OrchestratorResult(evaluation_as_of, None, {}, {}, "GLOBAL_BLOCKING", issues, (), (), (), {key: 0 for key in ("SELL", "TRIM", "ADD", "BUY", "PROMOTE", "HOLD", "KEEP_WATCHING", "DATA_INSUFFICIENT")}, {"global_blocking": 1, "security_blocking": 0}, {}, (), (), presentation_summary, rendered_summary_de, portfolio_action_plan=unavailable_plan("ORCHESTRATOR_GLOBAL_BLOCKING", evaluation_as_of=evaluation_as_of))
 
+    external_funding_excluded = portfolio.external_funding_available and not include_external_funding
+    if external_funding_excluded:
+        portfolio = replace(portfolio, external_funding_available=False)
     portfolio, single_name_exposure = _with_etf_exposure(conn, portfolio, as_of, strategy_config)
     if single_name_exposure["basis"] == "direct_only":
         global_issues.append(_issue("GLOBAL", "EFFECTIVE_EXPOSURE_NOT_ASSESSED", "NON_BLOCKING_WARNING", details=tuple(single_name_exposure["details"])))
@@ -324,9 +331,11 @@ def run_trading_orchestrator(
             security_issues.append(_issue("SECURITY", "VALUATION_FX_UNAVAILABLE", "SECURITY_BLOCKING", security_id=security_id, symbol=snapshot.symbol, details=snapshot.position.fx_quality.details))
 
     entry_results: list[dict[str, Any]] = []
+    entry_snapshots: dict[int, Any] = {}
     entry_ids = _active_swing_zero_positions(conn, evaluation_as_of)
     for security_id in entry_ids:
         snapshot = build_analysis_snapshot(security_id, as_of=as_of, connection=conn, table_exists_cache=table_exists_cache)
+        entry_snapshots[security_id] = snapshot
         entry_portfolio = _portfolio_context_for_security(portfolio, security_id)
         decision = decide(snapshot, strategy_config, entry_portfolio)
         entry_results.append(_with_portfolio_strategies(_security_record(snapshot, decision, PRIORITY[decision.action]), strategy_parts.get(security_id)))
@@ -369,12 +378,15 @@ def run_trading_orchestrator(
             entry_candidate_results=entry_results,
             promotion_results=promotion_results,
             candidate_snapshots=candidate_snapshots,
+            purchase_snapshots={**position_snapshots, **entry_snapshots},
             config=strategy_config,
             position_cost_basis={
                 sid: {"avg_cost": snap.position.avg_cost, "currency": snap.position.cost_basis_currency}
                 for sid, snap in position_snapshots.items()
             },
         )
+        if external_funding_excluded:
+            portfolio_action_plan["warnings"].append("EXTERNAL_FUNDING_EXCLUDED_CASH_ONLY")
     except Exception as exc:
         portfolio_action_plan = unavailable_plan(f"PORTFOLIO_ACTION_PLAN_ERROR:{type(exc).__name__}", evaluation_as_of=evaluation_as_of)
 

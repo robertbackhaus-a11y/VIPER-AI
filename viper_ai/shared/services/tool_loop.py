@@ -41,6 +41,9 @@ SYSTEM_PROMPT = (
     "- Beachte simulation_only und die Gründe (reason codes) aus den Ergebnissen; nenne Symbol, Zahl und Grund so, wie das Tool sie liefert.\n"
     "- Rufe nur so viele Tools auf wie nötig. Passende Tools: Depotstatus und Planner: run_trading_orchestrator; Nachrichten: get_market_intelligence; "
     "Kandidaten mit Nachrichten: get_opportunity_view; Watchlist-Bewertung: evaluate_watchlist_candidates oder rank_watchlist; Datenbankzustand: database_status.\n"
+    "- Nennt die Frage ein Depot, übergib dessen portfolio_id (database_status.portfolios).\n"
+    "- Handlungsempfehlungen: empfiehl nur, was der Plan finanziert (SELL/TRIM und entry_plan.overview.planned mit dessen Stückzahl), in der Reihenfolge der Prioritäten. "
+    "Zurückgestellte BUY/ADD sind Signale ohne Budget und keine Empfehlung. Externe Finanzierung nur, wenn der Nutzer ausdrücklich danach fragt.\n"
     "Antworte knapp auf Deutsch."
 )
 

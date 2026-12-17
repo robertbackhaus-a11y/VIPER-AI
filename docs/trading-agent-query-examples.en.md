@@ -217,7 +217,7 @@ The portfolio action planner deterministically computes how much capital is free
 | 3 | “How much swing capacity is still free?” | `run_trading_orchestrator()` |
 | 4 | “Why does the plan stop?” | `get_opportunity_view(status="ENTRY_READY")` (`STOPPED_CAPITAL_EXHAUSTED`) |
 | 5 | “What is the total of the planned entries?” | `get_opportunity_view()` |
-| 6 | “Is external funding assumed, and how much does the plan lack without a deposit?” | `run_trading_orchestrator()` (`entry_plan.funding`) |
+| 6 | “Is external funding assumed, and how much does the plan lack without a deposit?” | `run_trading_orchestrator(include_external_funding=true)` (`entry_plan.funding`) |
 
 **Notes:**
 

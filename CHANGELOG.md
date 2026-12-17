@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-17
+
+### Historical Portfolio Data Completion
+- The market data backfill requests the history of a holding from five calendar days before its first transaction. Before, a first transaction on a weekend or market holiday had no earlier close, so that day had no portfolio value and every period containing it was not calculable.
+- Regression tests in `tests/`: the backfill range for a first transaction on a non-trading day, and the rules of the portfolio performance (cash flows are not return, a gap makes a period unknown). The performance calculation itself is unchanged.
+- `ROADMAP.md`: milestone M3b is complete; its section is reduced to the verified findings, including the source of the `LYP6` closes before 2024-02-19. Prices are data of the installation and not part of this release.
+
+### Upgrade
+- Regular package update from v1.4.2. No database migration and no scheduler change. Restart the local web process and running MCP processes after updating.
+
 ## [1.4.2] - 2026-12-17
 
 ### Deployment & Portfolio Scoping Fix

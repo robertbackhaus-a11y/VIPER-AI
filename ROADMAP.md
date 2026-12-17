@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-17
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.4.2 (17.12.2026)
+**Erreicht:** VIPER-AI v1.4.3 (17.12.2026)
 **Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -20,7 +20,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | M4 Reasoning-Orchestrierung | erledigt | LangGraph-Workflow `viper_reasoning.py`, Speicherung `analysis_store.py` |
 | M5 Intelligence-Cockpit | erledigt | Seite Intelligence mit Thesen, Analysen, Prozessen, Ereignissen und Analysedetail |
 | M3a Integrierte Aufgabenverwaltung | verworfen (24.10.2026) | APScheduler wieder entfernt; ersetzt durch die Task-Verwaltung in VIPER mit OS-Backends (M7). Produktion seit 24.10.2026 ohne integrierten Scheduler |
-| M3b Depotwert-Graph mit vollständiger Historie | erledigt (17.12.2026) | Zeiträume bis MAX, zeitgewichtete Rendite; historische Yahoo- und EZB-Daten in PROD ergänzt, nicht verfügbare Yahoo-Reihen transparent |
+| M3b Depotwert-Graph mit vollständiger Historie | erledigt (17.12.2026) | Zeiträume bis MAX, zeitgewichtete Rendite; historische Yahoo-, EZB- und ARIVA-Xetra-Daten in PROD ergänzt, beide Depots und Gesamt lückenlos bewertet |
 | M3c ETF-Datentask: Aktualität und Zeitzone | erledigt | Ursachen: UTC-verankerte Windows-Trigger, Checkout-Instanz ohne private ETF-Dateien |
 | M3d Windows-Tasks per CLI verwalten | überholt durch M7 | `viper-ai tasks` bleibt, `Manage-TradingTasks.ps1` ist entfernt |
 | M6 Web-Cutover und Qt-Ablösung | erledigt | Web ist einzige Oberfläche, Qt und `gui/` vollständig entfernt (24.10.2026); Produktion seit 24.10.2026 auf der Web-Version |
@@ -36,6 +36,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.4.0** | **erreicht (16.12.2026)** | Investment Decision Support: getrennte Unternehmensqualität, Bewertung, Portfolio-Eignung und bestehende Engine-Aktion; kein Gesamtscore und keine automatische Rangfolge |
 | **v1.4.1** | **erreicht (17.12.2026)** | Portfolio Capital Allocation Fix: Käufe des Aktionsplans gemeinsam innerhalb von Cash, Reserve und Swing-Maximum; keine neue Engine, keine Datenbankänderung |
 | **v1.4.2** | **erreicht (17.12.2026)** | Deployment- und Portfolio-Scoping-Fix: Deploy-Manifest enthält Portfolio-Scoping- und Portfolio-/Cash-Migrationen, PROD entspricht dem Release-Stand; keine Engine- oder Datenbankänderung |
+| **v1.4.3** | **erreicht (17.12.2026)** | Historical Portfolio Data Completion: Backfill berücksichtigt den letzten Schlusskurs vor einer ersten Transaktion an einem Nichthandelstag, M3b abgeschlossen; keine Änderung der Performanceberechnung, keine Datenbankänderung |
 | **v1.5.0** | **geplant** | Portfolio Construction |
 | **v1.6.0** | **geplant** | Investment Monitoring |
 | **v1.7.0** | **geplant** | Investment Review |
@@ -283,12 +284,27 @@ jetzt VIPER, die Windows-Aufgabenplanung ist nur noch ein Deployment-Ziel.
   Yahoo-Tageskurse ab der jeweiligen ersten Transaktion ergänzt. Der ETF-Datensatz `SDGPEX` ist als ETF berichtigt, und `AMYEUR` führt
   nach der Umbenennung korrekt RecycLiCo Battery Materials. Die FX-Abdeckung wurde gegen die tatsächlichen Kurswährungen geprüft:
   USD ab 01.08.2016 und DKK ab 16.02.2024 decken alle betroffenen Haltezeiträume ab; es bleibt keine FX-Lücke.
-- **Abdeckung:** Die Zeitreihen sämtlicher Depots und Zeiträume bis MAX wurden zum 16.12.2026 neu berechnet. Die einzige längere
-  Quellenlücke ist `LYP6`: Alle ISIN-bestätigten Yahoo-Listings beginnen erst am 19.02.2024, daher bleiben 993 Tage vom 01.06.2021 bis
-  18.02.2024 im Depot Charlotte und im Gesamtdepot unbewertbar. Die verbleibenden Einzelwerte sind der Kauf von `ALB` am Sonntag,
-  11.09.2016, sowie die US-Feiertags-Starttage `INTC` und `SMCI` am 17.02.2025; jeweils gibt es keinen vorangehenden Schlusskurs.
-  Diese Tage werden als Lücke ausgewiesen und nicht geschätzt. Deshalb sind 3J/5J/MAX für Charlotte und Gesamt sowie MAX für Robert
-  mit dem jeweiligen Grund nicht berechenbar; die kürzeren lückenlosen Zeiträume bleiben verfügbar.
+  Nachgemessen für USD, CAD, DKK, CHF, JPY und KRW: Es fehlen ausschließlich TARGET-Feiertage, an denen die EZB keinen Kurs
+  veröffentlicht; das ist keine Abdeckungslücke, ein Nachladen war nicht nötig.
+- **Quellenlücke `LYP6` geschlossen (17.12.2026):** Yahoo führt `LYP6` (ISIN `LU0908500753`) auf allen Listings erst ab Februar 2024; 993 Tage
+  ab 01.06.2021 waren deshalb nicht bewertbar. Die Zwischenfolgerung, nur kostenpflichtige Marktdaten kämen infrage, war falsch.
+  - Quelle: ARIVA, Handelsplatz Xetra, EUR, unbereinigt, Monatsansichten ab 2017-09
+    (`https://www.ariva.de/etf/amundi-core-stoxx-europe-600-ucits-etf-acc/kurse/historische-kurse`, Parameter `month=JJJJ-MM-TT`,
+    `currency=EUR`, `clean_split`/`clean_payout`/`clean_bezug=0`; CSV-Export nur mit kostenlosem Konto).
+  - Einmaliger Import: 698 Tageskurse vom 01.06.2021 bis 16.02.2024, Datenquelle `ARIVA Xetra`. Kein Backfill stellt diese Zeilen wieder her.
+  - Prüfung: 29 gemeinsame Handelstage mit Yahoo ohne Abweichung, kein fehlender Xetra-Handelstag, alle Kaufpreise im Zeitraum innerhalb der
+    Tagesspanne.
+  - Andere Quellen: boerse.de (kein Xetra, Standardreihe NAV) und finanzpartner.de (nur NAV) ungeeignet; onvista (automatischer Abruf
+    untersagt) und fondscheck.de (TLS-Zertifikatsfehler) nicht beurteilt.
+- **Vortageskurse ergänzt (17.12.2026):** Bei erster Transaktion an einem Nichthandelstag fehlte der letzte Schlusskurs davor. Importiert
+  (Yahoo, USD): `INTC` 14.02.2025 23,60, `SMCI` 14.02.2025 47,91, `ALB` 09.09.2016 76,82. `Backfill-TradingMarketData.py` fragt die Historie
+  jetzt fünf Kalendertage vor der ersten Transaktion an (`HISTORY_OVERLAP_DAYS`, gleich der Altersgrenze der Bewertung). An einer Kopie ohne
+  diese drei Kurse geprüft: Der Backfill ergänzt sie, kein historischer Kurs geht verloren, der Folgelauf ist inkrementell.
+- **Abnahme (Stichtag 17.12.2026, Produktionsdatenbank):** kein unbewertbarer Tag in beiden Depots und im Gesamtportfolio, alle Zeiträume
+  berechenbar. Die Performanceberechnung ist unverändert; `tests/test_portfolio_history.py` (5 Fälle) und
+  `tests/test_market_data_backfill.py` (Backfill bei erster Transaktion an einem Nichthandelstag) laufen fehlerfrei.
+- Sicherungen vor den Importen: `C:\tools\Viper-AI\backup\pre-lyp6-ariva-20261217-140800` und `pre-m3b-vortageskurse-20261217-141301`.
+  M3b ist abgeschlossen; die Backfill-Korrektur ist Teil von v1.4.3.
 
 ### M3c – ETF-Datentask: Aktualität und Zeitzone (P1; nach M3b)
 

@@ -1773,11 +1773,19 @@ def import_security(
 
     elif transaction_start:
 
+        # A first transaction on a non-trading day is valued with the last
+        # close before it, so the request starts a few days earlier.
+        since = (
+            datetime.fromisoformat(str(transaction_start))
+            - timedelta(days=HISTORY_OVERLAP_DAYS)
+        )
+
         period1 = int(
-            datetime.fromisoformat(str(transaction_start)).replace(
+            since.replace(
                 tzinfo=timezone.utc
             ).timestamp()
         )
+
         chart = yahoo_chart(symbol, period1=period1)
 
     else:

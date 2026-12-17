@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-17
+
+### Deployment & Portfolio Scoping Fix
+- The deployment manifest lists the modules a production installation was missing: `portfolio_scope.py`, `investment_decision_support.py` and the `Migrate-TradingPortfolios`, `Migrate-TradingPortfolioCash`, `Migrate-TradingPortfolioStrategies` and `Migrate-TradingFundamentalsResearch` migrations. A deployed installation now provides the same portfolio scoping as the repository.
+- Documentation states the current release as v1.4.2. No engine, database or scheduler change: this release only makes the packaged and deployed code match v1.4.1.
+
+### Upgrade
+- Regular package update from v1.4.1. No database migration and no scheduler change. Restart the local web process and running MCP processes after updating.
+
 ## [1.4.1] - 2026-12-17
 
 ### Portfolio Capital Allocation Fix

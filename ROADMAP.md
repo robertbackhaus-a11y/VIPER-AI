@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-17
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.4.1 (17.12.2026)
+**Erreicht:** VIPER-AI v1.4.2 (17.12.2026)
 **Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -20,7 +20,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | M4 Reasoning-Orchestrierung | erledigt | LangGraph-Workflow `viper_reasoning.py`, Speicherung `analysis_store.py` |
 | M5 Intelligence-Cockpit | erledigt | Seite Intelligence mit Thesen, Analysen, Prozessen, Ereignissen und Analysedetail |
 | M3a Integrierte Aufgabenverwaltung | verworfen (24.10.2026) | APScheduler wieder entfernt; ersetzt durch die Task-Verwaltung in VIPER mit OS-Backends (M7). Produktion seit 24.10.2026 ohne integrierten Scheduler |
-| M3b Depotwert-Graph mit vollständiger Historie | erledigt | Zeiträume bis MAX, zeitgewichtete Rendite; EZB-Backfill in der Produktion offen |
+| M3b Depotwert-Graph mit vollständiger Historie | erledigt (17.12.2026) | Zeiträume bis MAX, zeitgewichtete Rendite; historische Yahoo- und EZB-Daten in PROD ergänzt, nicht verfügbare Yahoo-Reihen transparent |
 | M3c ETF-Datentask: Aktualität und Zeitzone | erledigt | Ursachen: UTC-verankerte Windows-Trigger, Checkout-Instanz ohne private ETF-Dateien |
 | M3d Windows-Tasks per CLI verwalten | überholt durch M7 | `viper-ai tasks` bleibt, `Manage-TradingTasks.ps1` ist entfernt |
 | M6 Web-Cutover und Qt-Ablösung | erledigt | Web ist einzige Oberfläche, Qt und `gui/` vollständig entfernt (24.10.2026); Produktion seit 24.10.2026 auf der Web-Version |
@@ -35,6 +35,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.3.1** | **erreicht (16.12.2026)** | Warm-Paper-GUI-Modernisierung nach REAPER-AI v1.6.1: rein visuell, HTML/CSS/Vanilla JavaScript, keine Engine-, API- oder Datenbankänderung |
 | **v1.4.0** | **erreicht (16.12.2026)** | Investment Decision Support: getrennte Unternehmensqualität, Bewertung, Portfolio-Eignung und bestehende Engine-Aktion; kein Gesamtscore und keine automatische Rangfolge |
 | **v1.4.1** | **erreicht (17.12.2026)** | Portfolio Capital Allocation Fix: Käufe des Aktionsplans gemeinsam innerhalb von Cash, Reserve und Swing-Maximum; keine neue Engine, keine Datenbankänderung |
+| **v1.4.2** | **erreicht (17.12.2026)** | Deployment- und Portfolio-Scoping-Fix: Deploy-Manifest enthält Portfolio-Scoping- und Portfolio-/Cash-Migrationen, PROD entspricht dem Release-Stand; keine Engine- oder Datenbankänderung |
 | **v1.5.0** | **geplant** | Portfolio Construction |
 | **v1.6.0** | **geplant** | Investment Monitoring |
 | **v1.7.0** | **geplant** | Investment Review |
@@ -272,8 +273,22 @@ jetzt VIPER, die Windows-Aufgabenplanung ist nur noch ein Deployment-Ziel.
   sagt „nicht berechenbar“ mit Grund. MAX beginnt beim ersten vollständig bewerteten Tag; der Chart zeigt davor das investierte Kapital.
 - Dashboard: Zeiträume 1M bis MAX (Vorauswahl MAX), Kennzahlen des Zeitraums unter dem Chart, Lücken als Unterbrechung der Linie, Hinweis mit
   den fehlenden Kursen und dem EZB-Stand. Keine neue Tabelle, kein neuer Dienst. Test: Zuflüsse sind keine Rendite, Lücken werden nicht überbrückt.
-- **Offen:** der einmalige EZB-Backfill in der Produktionsdatenbank (additiv; ergänzt amtliche Kurse, ändert keine Portfoliodaten) – nur nach
-  deiner Freigabe.
+- **Abgeschlossen am 16.12.2026:** Der bestehende Yahoo-Backfill lädt historische Transaktionswerte nun ab der ersten Transaktion je
+  Wertpapier (auch für inzwischen verkaufte Positionen); reine Watchlist-Werte bleiben beim bisherigen Zwei-Jahres-Fenster. In PROD wurden
+  33.383 Originalkurse ergänzt und die amtlichen EZB-Kurse für USD (ab 01.08.2016), CAD, DKK, CHF, JPY und KRW ab der jeweiligen ersten
+  Transaktion nachgeladen. Portfoliodaten und die Berechnungslogik blieben unverändert.
+- **Nachprüfung und Abschluss am 17.12.2026:** Die ISIN-, Börsen- und Währungsprüfung korrigierte die Yahoo-Zuordnungen `SDGPEX → ISPA.DE`
+  (XETRA/EUR), `SMCIUSD → SMCI` (NasdaqGS/USD), `LYI → LYI.F` (Frankfurt/EUR), `AMYEUR → ID4.F` (Frankfurt/EUR) und
+  `NO → NOVO-B.CO` (Nasdaq Copenhagen/DKK); der eine falsche Novo-Quellkurs wurde ersetzt. Dabei wurden weitere 4.947 originale
+  Yahoo-Tageskurse ab der jeweiligen ersten Transaktion ergänzt. Der ETF-Datensatz `SDGPEX` ist als ETF berichtigt, und `AMYEUR` führt
+  nach der Umbenennung korrekt RecycLiCo Battery Materials. Die FX-Abdeckung wurde gegen die tatsächlichen Kurswährungen geprüft:
+  USD ab 01.08.2016 und DKK ab 16.02.2024 decken alle betroffenen Haltezeiträume ab; es bleibt keine FX-Lücke.
+- **Abdeckung:** Die Zeitreihen sämtlicher Depots und Zeiträume bis MAX wurden zum 16.12.2026 neu berechnet. Die einzige längere
+  Quellenlücke ist `LYP6`: Alle ISIN-bestätigten Yahoo-Listings beginnen erst am 19.02.2024, daher bleiben 993 Tage vom 01.06.2021 bis
+  18.02.2024 im Depot Charlotte und im Gesamtdepot unbewertbar. Die verbleibenden Einzelwerte sind der Kauf von `ALB` am Sonntag,
+  11.09.2016, sowie die US-Feiertags-Starttage `INTC` und `SMCI` am 17.02.2025; jeweils gibt es keinen vorangehenden Schlusskurs.
+  Diese Tage werden als Lücke ausgewiesen und nicht geschätzt. Deshalb sind 3J/5J/MAX für Charlotte und Gesamt sowie MAX für Robert
+  mit dem jeweiligen Grund nicht berechenbar; die kürzeren lückenlosen Zeiträume bleiben verfügbar.
 
 ### M3c – ETF-Datentask: Aktualität und Zeitzone (P1; nach M3b)
 
@@ -378,7 +393,6 @@ manuell starten, unter Windows und Linux. Keine zweite Task-Wahrheit außerhalb 
 Offen, nicht Teil von v1.0.0:
 
 - Produktion auf das Paket v1.2.2 aktualisieren (installiert ist v1.2.1, die transitiven Pakete sind seit 11.12.2026 bereits angehoben), reguläres Paketupdate ohne Migration: [CHANGELOG.md, 1.2.2 „Upgrade“](CHANGELOG.md#122---2026-12-11). Nur nach separater Freigabe.
-- Einmaliger EZB-Backfill in der Produktionsdatenbank für die vollständige Depothistorie (M3b) – nur nach Freigabe.
 - Linux-Backend bisher nur unter WSL Debian mit systemd geprüft, nicht im Dauerbetrieb.
 - Tabellen `scheduled_job` / `job_run` des verworfenen M3a liegen ungelesen in der Produktionsdatenbank; kein Schema-Rückbau geplant.
 - Stammdatenpflege (Seite Stammdaten, `update_security_master`, `lookup_security_master`, kontrollierter Yahoo-Symbolwechsel, Protokoll `security_master_change`): released mit v1.2.0; in der Produktion seit 11.12.2026 installiert und migriert. Ein von Yahoo gemeldeter, eindeutig bestätigter Split lädt die Historie automatisch neu; eine neue SEC-CIK wird gegen die SEC-Tickerliste geprüft. Offen: eine nicht bestätigte Reihenabweichung bleibt eine manuelle Entscheidung über die Seite Stammdaten und wird erst nach 5 Tagen ohne Kurs als „nicht aktuell“ markiert; Splits werden nicht automatisch in `corporate_action` übernommen (Positionen weiterhin über `Manage-TradingCorporateActions.py`); Sektor-Datei und Datenbank sind nicht atomar (Teilerfolg wird ausgewiesen).

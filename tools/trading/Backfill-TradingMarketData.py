@@ -27,8 +27,11 @@ YAHOO_BASE = (
     "https://query1.finance.yahoo.com"
 )
 
-HISTORY_RANGE = "2y"
 HISTORY_INTERVAL = "1d"
+# A security that never occurred in a transaction is only a current
+# watchlist candidate.  Its initial fetch stays deliberately bounded; every
+# historical holding is fetched from its actual first transaction instead.
+WATCHLIST_HISTORY_RANGE = "2y"
 
 # Incremental reload window: when a security already has market_data,
 # only the last HISTORY_OVERLAP_DAYS calendar days are re-requested
@@ -376,12 +379,10 @@ def get_relevant_securities(
         LEFT JOIN watchlist w
             ON w.security_id = s.id
 
-        WHERE s.active = 1
-
-          AND (
+        WHERE (
                 p.shares > 0
-                OR
-                w.security_id IS NOT NULL
+                OR w.security_id IS NOT NULL
+                OR EXISTS (SELECT 1 FROM transactions t WHERE t.security_id = s.id)
           )
 
         ORDER BY
@@ -1515,6 +1516,34 @@ def get_last_trade_date(
     return row["latest"]
 
 
+def get_first_trade_date(
+    conn: sqlite3.Connection,
+    security_id: int,
+    source_id: int,
+) -> Optional[str]:
+    """First stored Yahoo bar, kept distinct from the first transaction."""
+    row = conn.execute(
+        """
+        SELECT MIN(trade_date) AS earliest
+        FROM market_data
+        WHERE security_id = ? AND source_id = ?
+        """,
+        (security_id, source_id),
+    ).fetchone()
+    return None if row is None else row["earliest"]
+
+
+def first_transaction_date(
+    conn: sqlite3.Connection,
+    security_id: int,
+) -> Optional[str]:
+    row = conn.execute(
+        "SELECT MIN(substr(transaction_date, 1, 10)) FROM transactions WHERE security_id = ?",
+        (security_id,),
+    ).fetchone()
+    return None if row is None else row[0]
+
+
 def today_utc_iso() -> str:
 
     return datetime.now(
@@ -1690,11 +1719,20 @@ def import_security(
         security["id"],
         source_id,
     )
+    transaction_start = first_transaction_date(conn, security["id"])
+    first_stored = get_first_trade_date(conn, security["id"], source_id)
+    historical_backfill = bool(
+        transaction_start
+        and (first_stored is None or str(first_stored) > str(transaction_start))
+    )
 
-    # Already have today's (UTC) row -- nothing new can exist yet.
+    # Already have today's row and the historical transaction range is
+    # covered -- nothing new can exist yet.  A current snapshot never hides
+    # a missing earlier history.
     if (
         last_date is not None
         and last_date >= today_utc_iso()
+        and not historical_backfill
     ):
 
         print(
@@ -1703,15 +1741,14 @@ def import_security(
 
         return "SKIP", 0
 
-    # Incremental reload only when the resolved symbol is unchanged
-    # and we already have history: fetch a small overlap window
-    # instead of the full HISTORY_RANGE. A brand-new security, or
-    # one whose provider symbol was only now resolved, gets a full
-    # fetch; stored rows are then replaced only if the series check
-    # below confirms they are the same series.
+    # Incremental reload only once the stored Yahoo series already covers the
+    # actual transaction history.  A historical holding with an incomplete
+    # series is deliberately fetched from its first transaction, including
+    # after it was sold; no date is estimated or reconstructed locally.
     incremental = (
         symbol_reused
         and last_date is not None
+        and not historical_backfill
     )
 
     t_http0 = time.perf_counter()
@@ -1734,11 +1771,20 @@ def import_security(
             period1=period1,
         )
 
+    elif transaction_start:
+
+        period1 = int(
+            datetime.fromisoformat(str(transaction_start)).replace(
+                tzinfo=timezone.utc
+            ).timestamp()
+        )
+        chart = yahoo_chart(symbol, period1=period1)
+
     else:
 
         chart = yahoo_chart(
             symbol,
-            HISTORY_RANGE,
+            WATCHLIST_HISTORY_RANGE,
         )
 
     time.sleep(
@@ -2106,7 +2152,7 @@ def main() -> None:
         )
 
         print(
-            f"History              : {HISTORY_RANGE}"
+            "History              : first transaction per historical holding; 2y for watchlist-only securities"
         )
 
         print(
@@ -2266,7 +2312,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         description=(
             "Backfill daily market data (OHLCV, Yahoo Finance) and the market snapshot of the relevant securities into "
             f"{DB_PATH}. Writes on every run (incremental reload with a {HISTORY_OVERLAP_DAYS}-day overlap, "
-            f"full {HISTORY_RANGE} history for a security without data)."
+            "history from the first transaction for historical holdings; 2y for watchlist-only securities)."
         )
     )
     parser.add_argument("--write", action="store_true", help="accepted for the scheduled task; the run always writes (unchanged behaviour)")

@@ -39,6 +39,7 @@ POLICY: dict[str, str] = {
     "get_investment_decision_support": READ,
     "get_market_intelligence": READ,
     "get_opportunity_view": READ,
+    "get_portfolio_construction": READ,
     "get_sector_overview": READ,
     "get_watchlist": READ,
     "rank_watchlist": READ,

@@ -467,7 +467,7 @@ def build_portfolio_construction(conn: sqlite3.Connection, *, as_of: Optional[st
             s.pop("composition")
     result = {**base, "metrics": metrics(base), "scenarios": scenarios,
               "note": "Simulation only: no order, no booking, no ranking. Findings show a limit and a value; they are not blocked."}
-    if not detail:
-        for key in ("holdings", "etf_overlap", "correlation"):
-            result.pop(key)
+    if not detail:  # holdings and single pairs are long; clusters, overlaps and findings stay
+        result.pop("holdings")
+        result["correlation"] = {k: v for k, v in result["correlation"].items() if k != "strongest_pairs"}
     return result

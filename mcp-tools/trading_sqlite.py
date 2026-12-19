@@ -1262,6 +1262,37 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "get_effective_exposure", "error": "EFFECTIVE_EXPOSURE_FAILED", "message": str(exc)}
 
+    def _get_portfolio_construction_sync(self, variants: list[dict], as_of: str | None, detail: bool, portfolio_id: int | None = None) -> dict:
+        construction = self._load_runtime_trading_module("portfolio_construction")
+        conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
+        try:
+            return construction.build_portfolio_construction(conn, as_of=as_of, variants=variants, detail=detail)
+        finally:
+            conn.close()
+
+    async def get_portfolio_construction(
+        self, variants: list[dict] | None = None, as_of: str | None = None, detail: bool = False, portfolio_id: int | None = None
+    ) -> dict:
+        """Composition of a depot and optional what-if variants (read-only simulation: no DB write, no order, no booking, no ranking).
+
+        Composition: invested value, cash and its share, long-term/swing allocation against the target bands, share of the largest positions and companies
+        (direct + ETF share), sectors with ETF look-through, correlation clusters of the holdings, pairwise overlap of held ETFs, and findings (a rule with
+        its limit and the value, for example SECTOR_ABOVE_LIMIT, COMPANY_ABOVE_SINGLE_NAME_LIMIT, CORRELATION_CLUSTER_ABOVE_LIMIT, CASH_BELOW_RESERVE).
+        Each variant applies changes in memory and shows its figures, the difference to today and new or resolved findings; each purchase also carries the
+        planner's guards. Variants keep their order: never present one as the best. Use the figures as they are.
+
+        :param variants: up to 3 of {"name": str, "changes": [...]}, at most 10 changes each; a change is {"action": "buy", "security_id": int, "amount_eur": float
+            or "quantity": int, "strategy": "swing"|"long_term" (optional)}, {"action": "sell", "security_id": int, "quantity" or "amount_eur" or "all": true}
+            or {"action": "cash", "amount_eur": float (negative = withdrawal)}
+        :param as_of: evaluation date YYYY-MM-DD (default: current)
+        :param detail: true adds the holdings with quality and valuation and the strongest correlation pairs (long)
+        :param portfolio_id: one depot (id from database_status.portfolios); omitted = all active depots consolidated
+        """
+        try:
+            return await asyncio.to_thread(self._get_portfolio_construction_sync, list(variants or []), as_of, bool(detail), portfolio_id)
+        except Exception as exc:
+            return {"ok": False, "operation": "get_portfolio_construction", "error": "PORTFOLIO_CONSTRUCTION_FAILED", "message": str(exc)}
+
     def _get_data_freshness_sync(self) -> dict:
         freshness = self._load_runtime_trading_module("data_freshness")
         discovery = self._load_runtime_trading_module("discovery_report")

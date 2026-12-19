@@ -9,7 +9,8 @@ export async function render(target) {
   const vm = await get(`/api/views/planner${refresh ? "?refresh=true" : ""}`);
   const head = el("div", { class: "head" },
     el("div", {}, el("h1", {}, "Planner / Aktionen"), el("div", { class: "muted small" }, "Simulation der Engine: keine Order, keine Buchung")),
-    el("div", { class: "right" }, el("button", { onclick: () => { location.hash = "#/planner?refresh=1"; } }, "Neu berechnen")));
+    el("div", { class: "right" }, el("a", { class: "btn", href: "#/construction" }, "Eigene Varianten prüfen"), " ",
+      el("button", { onclick: () => { location.hash = "#/planner?refresh=1"; } }, "Neu berechnen")));
   if (!vm.available) {
     target.replaceChildren(head, el("div", { class: "note error" }, vm.error || "Keine Daten"));
     return;

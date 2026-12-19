@@ -159,6 +159,33 @@ def _cited(items: Any) -> list[dict]:
 
 
 # -- deterministic inputs -------------------------------------------------------------------------------------------------------------
+def _construction_context(conn: sqlite3.Connection, security_id: int, as_of: Optional[str]) -> dict:
+    """The composition of the depot as far as it concerns ``security_id`` (``portfolio_construction``): company share including ETFs, correlation cluster,
+    ETF overlaps and the findings that name it.  Context, not required: a failure is reported, never raised."""
+    import portfolio_construction
+
+    try:
+        comp = portfolio_construction.build_composition(conn, as_of=as_of)
+    except Exception as exc:  # noqa: BLE001
+        return {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
+    symbol = (conn.execute("SELECT symbol FROM security WHERE id = ?", (security_id,)).fetchone() or [None])[0]
+    holding = next((h for h in comp["holdings"] if h["security_id"] == security_id), None)
+    company = next((c for c in comp["concentration"]["largest_companies"] if c["ticker"] == symbol), None)
+    cluster = next((c for c in comp["correlation"]["clusters"] if security_id in c["security_ids"]), None)
+    names = {symbol, (holding or {}).get("name")} - {None}
+    return {
+        "weight_pct": _round((holding or {}).get("weight_pct")),
+        "company_effective_weight_pct": _round((company or {}).get("effective_weight_pct")),
+        "single_name_limit_pct": comp["concentration"]["single_name_limit_pct"],
+        "cluster": None if cluster is None else {"members": cluster["members"], "weight_pct": _round(cluster["weight_pct"])},
+        "cluster_limit_pct": comp["correlation"]["limit_pct"],
+        "etf_overlap": [p for p in comp["etf_overlap"]["pairs"] if symbol in (p["a"], p["b"])],
+        "findings": [f for f in comp["findings"] if any(n and n in str(f.get("subject")) for n in names)],
+        "portfolio_findings": [f["code"] for f in comp["findings"]],
+        "cash_share_pct": _round(comp["totals"]["cash_share_pct"]),
+    }
+
+
 def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = None) -> tuple[dict, dict]:
     """``(observation, evidence catalogue)`` of one security from the existing engine; read-only."""
     import analysis_engine
@@ -189,6 +216,7 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
                               "guard_status": group.get("guard_status"), "limit_pct": group.get("limit_pct")}
     except Exception as exc:  # noqa: BLE001 - the sector view is context, not required
         sector = {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
+    construction = _construction_context(conn, int(security_id), as_of)
     evaluation = str(snapshot.get("as_of") or as_of or date.today().isoformat())[:10]
     news = [dict(r) for r in conn.execute(
         "SELECT id, published_at, title, summary, publisher, is_material, sentiment FROM news WHERE security_id = ? AND substr(published_at, 1, 10) BETWEEN ? AND ? "
@@ -226,6 +254,7 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
         "portfolio_context": portfolio_scope.label(conn, portfolio_scope.current(conn)),
         "portfolio": {k: _round(holdings["totals"].get(k)) for k in ("market_value_eur", "cash_eur", "swing_weight_pct", "long_term_weight_pct")},
         "sector": sector,
+        "construction": construction,
         "news": [{"id": n["id"], "date": str(n["published_at"])[:10], "title": n["title"], "publisher": n["publisher"], "material": bool(n["is_material"])} for n in news],
         "events": [{"id": e["id"], "date": str(e["event_date"])[:10], "type": e["event_type"], "title": e["title"]} for e in events],
     }
@@ -250,6 +279,11 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
         evidence["portfolio:position"] = f"Position: {observation['position']}"
     if sector and sector.get("sector"):
         evidence["portfolio:sector"] = f"Sektor {sector['sector']}: {sector.get('weight_pct')} % (Guard {sector.get('guard_status')})"
+    if construction.get("cluster"):
+        evidence["portfolio:cluster"] = (f"Korrelationscluster {', '.join(construction['cluster']['members'])}: {construction['cluster']['weight_pct']} % "
+                                         f"(Grenze {construction.get('cluster_limit_pct')} %)")
+    if construction.get("company_effective_weight_pct") is not None:
+        evidence["portfolio:company"] = f"Effektiver Firmenanteil inkl. ETFs: {construction['company_effective_weight_pct']} % (Grenze {construction.get('single_name_limit_pct')} %)"
     for n in observation["news"]:
         evidence[f"news:{n['id']}"] = f"{n['date']} {n['publisher'] or ''}: {n['title']}"
     for e in observation["events"]:
@@ -403,7 +437,7 @@ def build_graph(llm: LLM, checkpointer=None):
     def risk_context(state: State) -> dict:
         o = state["observation"]
         return {"risk": {"portfolio_context": o.get("portfolio_context"), "held": o["held"], "position": o["position"], "sector": o["sector"], "portfolio": o["portfolio"],
-                         "portfolio_fit": (o.get("decision_support") or {}).get("portfolio_fit"),
+                         "portfolio_fit": (o.get("decision_support") or {}).get("portfolio_fit"), "construction": o.get("construction"),
                          "engine_action": o["engine"]["action"], "engine_reasons": o["engine"]["reasons"], "plan_block_reason": o["engine"]["plan_block_reason"],
                          "volatility_60d_pct": o["technical"].get("volatility_60d_annualized_pct"), "drawdown_52w_pct": o["technical"].get("drawdown_52w_pct")}}
 
@@ -413,6 +447,7 @@ def build_graph(llm: LLM, checkpointer=None):
         prompt = (f"These: {_dumps(state['hypothesis'])}\nPrüfung der Belege: {_dumps(check)}\n"
                   f"Risiko und Portfoliokontext (deterministisch): {_dumps(state['risk'])}\nErlaubte Aktionen: {', '.join(allowed)}.\n"
                   "Wäge These und Gegenthese ab und schlage eine Aktion vor. Weiche von der Engine-Aktion nur mit Begründung ab.\n"
+                  "Die Depotzusammensetzung (construction: Firmenanteil inkl. ETFs, Korrelationscluster, Befunde mit Grenze) ist eine eigene Perspektive; nenne sie getrennt.\n"
                   'Antwort: {"action": "...", "rationale": "2-4 Sätze: warum diese Aktion, die entscheidenden Faktoren und warum die Gegenargumente '
                   'zu keiner anderen Aktion führen", "confidence": "low|medium|high", "horizon_days": 30, "review_triggers": ["höchstens 4"], '
                   '"evidence": ["die entscheidenden IDs"]}')
@@ -481,7 +516,7 @@ def _finish(db_path: str, case_id: int, state: dict) -> dict:
     dq, review = state.get("data_quality") or {}, state.get("review")
     result = {k: state.get(k) for k in ("data_quality", "quantitative", "qualitative", "hypothesis", "evidence_check", "risk", "proposal", "review", "evidence", "log")}
     result["observation"] = {k: (state.get("observation") or {}).get(k) for k in ("security", "as_of", "market_data_as_of", "held", "portfolio_context", "engine", "position",
-                                                                                    "sector", "news", "events", "decision_support")}
+                                                                                    "sector", "construction", "news", "events", "decision_support")}
     ro = readonly(db_path, state.get("portfolio_id"))
     try:
         fp = fingerprint(ro, state["security_id"], state.get("observation") or {})

@@ -156,7 +156,7 @@ function evidenceLabel(id, catalogue) {
   if (kind === "metric") return METRIC[key] || key;
   if (kind === "fundamental") return FUNDAMENTAL[key] || key;
   if (kind === "engine") return "Engine-Aktion";
-  if (kind === "portfolio") return { position: "Depotposition", sector: "Sektor" }[key] || "Portfolio";
+  if (kind === "portfolio") return { position: "Depotposition", sector: "Sektor", cluster: "Korrelationscluster", company: "Firmenanteil" }[key] || "Portfolio";
   const date = /^\d{4}-\d{2}-\d{2}/.exec(catalogue[id] || "");
   const when = date ? ` ${date[0].slice(8, 10)}.${date[0].slice(5, 7)}.` : "";
   return (kind === "news" ? "Meldung" : kind === "event" ? "Ereignis" : id) + when;
@@ -465,6 +465,9 @@ function resultBlocks(c) {
       panel("Risiko und Portfoliokontext", kv([
         ["Gehalten", o.held ? "ja" : "nein"], ["Marktwert", pos ? eur(pos.market_value_eur) : DASH], ["Anteil am Depot", pos ? pct(pos.weight_pct) : DASH],
         ["Ergebnis", pos ? pct(pos.unrealized_pct) : DASH], ["Sektor", risk.sector && risk.sector.sector ? `${risk.sector.sector} (${pct(risk.sector.weight_pct)}, Guard ${risk.sector.guard_status})` : DASH],
+        ["Firmenanteil inkl. ETFs", risk.construction && risk.construction.company_effective_weight_pct != null ? `${pct(risk.construction.company_effective_weight_pct)} (Grenze ${pct(risk.construction.single_name_limit_pct)})` : DASH],
+        ["Korrelationscluster", risk.construction && risk.construction.cluster ? `${risk.construction.cluster.members.join(", ")} (${pct(risk.construction.cluster.weight_pct)}, Grenze ${pct(risk.construction.cluster_limit_pct)})` : "keiner"],
+        ["Zusammensetzungsbefunde", risk.construction && (risk.construction.findings || []).length ? risk.construction.findings.map((f) => f.code).join(", ") : "keine"],
         ["Volatilität 60 Tage", pct(risk.volatility_60d_pct)], ["Drawdown 52 Wochen", pct(risk.drawdown_52w_pct)],
         ["Engine-Grund", d.engine_reasons ? cell(d.engine_reasons) : (risk.engine_reasons || []).join(", ") || DASH],
         ["Plan-Block", d.plan_block_reason ? cell(d.plan_block_reason) : risk.plan_block_reason || "keiner"]])),

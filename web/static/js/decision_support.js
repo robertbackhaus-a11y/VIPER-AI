@@ -41,7 +41,8 @@ function itemPanels(item) {
       panel("Bewertung", kv([["Datenstatus", quality(v.quality)], ["Quelle", v.source || DASH], ["Kurs-Stichtag", v.metrics_as_of || DASH], ["TTM bis", v.ttm_period_end || DASH], ...multiples(v.metrics)]),
         (v.historical_multiples || []).length ? el("p", { class: "small muted" }, `${v.historical_multiples.length} historische Multiple-Stichtage verfügbar.`) : el("p", { class: "small muted" }, "Keine historischen Multiple-Stichtage verfügbar.")),
       panel("Portfolio-Eignung", kv([["Gehalten", p.held ? "ja" : "nein"], ["Strategie", p.strategy || DASH], ["Marktwert", eur(p.market_value_eur)], ["Depotanteil", pct(p.weight_pct)], ["Long-Term-Anteil", pct(p.long_term_weight_pct)], ["Allokationsstatus", quality(p.allocation_quality)], ["Guardrails", (p.allocation_guardrails || []).join(", ") || DASH], ["Sektor/Korrelation", (p.sector_correlation_projection || {}).status || DASH]]),
-        el("p", { class: "small muted" }, (p.sector_correlation_projection || {}).reason || "")),
+        el("p", { class: "small muted" }, (p.sector_correlation_projection || {}).reason || ""),
+        el("a", { class: "btn", href: `#/construction/buy-${item.security_id}` }, "Kauf als Szenario prüfen")),
     ),
     panel("Bestehende Engine-Aktion", kv([["Aktion", e.action || DASH], ["Konfidenz", number(e.confidence)], ["Gründe", (e.reasons || []).join(", ") || DASH], ["Risiken", (e.risks || []).join(", ") || DASH], ["Datenlücken", (e.blocking_data_gaps || []).join(", ") || DASH]]),
       el("p", { class: "small muted" }, "Diese technische Engine-Aktion bleibt von der langfristigen Vergleichsdarstellung getrennt.")));

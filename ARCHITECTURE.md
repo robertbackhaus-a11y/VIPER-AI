@@ -15,7 +15,9 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
   systemd-Benutzer-Timer sind nur Backends, die die Tasks ausführen (Abschnitt 4.3).
 - Unterstützt: Windows (Runtime-Root `C:\tools\Viper-AI`) und Linux (`~/.local/share/viper-ai`).
 - Reasoning auf LangGraph, Ergebnisse und Checkpoints in der Trading-Datenbank (Abschnitt 4.4). Keine Orderausführung.
-- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 17 READ-Tools.
+- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 19 READ-Tools.
+- Seit v1.5.0: Portfolio Construction (`tools/trading/portfolio_construction.py`, Abschnitt 4.3) und Windows-Installer mit frei wählbarem
+  Installationsordner, der zugleich Runtime-Root ist (Abschnitt 4.3, Runtime-Root).
 
 ## 1. Architekturentscheidung
 
@@ -39,7 +41,7 @@ SQLite <root>\data\trading.db  +  private *_local.json  +  Reports (candidate-di
 Trading-Engine tools/trading/  (analysis_engine, decision_engine, trading_orchestrator, portfolio_action_planner,
   │                             sector_overview, effective_exposure, transaction_import, watchlist_admin, ...)
   ▼
-Fassade mcp-tools/trading_sqlite.py: Klasse Tools (29 Methoden; Policy tool_policy.py: 17 READ, 12 ACTION)
+Fassade mcp-tools/trading_sqlite.py: Klasse Tools (29 Methoden; Policy tool_policy.py: 17 READ, 12 ACTION; Stand v1.5.0: 31, 19 READ)
   ├── MCP-Server server.py (stdio; Profile read / gui / admin)  →  MCP-Clients (LLM-Frontends)
   └── Qt-GUI gui/ (PySide6)  über einen eigenen MCP-Kindprozess (Profil gui)
         ├── View-Modelle gui/viewmodels/  (reine Formatierung, Qt-frei)
@@ -175,8 +177,20 @@ enthalten keine Fachlogik, nur die Übersetzung in das jeweilige Format (lokale 
 Zeitzone, Nachholen verpasster Läufe, kein zweiter gleichzeitiger Lauf, Zeitlimit). CLI (`viper-ai tasks list|status|deploy|edit|delete|restore|run`)
 und Web-Seite Aufgaben arbeiten gegen dieselbe Verwaltung; im Web gibt es keine PowerShell-Logik mehr. LangGraph bleibt den KI-Analysen vorbehalten.
 
+**Portfolio Construction (v1.5.0):** `tools/trading/portfolio_construction.py` setzt nur vorhandene Bausteine zusammen und rechnet keine
+eigene Bewertung: Depotkontext und Kapitalzustand (`portfolio_action_planner`, `capital_state`), Sektor- und Firmenexposure
+(`sector_overview`, `effective_exposure`), Korrelation (`portfolio_risk`), Qualität und Bewertung (Analyse-Snapshots).
+`build_composition` beschreibt die Zusammensetzung des Depots aus `portfolio_scope`; `apply_changes` wendet Kauf, Verkauf und Cash-Änderung
+auf eine Kopie des Kontexts an (Kaufprüfung mit `RiskBook.assess` und den Kapitalregeln des Planers, Verkauf netto nach dessen
+Steuerschätzung); `build_portfolio_construction` vergleicht bis drei Varianten mit dem Ausgangszustand. Befunde nennen eine bestehende Grenze
+und den Wert; es gibt keine Punktzahl, keine Rangfolge und keine Order. Zugänge: READ-Tool `get_portfolio_construction` (Web-Seite
+Portfolio-Konstruktion, Chat) und der Abschnitt `construction` im Risiko-Kontext der Intelligence-Analyse.
+
 **Runtime-Root:** Eine Quelle für alle Startwege und Betriebssysteme: `tools/trading/runtime_paths.py` (Standard Windows `C:\tools\Viper-AI`,
-Linux `$XDG_DATA_HOME/viper-ai` bzw. `~/.local/share/viper-ai`; Override `VIPER_TRADING_ROOT`). Web-Einstellungen, MCP-Server (`server.py`,
+Linux `$XDG_DATA_HOME/viper-ai` bzw. `~/.local/share/viper-ai`; Override `VIPER_TRADING_ROOT`). Seit v1.5.0 gilt dazwischen der
+Installationsordner des Windows-Installers: Er liegt über `sys.prefix` (`<Ordner>\.venv`) und ist an der Markierung
+`viper-ai-install.json` erkennbar; Reihenfolge `VIPER_TRADING_ROOT` > Installationsordner > Standard. Die Task-Prüfung vergleicht mit
+derselben Reihenfolge. Web-Einstellungen, MCP-Server (`server.py`,
 `viper-ai-mcp`, Valve der Fassade), Tasks und Skripte leiten Root, Datenbank, Logs, Task-Zustand und Einstellungsordner daraus ab;
 ausdrückliche Overrides (`--db`, `TRADING_DB_PATH`, gespeicherte Einstellungen) haben Vorrang. Kein anderes Modul enthält einen
 Windows-Pfad (`viper_ai/runtime.py` findet nur die Code-Ordner der Installation).
@@ -275,7 +289,7 @@ observe -> assess_data --(unzureichend)--> finalize
 | Datenhaltung | Bestehendes SQLite |
 | Tradingberechnung | Bestehende VIPER-Engine |
 | Reasoning | VIPER-eigene Fachorchestrierung mit bestehender lokaler LLM-Anbindung, soweit geeignet |
-| Installation | Lokal: `C:\tools\Viper-AI` |
+| Installation | Windows-Installer (Inno Setup, eigener CPython-Runtime, relocatable venv), Ordner frei wählbar, Standard `C:\tools\Viper-AI`; alternativ pip |
 
 Die konkrete Frontend-Bibliothekswahl wird anhand von Funktion und Wartungsaufwand entschieden; sie darf nicht zum eigenständigen Großprojekt werden.
 

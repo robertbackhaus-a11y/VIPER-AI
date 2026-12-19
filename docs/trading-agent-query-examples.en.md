@@ -380,7 +380,7 @@ Short phrasings that reliably lead to the right tool.
 
 ## A. Technical Mapping
 
-All 29 MCP tools with their access type. Names and parameters are taken from the current code. Which of them a client sees depends on the server's tool profile (`TRADING_TOOL_PROFILE`): by default (`read`) only the 17 reading tools; the web front end has the rights of `gui` (plus the ten actions); `sql_execute` and `approve_swing_promotion` exist only in the profile `admin`. The questions that name `sql_execute` therefore need a client started with `admin`.
+All 31 MCP tools with their access type. Names and parameters are taken from the current code. Which of them a client sees depends on the server's tool profile (`TRADING_TOOL_PROFILE`): by default (`read`) only the 19 reading tools; the web front end has the rights of `gui` (plus the ten actions); `sql_execute` and `approve_swing_promotion` exist only in the profile `admin`. The questions that name `sql_execute` therefore need a client started with `admin`.
 
 | Tool | Access | Purpose | Key parameters | Chapters |
 |---|---|---|---|---|
@@ -394,6 +394,8 @@ All 29 MCP tools with their access type. Names and parameters are taken from the
 | `evaluate_watchlist_candidates` | Read | Status BUY, WATCH, DEFERRED or INSUFFICIENT_DATA per watchlist entry | `as_of` | 3 |
 | `get_candidate_discovery` | Read | Last discovery report: new candidates, not PROMOTE/BUY | `status`, `limit`, `detail`, `symbol` | 4, 7, 14 |
 | `get_market_intelligence` | Read | Last news report: classified macro and company news | `scope`, `category`, `importance`, `symbol`, `sector`, `limit`, `detail` | 5, 7, 14 |
+| `get_investment_decision_support` | Read | Compare one to five securities without a composite score: quality, valuation, portfolio fit, open points | `security_ids`, `as_of`, `portfolio_id` | – |
+| `get_portfolio_construction` | Read | Depot composition (allocation, cash, concentration incl. ETFs, sectors, correlation clusters, ETF overlap) and up to three what-if variants compared; simulation without ranking | `variants`, `as_of`, `detail`, `portfolio_id` | – |
 | `get_opportunity_view` | Read | Candidates from engine and discovery with news context, plan status and capital | `source`, `status`, `news_status`, `symbol`, `limit`, `detail` | 2, 6, 7, 8, 9, 14 |
 | `get_watchlist` | Read | Whole watchlist with strategy, priority, rank, score, data quality, decision, entry status and news status; default: compact answer with a summary (chat clients), `table=true` the table shape of the web front end, `detail=true` at most 10 complete entries | `status`, `strategy`, `symbol`, `limit`, `detail`, `table` | 3 |
 | `get_sector_overview` | Read | Open positions by sector: EUR market value, share of the invested value, number of positions, value-weighted daily change, limit and status of the sector guard; positions without a sector entry as their own group (`sector` = null); ETFs with an official sector allocation are split into sector contributions (look-through, `origin` per entry), otherwise one position | `as_of`, `lookthrough` | – |

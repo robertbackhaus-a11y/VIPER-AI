@@ -380,7 +380,7 @@ Kurze Formulierungen, die zuverlässig auf das passende Tool führen.
 
 ## A. Technische Zuordnung
 
-Alle 29 MCP-Tools mit Zugriffsart. Namen und Parameter stammen aus dem aktuellen Code. Welche davon ein Client sieht, hängt vom Tool-Profil des Servers ab (`TRADING_TOOL_PROFILE`): standardmäßig (`read`) nur die 17 lesenden Tools; das Web-Frontend nutzt dieselben Rechte wie `gui` (zusätzlich die zehn Aktionen); `sql_execute` und `approve_swing_promotion` gibt es nur im Profil `admin`. Die Fragen, die `sql_execute` nennen, brauchen daher einen mit `admin` gestarteten Client.
+Alle 31 MCP-Tools mit Zugriffsart. Namen und Parameter stammen aus dem aktuellen Code. Welche davon ein Client sieht, hängt vom Tool-Profil des Servers ab (`TRADING_TOOL_PROFILE`): standardmäßig (`read`) nur die 19 lesenden Tools; das Web-Frontend nutzt dieselben Rechte wie `gui` (zusätzlich die zehn Aktionen); `sql_execute` und `approve_swing_promotion` gibt es nur im Profil `admin`. Die Fragen, die `sql_execute` nennen, brauchen daher einen mit `admin` gestarteten Client.
 
 | Tool | Zugriff | Zweck | Wichtige Parameter | Kapitel |
 |---|---|---|---|---|
@@ -394,6 +394,8 @@ Alle 29 MCP-Tools mit Zugriffsart. Namen und Parameter stammen aus dem aktuellen
 | `evaluate_watchlist_candidates` | Lesen | Status BUY, WATCH, DEFERRED oder INSUFFICIENT_DATA je Watchlist-Titel | `as_of` | 3 |
 | `get_candidate_discovery` | Lesen | Letzter Discovery-Report: neue Kandidaten, nicht PROMOTE/BUY | `status`, `limit`, `detail`, `symbol` | 4, 7, 14 |
 | `get_market_intelligence` | Lesen | Letzter News-Report: klassifizierte Makro- und Unternehmensnachrichten | `scope`, `category`, `importance`, `symbol`, `sector`, `limit`, `detail` | 5, 7, 14 |
+| `get_investment_decision_support` | Lesen | Vergleich von ein bis fünf Wertpapieren ohne Gesamtpunktzahl: Qualität, Bewertung, Portfolio-Eignung, offene Punkte | `security_ids`, `as_of`, `portfolio_id` | – |
+| `get_portfolio_construction` | Lesen | Zusammensetzung des Depots (Allokation, Cash, Konzentration inkl. ETFs, Sektoren, Korrelationscluster, ETF-Überschneidung) und bis drei Was-wäre-wenn-Varianten im Vergleich; Simulation ohne Rangfolge | `variants`, `as_of`, `detail`, `portfolio_id` | – |
 | `get_opportunity_view` | Lesen | Kandidaten aus Engine und Discovery mit News-Kontext, Plan-Status und Kapital | `source`, `status`, `news_status`, `symbol`, `limit`, `detail` | 2, 6, 7, 8, 9, 14 |
 | `get_watchlist` | Lesen | Gesamte Watchlist mit Strategie, Priorität, Rang, Score, Datenqualität, Einstufung, Entry-Status und News-Status; Standard: kompakte Antwort mit Zusammenfassung (Chat-Clients), `table=true` die Tabellenform des Web-Frontends, `detail=true` höchstens 10 vollständige Einträge | `status`, `strategy`, `symbol`, `limit`, `detail`, `table` | 3 |
 | `get_sector_overview` | Lesen | Offene Positionen nach Sektor: Marktwert in EUR, Anteil am investierten Wert, Anzahl Positionen, wertgewichtete Tagesperformance, Limit und Status des Sector Guards; Positionen ohne Sektor-Eintrag als eigene Gruppe (`sector` = null); ETFs mit offizieller Sektorverteilung werden in Sektor-Beiträge aufgeteilt (Look-through, je Eintrag `origin`), sonst eine Position | `as_of`, `lookthrough` | – |

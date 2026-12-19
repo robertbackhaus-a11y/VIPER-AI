@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-19
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.4.3 (17.12.2026)
+**Erreicht:** VIPER-AI v1.4.3 (17.12.2026); v1.5.0 zur Release-Abnahme (19.12.2026)
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -37,7 +37,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.4.1** | **erreicht (17.12.2026)** | Portfolio Capital Allocation Fix: Käufe des Aktionsplans gemeinsam innerhalb von Cash, Reserve und Swing-Maximum; keine neue Engine, keine Datenbankänderung |
 | **v1.4.2** | **erreicht (17.12.2026)** | Deployment- und Portfolio-Scoping-Fix: Deploy-Manifest enthält Portfolio-Scoping- und Portfolio-/Cash-Migrationen, PROD entspricht dem Release-Stand; keine Engine- oder Datenbankänderung |
 | **v1.4.3** | **erreicht (17.12.2026)** | Historical Portfolio Data Completion: Backfill berücksichtigt den letzten Schlusskurs vor einer ersten Transaktion an einem Nichthandelstag, M3b abgeschlossen; keine Änderung der Performanceberechnung, keine Datenbankänderung |
-| **v1.5.0** | **geplant, konkretisiert (19.12.2026)** | Portfolio Construction: Zusammensetzung, Was-wäre-wenn und Variantenvergleich auf der bestehenden Planungslogik, durchgängiges Depot-Scoping; Abschluss mit Windows-Installer `VIPER-AI-Setup-v1.5.0.exe` ([Abschnitt](#v150--portfolio-construction)) |
+| **v1.5.0** | **umgesetzt, Release-Abnahme offen (19.12.2026)** | Portfolio Construction: Zusammensetzung, Was-wäre-wenn und Variantenvergleich auf der bestehenden Planungslogik, durchgängiges Depot-Scoping; Abschluss mit Windows-Installer `VIPER-AI-Setup-v1.5.0.exe` ([Abschnitt](#v150--portfolio-construction)) |
 | **v1.6.0** | **geplant** | Investment Monitoring (Konkretisierung nach v1.5.0) |
 | **v1.7.0** | **geplant** | Investment Review (Konkretisierung nach v1.6.0) |
 
@@ -152,11 +152,19 @@ Betrag angibt). MCP: ein READ-Werkzeug `get_portfolio_construction` (Ist-Zustand
 erhalten den Zusammensetzungskontext des Wertpapiers (Anteil, Sektor, Cluster, ETF-Überschneidung) als weitere getrennte Perspektive.
 *Abnahme:* Ein kompletter Ablauf im Browser mit echten Daten: Zusammensetzung lesen, zwei Varianten anlegen, vergleichen; ein Intelligence-Fall zeigt den
 Kontext.
+*Ergebnis (19.12.2026):* Seite `web/static/js/construction.js` (Route `#/construction`, `#/construction/buy-<id>` mit vorbelegtem Kauf), Links aus
+Entscheidungsunterstützung („Kauf als Szenario prüfen“) und Planner; READ-Tool `get_portfolio_construction` (`detail=false` für Chat und Vergleich,
+unter 40.000 Zeichen); Intelligence: Abschnitt `construction` im Risiko-Kontext, Belege `portfolio:cluster` / `portfolio:company`, Anzeige auf der
+Analyseseite. Die Szenario-Projektion bleibt auf der eigenen Seite; die Entscheidungsunterstützung verlinkt dorthin, statt `NOT_ASSESSED` selbst zu
+ersetzen. Geprüft im Browser auf einer Kopie der Produktionsdatenbank (Zusammensetzung, Variante mit Kauf, Vergleich, Vorbelegung aus dem Link) und mit
+einem vollständigen Intelligence-Fall, dessen Begründung die Depotzusammensetzung getrennt nennt.
 
 **P6 – Erforderliche Abhängigkeitsänderungen.** Nur was v1.5.0 tatsächlich braucht: Sicherheitsbefunde der gepinnten Pakete zum Zeitpunkt des
 Installer-Builds und Änderungen, ohne die der Installer-Build (eigene Python-Umgebung, `pip check`) nicht sauber ist. Keine pauschale
 Paketmodernisierung; die vorgemerkten Updates unter [Technische Wartung](#technische-wartung-für-v150) bleiben offen, solange kein solcher Bedarf besteht.
 Vor dem Installer, weil der Installer die Abhängigkeiten festschreibt.
+*Ergebnis (19.12.2026):* Keine Änderung nötig. Die installierten Versionen (64 Pakete) ohne offenen Befund in der OSV-Datenbank; die Installer-Umgebung
+löst mit den bestehenden Pins auf, `uv pip check` ist Teil des Builds. Die vorgemerkten Updates bleiben offen.
 
 **P7 – Windows-Installer (abschließendes Arbeitspaket vor dem Release).** Details unten.
 
@@ -206,6 +214,19 @@ Freigabe; Lizenz- und Drittanbieterhinweise im Setup.
 (2) Update einer Inno-Installation. (3) Umstellung einer Kopie der bestehenden pip-Installation `C:\tools\Viper-AI`: Datenbank, private Dateien,
 Einstellungen und Tasks unverändert nutzbar, `PRAGMA integrity_check` ok, Depotwerte identisch. (4) Deinstallation lässt Daten stehen.
 Produktionsumstellung erst nach Freigabe.
+
+*Ergebnis (19.12.2026):* `installer/viper-ai.iss`, `installer/build-installer.ps1`, `installer/third_party_notices.py`,
+`.github/workflows/release-installer.yml`; Markierung `viper-ai-install.json` in `runtime_paths` (Reihenfolge `VIPER_TRADING_ROOT` > Installationsordner >
+Standard), `viper-ai stop` mit `POST /api/shutdown`. Abweichend vom Plan: Die `.venv` wird mit `uv venv --relocatable` gebaut, damit die
+Konsolenbefehle (`viper-ai.exe`, `viper-ai-start.exe`, `viper-ai-mcp.exe`) in jedem Ordner laufen; die laufende Instanz wird an den Prozessen der
+Installation erkannt (nicht am Port), damit eine andere Installation auf 8765 nie beendet wird; eine Version ohne Stop-Endpunkt (1.4.3) wird über
+ihre Web-Prozesse beendet. Ist die Benutzer-Umgebungsvariable `VIPER_TRADING_ROOT` auf einen anderen Ordner gesetzt, meldet das Setup das (sie hat Vorrang).
+Geprüft (Setup 33 MB): (1) Neuinstallation in einen Ordner mit Leerzeichen: Start, Root = Installationsordner. (2)/(3) Übernahme einer
+v1.4.3-pip-Installation mit Kopie der Produktionsdatenbank und der privaten Dateien: Datenbank bitgleich, Sicherung angelegt, Root, private Dateien und
+`get_portfolio_construction` im neuen Web in Ordnung; Update über einen laufenden Server beendet ihn; `viper-ai stop` beendet ihn regulär; Tasks-Probelauf
+aus der Installation. (4) Deinstallation lässt `data`, `app`, `logs`, `backup` stehen. Nicht geprüft: das echte `tasks deploy` (hätte die Produktions-Tasks
+umgehängt). Alle VIPER-Installationen eines Benutzers teilen die Task-Namen; vorgesehen ist eine Installation je Benutzer.
+`deploy/Deploy-TradingAgent.ps1` bleibt vorerst (von `runtime_paths` und der Architektur-Doku referenziert); der Installer ersetzt ihn als Standardweg.
 
 ### Prüfungsumfang v1.5.0
 

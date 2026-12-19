@@ -49,7 +49,7 @@ request:
 The MCP server enforces which tools a client process can reach (`mcp-tools/tool_policy.py`, since v0.6.0); a client-side filter is
 not relied on. `TRADING_TOOL_PROFILE` selects the profile:
 
-- `read` (default, also when unset): the 17 READ tools only; nothing can write. Use it for every analysis or chat client.
+- `read` (default, also when unset): the 19 READ tools only; nothing can write. Use it for every analysis or chat client.
 - `gui`: READ plus the eight narrow GUI actions, for a client that offers them behind explicit buttons. The web front end calls the same actions in its own process with the same policy (`tool_policy.GUI_ACTIONS`) and never offers them to its chat.
 - `admin`: every classified tool, including `sql_execute` (arbitrary SQL) and `approve_swing_promotion`; only for a deliberate manual session.
 

@@ -2,7 +2,7 @@
 
 ![VIPER-AI, local trading assistant](web/static/logo.png)
 
-Version: v1.4.3 — see [CHANGELOG.md](CHANGELOG.md).
+Version: v1.5.0 — see [CHANGELOG.md](CHANGELOG.md).
 
 VIPER-AI is a local, single-user trading and portfolio analysis platform for Windows and Linux. It keeps a portfolio, its transactions,
 market and fundamental data in one SQLite database, evaluates positions and watchlist candidates deterministically, shows everything in a
@@ -15,50 +15,66 @@ write; the model only interprets. VIPER-AI analyses and simulates only: **it nev
 - **Web front end** (the only user interface, no Qt; `viper-ai-start` / `viper-ai start`, in the browser on `http://127.0.0.1:8765/`):
   dashboard with market value, cost basis, results, portfolio history up to MAX and allocation, portfolio and position detail with price
   charts, transactions, planner, watchlist with its actions, master data (gaps, checked corrections, change log), sectors and effective
-  exposure, Intelligence, tasks, transaction import, chat with a local Ollama model, settings.
+  exposure, portfolio construction, Intelligence, tasks, transaction import, chat with a local Ollama model, settings.
 - **Portfolio analysis:** SELL / TRIM / HOLD / ADD for held positions, watchlist candidate status, strategy suggestion, Swing promotion,
   the portfolio action planner, sector overview and effective exposure through ETFs, candidate discovery and market intelligence.
+- **Portfolio construction:** the composition of the total or one depot (allocation, cash, concentration by position and by company
+  including ETF holdings, sectors, correlation clusters, ETF overlap, quality and valuation per position) and up to three what-if
+  variants side by side, checked with the planner's sector, correlation and capital rules. Simulation only, no ranking, no order.
 - **Intelligence / reasoning:** per security observe, data check, quantitative and qualitative analysis, thesis and counter-thesis with
   cited evidence, risk context and a reviewed proposal, stored with its protocol and re-evaluated when prices, news or the position change
   (LangGraph). A proposal is never an order.
 - **Import:** canonical CSV or Parqet export, always checked as a dry run first.
-- **MCP server:** server-side tool profiles; the profile `read` offers the 17 read-only tools only.
+- **MCP server:** server-side tool profiles; the profile `read` offers the 19 read-only tools only.
 - **Tasks:** seven scheduled data tasks (market data, ECB FX rates, SEC events, news, fundamentals with valuation and automatic gap completion, ETF holdings). VIPER owns their
   definitions; the Windows Task Scheduler and systemd user timers on Linux are only the backends that run them (`viper-ai tasks`).
 
 ## Release state
 
-- **Current release: v1.4.3** (Historical Portfolio Data Completion: the market data backfill also fetches the last close before a first transaction on a non-trading day). The v1.4.3 update requires no migration. Install release tags only, never the moving `main` branch.
+- **Current release: v1.5.0** (Portfolio Construction: composition analysis, what-if variants and the Windows installer with a freely chosen installation folder). The v1.5.0 update requires no migration. Install release tags only, never the moving `main` branch.
 - Changes after a release are listed under `[Unreleased]` in the [changelog](CHANGELOG.md).
 - Plan and architecture (in German): [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Installation
 
-Requirements: Windows or Linux, Python 3.12 or newer. On Windows the environment lives under the runtime root, `C:\tools\Viper-AI\.venv`.
+**Windows (standard):** `VIPER-AI-Setup-v1.5.0.exe` from the [release page](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
+(check it against `SHA256SUMS.txt`). It needs no Python and no administrator rights. The installation folder is freely chosen
+(default `C:\tools\Viper-AI`) and becomes the runtime root: database, logs, scheduler data, backups and the private files live in it.
+The installer brings its own Python runtime and a virtual environment with VIPER-AI and the web front end, creates the start menu entries
+(start, stop), optionally a desktop shortcut and the start at logon.
+
+**pip (Windows and Linux, Python 3.12 or newer):**
 
 ```powershell
 py -3.12 -m venv C:\tools\Viper-AI\.venv
-C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.4.3"
+C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.5.0"
 ```
 
-The extra `web` brings the web front end and the reasoning workflow (`fastapi`, `langgraph`, `langgraph-checkpoint-sqlite`). On Linux create the environment with `python3 -m venv` and use `bin/` instead of `Scripts\`. The wheel
-on the [release page](https://github.com/robertbackhaus-a11y/VIPER-AI/releases) works the same way. Do not move the environment after it is
-created: the command starters contain its path.
+The extra `web` brings the web front end and the reasoning workflow (`fastapi`, `langgraph`, `langgraph-checkpoint-sqlite`). On Linux create the environment with `python3 -m venv` and use `bin/` instead of `Scripts\`. Do not move a pip
+environment after it is created: the command starters contain its path.
 
 ## Update
+
+**Installer:** run the new `VIPER-AI-Setup-v<version>.exe`; it proposes the folder of the existing installation. It stops the running web
+front end, saves the database and `scheduler\tasks.json` to `backup\update-<version>-<time>`, replaces only the program files (`.venv`,
+`runtime`) and deploys the scheduled tasks again. It refuses to update while a scheduled task of the installation is running. An earlier pip
+installation in the same folder (`<folder>\.venv`) is taken over in place: data, private files, settings and tasks stay, nothing is rebuilt.
+Uninstalling removes the program files only; before it, `viper-ai tasks delete --all` removes the scheduled tasks if they are no longer wanted.
+
+**pip:**
 
 ```powershell
 C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install --upgrade "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v<new version>"
 ```
 
-Then restart VIPER (close `viper-ai-web` / the server started by `viper-ai-start` and start it again), restart running MCP processes and run
-`viper-ai tasks deploy`, so the scheduled tasks match the installation.
+Then stop VIPER (`viper-ai stop`) and start it again, restart running MCP processes and run `viper-ai tasks deploy`, so the scheduled tasks
+match the installation.
 
 ## Runtime data
 
 The database, logs, scheduler data, backups and the private `*_local.json` files are not part of the package. `pip install`, `--upgrade`
-and `uninstall` never change them. They live under the runtime root `C:\tools\Viper-AI` on Windows and `~/.local/share/viper-ai` on Linux (another one through the
-environment variable `VIPER_TRADING_ROOT`);
+and `uninstall` never change them. They live under the runtime root: the installation folder of the Windows installer (marked by `viper-ai-install.json`), otherwise
+`C:\tools\Viper-AI` on Windows and `~/.local/share/viper-ai` on Linux; the environment variable `VIPER_TRADING_ROOT` overrides both;
 the database is `<root>\data\trading.db`. The default comes from one place (`tools/trading/runtime_paths.py`), so the web front end,
 the MCP server, the scheduled tasks and the scripts use the same root and database; an explicit `--db`, `TRADING_DB_PATH` or a database
 saved in the settings wins. `viper-ai paths` shows the folders in use.
@@ -69,6 +85,7 @@ saved in the settings wins. `viper-ai paths` shows the folders in use.
 |---|---|
 | `viper-ai` | `--version`, `list` (all commands), `paths`, `run <Script.py> [args]` |
 | `viper-ai-start` / `viper-ai start` | standard start: VIPER in the browser, no console window; a running VIPER is reused |
+| `viper-ai stop` | stop the running web front end (`--port`) |
 | `viper-ai-web` | the same with a console (`--port`, `--db`, `--no-browser`) |
 | `viper-ai-mcp` | MCP server over stdio |
 | `viper-ai-orchestrator` | portfolio-wide read-only report |

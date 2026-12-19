@@ -2,13 +2,32 @@
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-19
+
 ### Portfolio Construction
 - New read-only module `portfolio_construction.py`: the composition of a depot or the total (cash, strategy allocation against the target bands, share of the largest positions and companies including ETF shares, sectors with look-through, correlation clusters of the holdings, pairwise overlap of held ETFs, company quality and valuation per holding) and the rules it breaks, as findings with limit and value. It composes the existing engine modules; no score, no ranking, no new table.
 - What-if scenarios: purchases (amount or quantity, whole shares), sales (with the planner's tax estimate) and cash changes are applied to the portfolio context in memory; each purchase is checked with the planner's sector and correlation guards and its capital rules (same reason codes). Up to three variants are compared with the current state. Nothing is written, no order.
 - `build_sector_overview` accepts an existing portfolio context.
+- READ tool `get_portfolio_construction` (composition and up to three variants; `detail` adds positions and per-variant compositions). The profile `read` now has 19 tools, `gui` 29, `admin` 31.
+- Web page Portfolio construction: composition panels, variant editor and the comparison without ranking; links from decision support ("Check purchase as scenario") and the planner.
+- Intelligence: the risk context of an analysis has a `construction` section (company share including ETFs against the single-name limit, correlation cluster against the cluster limit, findings naming the security), shown on the analysis page; the model is told to name it as a separate perspective.
+- The tool reference tables also list `get_investment_decision_support`, which was missing.
 
 ### Portfolio Scoping
 - `evaluate_watchlist_candidates`, `suggest_strategy_assignments` and `evaluate_swing_candidates` accept `portfolio_id` like the other portfolio tools; the web passes the depot chosen in the header. Before, they always evaluated all active depots.
+
+### Windows Installer
+- `VIPER-AI-Setup-v1.5.0.exe` (Inno Setup, per user, no administrator rights): private CPython 3.12 runtime and a relocatable virtual environment with VIPER-AI and the extra `web`; installation folder freely chosen, default `C:\tools\Viper-AI`. Start menu entries for start and stop, optional desktop shortcut and start at logon.
+- The installation folder is the runtime root: the installer writes `viper-ai-install.json`, and `runtime_paths` uses that folder when `VIPER_TRADING_ROOT` is not set (order: variable, installation folder, default). The installer reports when the user variable points elsewhere.
+- Update and takeover of an existing pip installation in the same folder: stops the web front end of that installation, refuses while a scheduled task of it runs, saves `data\trading.db` and `scheduler\tasks.json` to `backup\update-<version>-<time>`, replaces only `.venv` and `runtime` and runs `viper-ai tasks deploy` when task definitions exist. Data, private files, logs, backups and settings stay; uninstall removes the program files only.
+- `viper-ai stop` and `POST /api/shutdown` (local only) stop the running web front end.
+- `installer/build-installer.ps1` builds the installer and `SHA256SUMS.txt`; the manually started workflow `release-installer.yml` (actions pinned to commit SHAs) attaches both to a draft release `v<version>-rc`.
+
+### Dependencies
+- No change: the installed dependency set was checked against the OSV database without open findings. Updates outside security fixes stay out of this release.
+
+### Upgrade
+- No database migration. With the installer: run the setup and keep the proposed folder. With pip: upgrade the package, run `viper-ai stop`, start VIPER again, restart running MCP processes and run `viper-ai tasks deploy`.
 
 ## [1.4.3] - 2026-12-17
 

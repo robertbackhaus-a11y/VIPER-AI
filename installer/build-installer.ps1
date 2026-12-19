@@ -101,6 +101,7 @@ $venv = Join-Path $stage ".venv"
 Invoke-Checked $uv @("venv", "--relocatable", "--python", $runtimePython, $venv)
 $venvPython = Join-Path $venv "Scripts\python.exe"
 Invoke-Checked $uv @("pip", "install", "--python", $venvPython, "--link-mode", "copy", "--compile-bytecode", "$($wheel.FullName)[web]")
+Invoke-Checked $uv @("pip", "check", "--python", $venvPython)
 Invoke-Checked $venvPython @("-I", "-c", @"
 import pathlib, viper_ai, viper_ai.web.app, viper_ai.cli
 assert viper_ai.__version__ == '$version', viper_ai.__version__

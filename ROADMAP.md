@@ -126,16 +126,25 @@ nirgends gibt: Anteil der größten 1/5/10 Positionen und Firmen, Korrelationscl
 ETF-Holdings (Summe der kleineren Gewichte gemeinsamer Firmen, gleiche Firmenzuordnung wie `effective_exposure`). Jede Kennzahl mit Datenstand und
 Grund, wenn sie nicht berechenbar ist.
 *Abnahme:* Werte stimmen mit Dashboard, Sektorseite und Einzelwertrisiko überein (Produktionsdatenbank, nur lesend), je Depot und gesamt.
+*Ergebnis (19.12.2026):* `tools/trading/portfolio_construction.py`, `build_composition`; `sector_overview.build_sector_overview` nimmt dafür optional einen
+vorhandenen Portfoliokontext. Geprüft (Produktionsdatenbank und private ETF-Dateien, nur lesend, je Depot und gesamt): Marktwert = Portfoliokontext,
+Sektorgewichte = Sektorseite, größte Firma = Einzelwertrisiko, beide Abgleichsprüfungen der Quellmodule ok.
 
 **P2 – Was-wäre-wenn.** Eine Veränderungsliste (Kauf mit EUR-Betrag oder Stückzahl, Verkauf/Teilverkauf, Cash-Ein-/Auszahlung) wird auf eine Kopie des
 Portfoliokontexts angewendet; danach dieselbe Analyse wie P1 plus die Prüfungen der bestehenden Regeln: `entry_sizing`/`add_sizing`-Grenzen
 (Einzelwert, Swing-Maximum, Ganzzahligkeit), Cash-Reserve, `RiskBook.assess` (Sektor, Korrelation) und `project_strategy_capital_use`. Verkäufe mit der
 Steuerschätzung des Planers. Verstöße werden als Befund mit Grenze und Wert gezeigt, nicht verhindert.
 *Abnahme:* Ein Kauf, den der Planer aus Kapitalgründen ablehnt, zeigt im Szenario denselben Grund; Ist-Zustand bleibt unverändert.
+*Ergebnis (19.12.2026):* `apply_changes` / `build_scenario`; je Kauf zusätzlich die Kapitalregeln des Planers mit seinen Codes
+(`ENTRY_CASH_RESERVE_LIMIT`, `ENTRY_SECURITY_WEIGHT_LIMIT`, `ENTRY_SWING_ALLOCATION_LIMIT`, `ENTRY_INITIAL_WEIGHT_LIMIT`). Geprüft: Die SELL/TRIM- und
+ADD/BUY-Mengen eines Planerlaufs als Szenario ergeben denselben Cash-Endstand wie der Planer; der erste Kauf, den der Planer mit
+`STOPPED_CAPITAL_EXHAUSTED` stoppt, zeigt im Szenario `ENTRY_CASH_RESERVE_LIMIT`. Der Ist-Zustand bleibt unverändert.
 
 **P3 – Variantenvergleich.** Bis drei Szenarien aus P2 nebeneinander gegen den Ist-Zustand: je Kennzahl Wert und Differenz, je Grenze eingehalten oder
 verletzt. Keine Sortierung nach „besser“.
 *Abnahme:* Zwei Varianten mit unterschiedlichem Sektorschwerpunkt zeigen nachvollziehbar unterschiedliche Sektor- und Korrelationsbefunde.
+*Ergebnis (19.12.2026):* `build_portfolio_construction` (Ist-Zustand plus bis drei Varianten in der gegebenen Reihenfolge, Kennzahlen mit Differenz,
+Sektorverschiebung, neue und entfallene Befunde). Geprüft mit einer Halbleiter- und einer defensiven Variante: gegenläufige Sektor- und Clusterwirkung.
 
 **P5 – Web und Intelligence.** Neue Seite „Portfolio-Konstruktion“ (Zusammensetzung, Szenario-Editor, Vergleich) im bestehenden Warm-Paper-Stil, ohne
 Framework; Einstieg aus Planner und Entscheidungsunterstützung (dort ersetzt die Szenario-Projektion das bisherige `NOT_ASSESSED`, wenn der Nutzer einen

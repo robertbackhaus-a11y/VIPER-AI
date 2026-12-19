@@ -305,6 +305,7 @@ def apply_changes(conn: sqlite3.Connection, context: Any, changes: Sequence[Mapp
             value = quantity * price
             strategy_text = str(change.get("strategy") or (current.strategy.value if current is not None else snap.position.strategy.value) or "unknown")
             strategy = StrategyType(strategy_text) if strategy_text in {s.value for s in StrategyType} else StrategyType.UNKNOWN
+            new_qty = held_qty + quantity
             guards = book.assess(sid, value, total)
             book.buy(sid, value)
             total += value
@@ -318,14 +319,24 @@ def apply_changes(conn: sqlite3.Connection, context: Any, changes: Sequence[Mapp
                 long_term += value
             else:
                 allocation_issue = allocation_issue or f"no swing/long_term strategy for {snap.symbol}"
-            new_qty = held_qty + quantity
             exposures[sid] = replace(current, quantity=new_qty, market_value_eur=new_qty * price) if current is not None else PortfolioSecurityExposure(
                 security_id=sid, symbol=snap.symbol, strategy=strategy, quantity=float(quantity), market_value_eur=value, market_price_native=snap.position.current_price_native,
                 market_price_currency=snap.position.current_price_currency, market_price_eur=price, valuation_quality=_quality(as_of=evaluation),
                 strategy_quality=_quality(() if strategy is not StrategyType.UNKNOWN else ("strategy unknown",), evaluation))
-            initial = cfg.sizing.max_initial_swing_weight
+            # the capital rules of the planner's sizing (entry_sizing / add_sizing), with the planner's reason codes; a finding here, never a block
+            policy = cfg.sizing
+            initial = policy.max_initial_swing_weight
             if current is None and strategy is StrategyType.SWING and initial is not None and value / total > initial + _EPS:
-                guards["initial_swing_weight"] = {"status": "ABOVE_LIMIT", "weight_pct": value / total * 100.0, "limit_pct": initial * 100.0}
+                guards["initial_swing_weight"] = {"status": "ABOVE_LIMIT", "reason": "ENTRY_INITIAL_WEIGHT_LIMIT", "weight_pct": value / total * 100.0, "limit_pct": initial * 100.0}
+            if policy.max_security_weight is not None and new_qty * price / total > policy.max_security_weight + _EPS:
+                guards["security_weight"] = {"status": "ABOVE_LIMIT", "reason": "ENTRY_SECURITY_WEIGHT_LIMIT", "weight_pct": new_qty * price / total * 100.0,
+                                             "limit_pct": policy.max_security_weight * 100.0, "basis": "direct position"}
+            if cash is not None and policy.minimum_cash_reserve is not None and cash < policy.minimum_cash_reserve - _EPS:
+                guards["cash_reserve"] = {"status": "BELOW_RESERVE", "reason": "ENTRY_CASH_RESERVE_LIMIT", "cash_after_eur": cash, "reserve_eur": policy.minimum_cash_reserve,
+                                          "external_funding_available": bool(context.external_funding_available)}
+            if strategy is StrategyType.SWING and swing is not None and swing / total > cfg.portfolio.swing_max_pct + _EPS:
+                guards["swing_allocation"] = {"status": "ABOVE_LIMIT", "reason": "ENTRY_SWING_ALLOCATION_LIMIT", "weight_pct": swing / total * 100.0,
+                                              "limit_pct": cfg.portfolio.swing_max_pct * 100.0}
             result.update(applied=True, quantity=quantity, price_eur=price, value_eur=value, strategy=strategy.value, guards=guards)
             continue
         if current is None or held_qty <= 0:
@@ -424,9 +435,12 @@ def build_scenario(conn: sqlite3.Connection, changes: Sequence[Mapping[str, Any]
         base = build_composition(conn, as_of=as_of, context=context, config=cfg, snapshots=snapshots, universe_dir=universe_dir)
     scenario_context, results = apply_changes(conn, context, changes, as_of=as_of, config=cfg, snapshots=snapshots)
     composition = build_composition(conn, as_of=as_of, context=scenario_context, config=cfg, snapshots=snapshots, universe_dir=universe_dir)
-    base_codes = {(f["code"], f["subject"]) for f in base["findings"]}
-    new_findings = [f for f in composition["findings"] if (f["code"], f["subject"]) not in base_codes]
-    resolved = [f for f in base["findings"] if (f["code"], f["subject"]) not in {(x["code"], x["subject"]) for x in composition["findings"]}]
+    def key(finding: Mapping[str, Any]) -> tuple[str, str]:  # a cluster is the same finding when its members change
+        return finding["code"], "" if finding["code"] == "CORRELATION_CLUSTER_ABOVE_LIMIT" else str(finding["subject"])
+
+    base_keys, scenario_keys = {key(f) for f in base["findings"]}, {key(f) for f in composition["findings"]}
+    new_findings = [f for f in composition["findings"] if key(f) not in base_keys]
+    resolved = [f for f in base["findings"] if key(f) not in scenario_keys]
     base_metrics, scenario_metrics = metrics(base), metrics(composition)
     base_sectors, scenario_sectors = _sector_weights(base), _sector_weights(composition)
     return {"name": name, "changes": results, "applied_count": sum(1 for r in results if r["applied"]), "composition": composition,

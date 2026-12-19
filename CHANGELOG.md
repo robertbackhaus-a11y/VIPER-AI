@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Portfolio Construction
+- New read-only module `portfolio_construction.py`: the composition of a depot or the total (cash, strategy allocation against the target bands, share of the largest positions and companies including ETF shares, sectors with look-through, correlation clusters of the holdings, pairwise overlap of held ETFs, company quality and valuation per holding) and the rules it breaks, as findings with limit and value. It composes the existing engine modules; no score, no ranking, no new table.
+- What-if scenarios: purchases (amount or quantity, whole shares), sales (with the planner's tax estimate) and cash changes are applied to the portfolio context in memory; each purchase is checked with the planner's sector and correlation guards and its capital rules (same reason codes). Up to three variants are compared with the current state. Nothing is written, no order.
+- `build_sector_overview` accepts an existing portfolio context.
+
 ### Portfolio Scoping
 - `evaluate_watchlist_candidates`, `suggest_strategy_assignments` and `evaluate_swing_candidates` accept `portfolio_id` like the other portfolio tools; the web passes the depot chosen in the header. Before, they always evaluated all active depots.
 

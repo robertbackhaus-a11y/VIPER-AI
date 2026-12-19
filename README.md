@@ -2,7 +2,7 @@
 
 ![VIPER-AI, local trading assistant](web/static/logo.png)
 
-Version: v1.5.0 — see [CHANGELOG.md](CHANGELOG.md).
+Version: v1.5.1 — see [CHANGELOG.md](CHANGELOG.md).
 
 VIPER-AI is a local, single-user trading and portfolio analysis platform for Windows and Linux. It keeps a portfolio, its transactions,
 market and fundamental data in one SQLite database, evaluates positions and watchlist candidates deterministically, shows everything in a
@@ -31,13 +31,13 @@ write; the model only interprets. VIPER-AI analyses and simulates only: **it nev
 
 ## Release state
 
-- **Current release: v1.5.0** (Portfolio Construction: composition analysis, what-if variants and the Windows installer with a freely chosen installation folder). The v1.5.0 update requires no migration. Install release tags only, never the moving `main` branch.
+- **Current release: v1.5.1** (Candidate Discovery Fix: the discovery history fetcher uses the constant `WATCHLIST_HISTORY_RANGE` that the market-data module exports; before, every symbol raised `AttributeError` and no symbol delivered market data). The v1.5.1 update requires no migration. Install release tags only, never the moving `main` branch.
 - Changes after a release are listed under `[Unreleased]` in the [changelog](CHANGELOG.md).
 - Plan and architecture (in German): [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Installation
 
-**Windows (standard):** `VIPER-AI-Setup-v1.5.0.exe` from the [release page](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
+**Windows (standard):** `VIPER-AI-Setup-v1.5.1.exe` from the [release page](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
 (check it against `SHA256SUMS.txt`). It needs no Python and no administrator rights. The installation folder is freely chosen
 (default `C:\tools\Viper-AI`) and becomes the runtime root: database, logs, scheduler data, backups and the private files live in it.
 The installer brings its own Python runtime and a virtual environment with VIPER-AI and the web front end, creates the start menu entries
@@ -47,7 +47,7 @@ The installer brings its own Python runtime and a virtual environment with VIPER
 
 ```powershell
 py -3.12 -m venv C:\tools\Viper-AI\.venv
-C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.5.0"
+C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.5.1"
 ```
 
 The extra `web` brings the web front end and the reasoning workflow (`fastapi`, `langgraph`, `langgraph-checkpoint-sqlite`). On Linux create the environment with `python3 -m venv` and use `bin/` instead of `Scripts\`. Do not move a pip

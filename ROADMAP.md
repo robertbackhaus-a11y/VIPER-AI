@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-19
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.4.3 (17.12.2026); v1.5.0 zur Release-Abnahme (19.12.2026)
+**Erreicht:** VIPER-AI v1.5.1 (19.12.2026)
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -37,7 +37,8 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.4.1** | **erreicht (17.12.2026)** | Portfolio Capital Allocation Fix: Käufe des Aktionsplans gemeinsam innerhalb von Cash, Reserve und Swing-Maximum; keine neue Engine, keine Datenbankänderung |
 | **v1.4.2** | **erreicht (17.12.2026)** | Deployment- und Portfolio-Scoping-Fix: Deploy-Manifest enthält Portfolio-Scoping- und Portfolio-/Cash-Migrationen, PROD entspricht dem Release-Stand; keine Engine- oder Datenbankänderung |
 | **v1.4.3** | **erreicht (17.12.2026)** | Historical Portfolio Data Completion: Backfill berücksichtigt den letzten Schlusskurs vor einer ersten Transaktion an einem Nichthandelstag, M3b abgeschlossen; keine Änderung der Performanceberechnung, keine Datenbankänderung |
-| **v1.5.0** | **umgesetzt, Release-Abnahme offen (19.12.2026)** | Portfolio Construction: Zusammensetzung, Was-wäre-wenn und Variantenvergleich auf der bestehenden Planungslogik, durchgängiges Depot-Scoping; Abschluss mit Windows-Installer `VIPER-AI-Setup-v1.5.0.exe` ([Abschnitt](#v150--portfolio-construction)) |
+| **v1.5.0** | **erreicht (19.12.2026)** | Portfolio Construction: Zusammensetzung, Was-wäre-wenn und Variantenvergleich auf der bestehenden Planungslogik, durchgängiges Depot-Scoping; Abschluss mit Windows-Installer `VIPER-AI-Setup-v1.5.0.exe` ([Abschnitt](#v150--portfolio-construction)) |
+| **v1.5.1** | **erreicht (19.12.2026)** | Candidate-Discovery-Fix: der History-Fetcher verwendet `WATCHLIST_HISTORY_RANGE`; Regressionstest; keine Engine-, Datenbank- oder Scheduleränderung |
 | **v1.6.0** | **geplant** | Investment Monitoring (Konkretisierung nach v1.5.0) |
 | **v1.7.0** | **geplant** | Investment Review (Konkretisierung nach v1.6.0) |
 

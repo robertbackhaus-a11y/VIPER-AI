@@ -65,7 +65,7 @@ def make_yahoo_fetcher(market_data, *, today: str, delay: float, cache_dir: Opti
             if path.exists():
                 stats["cache_hits"] += 1
                 return json.loads(path.read_text(encoding="utf-8"))
-        chart = market_data.yahoo_chart(symbol, market_data.HISTORY_RANGE)
+        chart = market_data.yahoo_chart(symbol, market_data.WATCHLIST_HISTORY_RANGE)
         time.sleep(delay)
         if chart is None:
             stats["failed"] += 1

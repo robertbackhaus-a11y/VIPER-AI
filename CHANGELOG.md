@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-19
+
+### Candidate Discovery Fix
+- The candidate-discovery history fetcher asked `tools/trading/Backfill-TradingMarketData.py` for the constant `HISTORY_RANGE`, which that module no longer exports (it defines `WATCHLIST_HISTORY_RANGE`). Every symbol therefore raised `AttributeError`, no symbol delivered market data and the run ended failed, leaving the previous report untouched. The fetcher now uses the exported constant; the requested history window is unchanged (2y), so the selection strategy is not affected.
+- Regression test in `tests/`: the fetcher requests the history with a constant that the market-data module actually exports, and every `market_data` constant the fetcher uses exists.
+
+### Upgrade
+- Regular package update from v1.5.0. No database migration and no scheduler change. Restart the local web process and running MCP processes after updating.
+
 ## [1.5.0] - 2026-12-19
 
 ### Portfolio Construction

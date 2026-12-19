@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import signal
 import time
 from datetime import datetime
 from pathlib import Path
@@ -189,6 +190,12 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         db, ollama = await asyncio.gather(state.engine.read("database_status"), ollama_status(state.settings))
         return as_json({"version": version(), "database": db, "ollama": ollama, "db_path": state.engine.db_path,
                         "warnings": state.warnings + [w for w in settings_mod.runtime_warnings(state.settings) if "MCP-Server" not in w] + private_files_warning(state)})
+
+    @app.post("/api/shutdown")
+    async def shutdown():
+        """Stop this server (``viper-ai stop``, the installer before an update): the same graceful shutdown as Ctrl+C.  A write, so local requests only."""
+        asyncio.get_running_loop().call_later(0.3, signal.raise_signal, signal.SIGINT)
+        return {"ok": True, "stopping": True}
 
     # -- portfolio (engine module portfolio_history) -----------------------------------------------------------------------------------
     @app.get("/api/portfolio")

@@ -262,7 +262,8 @@ class WindowsBackend:
         self._ps(f"Start-ScheduledTask -TaskName {_quote(name)}")
 
     def environment_problem(self, root: Path, default_root: Path) -> Optional[str]:
-        """The tasks run with the user's environment: their runtime root must be the one deployed for."""
+        """The tasks run with the user's environment: their runtime root must be the one deployed for (``default_root``: the root of this installation without
+        ``VIPER_TRADING_ROOT``)."""
         try:
             import winreg
 

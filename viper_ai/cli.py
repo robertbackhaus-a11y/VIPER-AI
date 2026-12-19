@@ -198,6 +198,31 @@ def _print_tasks(manager) -> None:
         print("gelöscht: " + ", ".join(deleted) + " (viper-ai tasks restore <task>)")
 
 
+def stop(port: int, wait_s: float = 20.0) -> int:
+    """``viper-ai stop``: ask the web front end on ``port`` to shut down and wait until it no longer answers (exit code 1 if it still does)."""
+    import time
+    import urllib.request
+
+    from .web.__main__ import HOST, running
+
+    if not running(port):
+        print(f"VIPER-AI läuft nicht auf http://{HOST}:{port}/")
+        return 0
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"http://{HOST}:{port}/api/shutdown", data=b"{}", method="POST",
+                                                      headers={"Content-Type": "application/json"}), timeout=5).read()
+    except OSError:
+        pass  # the server may close the connection while it stops
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        if not running(port):
+            print("VIPER-AI beendet")
+            return 0
+        time.sleep(0.5)
+    print(f"VIPER-AI antwortet noch auf http://{HOST}:{port}/", file=sys.stderr)
+    return 1
+
+
 def tasks_command(args: argparse.Namespace) -> int:
     from .tasks.manager import TaskManager
 
@@ -271,6 +296,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sub.add_parser("paths", help="show the package folders and the runtime folders the installation uses")
     starting = sub.add_parser("start", help="start the web front end in the background (no console window) and open the browser")
     starting.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    stopping = sub.add_parser("stop", help="stop the running web front end (for example before an update)")
+    stopping.add_argument("--port", type=int, default=8765, help="port of the web front end (default 8765)")
     run = sub.add_parser("run", help="run one script of the package with its own arguments, e.g. viper-ai run Audit-TradingDataQuality.py --help")
     run.add_argument("script", help="file name of the script in viper_ai.app (e.g. Manage-TradingCapitalState.py)")
     run.add_argument("args", nargs=argparse.REMAINDER, help="arguments passed to the script unchanged")
@@ -319,7 +346,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"package:          {PACKAGE_DIR}")
         print(f"app scripts:      {APP_DIR}")
         print(f"mcp server:       {MCP_DIR / 'server.py'}")
-        print(f"trading root:     {root}  (environment variable {paths.TRADING_ROOT_ENV})")
+        print(f"trading root:     {root}  (environment variable {paths.TRADING_ROOT_ENV}, else {'the installation folder' if paths.installation_root() else 'the default'})")
         print(f"database:         {db}  ({'exists' if db.is_file() else 'NOT FOUND'}; scripts: unless --db / --db-path is given)")
         if explicit:
             print(f"TRADING_DB_PATH:  {explicit}  (used by viper-ai-mcp instead of the database above)")
@@ -332,6 +359,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     if args.command == "start":
         return _start_detached(["--no-browser"] if args.no_browser else [])
+    if args.command == "stop":
+        return stop(args.port)
     if args.command == "tasks":
         try:
             return tasks_command(args)

@@ -12,7 +12,8 @@ Two layouts run the same code:
 
 The trading root is ``C:\\tools\\Viper-AI`` on Windows and ``$XDG_DATA_HOME/viper-ai`` (``~/.local/share/viper-ai``) elsewhere, unless the environment variable
 ``VIPER_TRADING_ROOT`` names another folder (it must be absolute: a relative root would depend on the working directory of whoever starts a script, for example the
-scheduler).  This module is the only place that knows the default: the web front end, the MCP server, the
+scheduler).  An installation made by the Windows installer is its own root: the installer writes the marker ``viper-ai-install.json`` into the chosen folder, next to
+its ``.venv``, and every process of that environment (web, MCP server, scheduled tasks, scripts) finds it through ``sys.prefix``; ``VIPER_TRADING_ROOT`` still wins.  This module is the only place that knows the default: the web front end, the MCP server, the
 scheduled tasks and every script derive their paths from it.  Every default runtime path is derived from the root: the database ``<root>\\data\\trading.db``
 (:func:`default_db_path`), the data folder with reports and caches (:func:`data_dir`) and the logs (:func:`logs_dir`).  An explicit ``--db`` / ``--db-path`` of a script,
 ``TRADING_DB_PATH`` of the MCP server and a path saved in the web settings always win over the default.  The task definitions edited in VIPER live in
@@ -22,10 +23,12 @@ scheduled tasks and every script derive their paths from it.  Every default runt
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 
 TRADING_ROOT_ENV = "VIPER_TRADING_ROOT"
+INSTALL_MARKER = "viper-ai-install.json"  # written by the Windows installer into the installation folder (= the runtime root)
 IS_WINDOWS = os.name == "nt"
 WINDOWS_DEFAULT_ROOT = r"C:\tools\Viper-AI"
 
@@ -46,11 +49,22 @@ PACKAGED_UNIVERSE = CODE_DIR / "universe"
 PACKAGE_NAME = "viper_ai"
 
 
+def installation_root() -> Optional[Path]:
+    """The folder of an installer installation this interpreter belongs to (``<folder>\\.venv`` with ``<folder>\\viper-ai-install.json``), else ``None``."""
+    folder = Path(sys.prefix).resolve().parent
+    return folder if (folder / INSTALL_MARKER).is_file() else None
+
+
+def root_without_environment() -> Path:
+    """The root a process of this installation uses when ``VIPER_TRADING_ROOT`` is not set: the installer folder, else the default."""
+    return installation_root() or DEFAULT_TRADING_ROOT
+
+
 def trading_root() -> Path:
     """The runtime root (database, logs, scheduler, private files)."""
     configured = os.environ.get(TRADING_ROOT_ENV, "").strip()
     if not configured:
-        return DEFAULT_TRADING_ROOT
+        return root_without_environment()
     root = Path(configured)
     if not root.is_absolute():
         raise ValueError(f"{TRADING_ROOT_ENV} must be an absolute path, got {configured!r}")

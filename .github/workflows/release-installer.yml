@@ -1,0 +1,86 @@
+name: Release installer candidate
+
+# Builds VIPER-AI-Setup-v<version>.exe with installer/build-installer.ps1 and attaches it with SHA256SUMS.txt to a draft release
+# v<version>-rc. Started by hand only; the draft is published after the release acceptance.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without a leading v (for example 1.5.0)
+        required: true
+        type: string
+      ref:
+        description: Commit SHA or approved branch to build
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-candidate-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build installer candidate
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress --yes
+
+      - name: Build installer
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must use X.Y.Z.' }
+          $projectVersion = python -c "import re,pathlib; print(re.search(r'__version__ = .([0-9a-z.]+).', pathlib.Path('viper_ai/__init__.py').read_text(encoding='utf-8')).group(1))"
+          if ($projectVersion -ne $env:VERSION) { throw "viper_ai version $projectVersion does not match requested $env:VERSION." }
+          $python = python -c "import sys; print(sys.base_prefix)"
+          .\installer\build-installer.ps1 -PythonHome $python -OutputDir (Join-Path $env:GITHUB_WORKSPACE 'release')
+          $sums = Get-Content -LiteralPath 'release/SHA256SUMS.txt' -Raw
+          if ($sums -notmatch [regex]::Escape("VIPER-AI-Setup-v$env:VERSION.exe")) { throw 'SHA256SUMS.txt does not describe the installer.' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VIPER-AI-Setup-v${{ inputs.version }}
+          path: |
+            release/VIPER-AI-Setup-v${{ inputs.version }}.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create or update draft release candidate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REF: ${{ inputs.ref }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "v$env:VERSION-rc"
+          $assets = @("release/VIPER-AI-Setup-v$env:VERSION.exe", 'release/SHA256SUMS.txt')
+          gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --target $env:REF --draft --title "VIPER-AI $tag" --notes 'Installer release candidate awaiting acceptance.'
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed.' }

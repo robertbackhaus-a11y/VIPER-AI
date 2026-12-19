@@ -101,7 +101,7 @@ class TaskManager:
     def problems(self) -> list[str]:
         out = []
         if self.check_environment:
-            problem = self.backend.environment_problem(self.root, self.paths.default_trading_root())
+            problem = self.backend.environment_problem(self.root, self.paths.root_without_environment())
             if problem:
                 out.append(problem)
         for name in ("Run-TradingTask.py", *sorted({t.script for t in self.definitions()})):

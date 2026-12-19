@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Portfolio Scoping
+- `evaluate_watchlist_candidates`, `suggest_strategy_assignments` and `evaluate_swing_candidates` accept `portfolio_id` like the other portfolio tools; the web passes the depot chosen in the header. Before, they always evaluated all active depots.
+
 ## [1.4.3] - 2026-12-17
 
 ### Historical Portfolio Data Completion

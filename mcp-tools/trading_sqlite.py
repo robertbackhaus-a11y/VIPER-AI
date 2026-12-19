@@ -694,7 +694,8 @@ class Tools:
         - foreign key mode
         - busy timeout
         - portfolios: the depots (id, name, active, default, transaction and open-position count); their id is the
-          portfolio_id of the portfolio tools (run_trading_orchestrator, get_sector_overview, get_effective_exposure)
+          portfolio_id of the portfolio tools (run_trading_orchestrator, get_sector_overview, get_effective_exposure, the watchlist,
+          candidate and strategy tools)
         """
 
         return await asyncio.to_thread(self._database_status_sync)
@@ -831,9 +832,9 @@ class Tools:
         finally:
             conn.close()
 
-    def _evaluate_swing_candidates_sync(self) -> list[dict]:
+    def _evaluate_swing_candidates_sync(self, portfolio_id: int | None = None) -> list[dict]:
         promotion = self._load_runtime_trading_module("swing_promotion")
-        conn = self._readonly_import_connection(self.valves.database_path)
+        conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
         try:
             return [item.primitive() for item in promotion.evaluate_swing_candidates(conn)]
         finally:
@@ -870,10 +871,13 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "evaluate_swing_candidate", "error": "PROMOTION_EVALUATION_FAILED", "message": str(exc)}
 
-    async def evaluate_swing_candidates(self) -> dict:
-        """Read-only evaluation of zero-position generic WATCH securities."""
+    async def evaluate_swing_candidates(self, portfolio_id: int | None = None) -> dict:
+        """Read-only evaluation of zero-position generic WATCH securities.
+
+        portfolio_id: one depot (its strategies and positions); omitted = all active depots.
+        """
         try:
-            decisions = await asyncio.to_thread(self._evaluate_swing_candidates_sync)
+            decisions = await asyncio.to_thread(self._evaluate_swing_candidates_sync, portfolio_id)
             counts = {"PROMOTE": 0, "KEEP_WATCHING": 0, "REJECT": 0, "DATA_INSUFFICIENT": 0}
             for decision in decisions:
                 counts[decision["recommendation"]] += 1
@@ -914,23 +918,23 @@ class Tools:
     # Strategy suggestion & candidate decision (read-only)
     # ============================================================
 
-    def _suggest_strategy_assignments_sync(self, as_of: str | None) -> list[dict]:
+    def _suggest_strategy_assignments_sync(self, as_of: str | None, portfolio_id: int | None = None) -> list[dict]:
         suggestion = self._load_runtime_trading_module("strategy_suggestion")
-        conn = self._readonly_import_connection(self.valves.database_path)
+        conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
         try:
             return [item.primitive() for item in suggestion.suggest_strategy_assignments(conn, as_of=as_of)]
         finally:
             conn.close()
 
-    def _evaluate_watchlist_candidates_sync(self, as_of: str | None) -> list[dict]:
+    def _evaluate_watchlist_candidates_sync(self, as_of: str | None, portfolio_id: int | None = None) -> list[dict]:
         decision = self._load_runtime_trading_module("candidate_decision")
-        conn = self._readonly_import_connection(self.valves.database_path)
+        conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
         try:
             return [item.primitive() for item in decision.evaluate_watchlist_candidates(conn, as_of=as_of)]
         finally:
             conn.close()
 
-    async def suggest_strategy_assignments(self, as_of: str | None = None) -> dict:
+    async def suggest_strategy_assignments(self, as_of: str | None = None, portfolio_id: int | None = None) -> dict:
         """Read-only swing/long_term/unknown strategy suggestion per WATCH entry.
 
         Only covers watchlist entries that currently have no active
@@ -940,9 +944,10 @@ class Tools:
         delegates entirely to the existing strategy_suggestion.py module; no
         suggestion logic lives in this tool. Current evaluation is used when
         as_of is omitted.
+        portfolio_id: one depot (its strategy assignments); omitted = all active depots.
         """
         try:
-            suggestions = await asyncio.to_thread(self._suggest_strategy_assignments_sync, as_of)
+            suggestions = await asyncio.to_thread(self._suggest_strategy_assignments_sync, as_of, portfolio_id)
             counts = {"swing": 0, "long_term": 0, "unknown": 0}
             for item in suggestions:
                 counts[item["suggested_strategy"]] += 1
@@ -950,7 +955,7 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "suggest_strategy_assignments", "error": "STRATEGY_SUGGESTION_FAILED", "message": str(exc)}
 
-    async def evaluate_watchlist_candidates(self, as_of: str | None = None) -> dict:
+    async def evaluate_watchlist_candidates(self, as_of: str | None = None, portfolio_id: int | None = None) -> dict:
         """Read-only BUY/WATCH/DEFERRED/INSUFFICIENT_DATA status per WATCH entry.
 
         Combines analytics score/quality, active strategy assignment, open
@@ -959,9 +964,10 @@ class Tools:
         candidate_decision.py module; no decision logic lives in this tool.
         Never opens a Swing campaign, never persists a decision, never places
         an order. Current evaluation is used when as_of is omitted.
+        portfolio_id: one depot (its positions, cash, strategies and campaigns); omitted = all active depots consolidated.
         """
         try:
-            decisions = await asyncio.to_thread(self._evaluate_watchlist_candidates_sync, as_of)
+            decisions = await asyncio.to_thread(self._evaluate_watchlist_candidates_sync, as_of, portfolio_id)
             counts = {"BUY": 0, "WATCH": 0, "DEFERRED": 0, "INSUFFICIENT_DATA": 0}
             for item in decisions:
                 counts[item["decision_status"]] += 1

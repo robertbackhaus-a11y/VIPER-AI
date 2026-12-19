@@ -115,6 +115,9 @@ Reihenfolge nach Freigabe vom 19.12.2026: P4, P1, P2, P3, P5, P6, P7, P8.
 **P4 – Durchgängiges Depot-Scoping.** `portfolio_id` für `evaluate_watchlist_candidates`, `suggest_strategy_assignments` und `evaluate_swing_candidates`
 (gleiche Konvention wie die übrigen Werkzeuge); P1–P3 von Anfang an über `portfolio_scope.scope`. Gezielte Prüfung, dass Einzeldepot und `Gesamt`
 konsistent sind (Summe der Depots = Gesamt bei Wert und Cash).
+*Ergebnis (19.12.2026):* `evaluate_watchlist_candidates`, `suggest_strategy_assignments` und `evaluate_swing_candidates` nehmen `portfolio_id`
+(Web setzt es aus dem Depotwähler). Geprüft auf der Produktionsdatenbank (nur lesend): Summe der Depots = Gesamt bei Marktwert und Cash; alle drei
+Werkzeuge antworten je Depot und gesamt.
 
 **P1 – Zusammensetzungsanalyse (Engine, rein lesend).** Neues schlankes Modul `portfolio_construction.py`, das nur bestehende Bausteine zusammensetzt:
 `build_portfolio_context`, `capital_state`, `effective_exposure`, `sector_overview`, `portfolio_risk.return_correlation` (Paare der gehaltenen

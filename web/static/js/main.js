@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Router of the single page: #/<page>[/<argument>] loads js/<module>.js and calls its render(target, argument).
 
-import { disposeCharts, el, failure, get, loading, portfolioId, setPortfolioId } from "./core.js";
+import { disposeCharts, el, failure, get, loading, portfolioId, post, setPortfolioId } from "./core.js";
 
 const ROUTES = {
   dashboard: "dashboard",
@@ -96,6 +96,15 @@ document.getElementById("menu").addEventListener("click", () => {
 });
 window.addEventListener("viper:status", status); // the settings page asks for a new check after saving
 window.addEventListener("hashchange", route);
+// Stop: the same shutdown as viper-ai stop (POST /api/shutdown). Only this web process ends; scheduled tasks and running data jobs are separate processes.
+document.getElementById("app-stop").addEventListener("click", async (event) => {
+  if (!confirm("VIPER-AI beenden? Geplante Aufgaben und laufende Datenjobs der Windows-Aufgabenplanung laufen weiter.")) return;
+  const button = event.currentTarget;
+  button.disabled = true; button.textContent = "Stoppt …";
+  try { await post("/api/shutdown"); } catch (error) { button.disabled = false; button.textContent = "Stop"; alert(`Beenden fehlgeschlagen: ${error.message || error}`); return; }
+  document.body.append(el("div", { class: "app-stopped", role: "status" },
+    el("div", {}, el("strong", {}, "VIPER-AI wurde beendet."), el("p", {}, "Dieses Fenster kann geschlossen werden. Neu starten über das Startmenü (VIPER-AI) oder viper-ai start."))));
+});
 depots().finally(route);
 status();
 setInterval(status, 300000);

@@ -85,7 +85,7 @@ saved in the settings wins. `viper-ai paths` shows the folders in use.
 |---|---|
 | `viper-ai` | `--version`, `list` (all commands), `paths`, `run <Script.py> [args]` |
 | `viper-ai-start` / `viper-ai start` | standard start: VIPER in the browser, no console window; a running VIPER is reused |
-| `viper-ai stop` | stop the running web front end (`--port`) |
+| `viper-ai stop` | stop the running web front end (`--port`); the same as the Stop button in the web header |
 | `viper-ai-web` | the same with a console (`--port`, `--db`, `--no-browser`) |
 | `viper-ai-mcp` | MCP server over stdio |
 | `viper-ai-orchestrator` | portfolio-wide read-only report |

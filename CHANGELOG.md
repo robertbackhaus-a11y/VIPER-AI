@@ -20,7 +20,7 @@
 - `VIPER-AI-Setup-v1.5.0.exe` (Inno Setup, per user, no administrator rights): private CPython 3.12 runtime and a relocatable virtual environment with VIPER-AI and the extra `web`; installation folder freely chosen, default `C:\tools\Viper-AI`. Start menu entries for start and stop, optional desktop shortcut and start at logon.
 - The installation folder is the runtime root: the installer writes `viper-ai-install.json`, and `runtime_paths` uses that folder when `VIPER_TRADING_ROOT` is not set (order: variable, installation folder, default). The installer reports when the user variable points elsewhere.
 - Update and takeover of an existing pip installation in the same folder: stops the web front end of that installation, refuses while a scheduled task of it runs, saves `data\trading.db` and `scheduler\tasks.json` to `backup\update-<version>-<time>`, replaces only `.venv` and `runtime` and runs `viper-ai tasks deploy` when task definitions exist. Data, private files, logs, backups and settings stay; uninstall removes the program files only.
-- `viper-ai stop` and `POST /api/shutdown` (local only) stop the running web front end.
+- `viper-ai stop` and `POST /api/shutdown` (local only) stop the running web front end; the web header has a Stop button next to the gear that uses the same request and then shows "VIPER-AI wurde beendet". Scheduled tasks and running data jobs are not affected.
 - `installer/build-installer.ps1` builds the installer and `SHA256SUMS.txt`; the manually started workflow `release-installer.yml` (actions pinned to commit SHAs) attaches both to a draft release `v<version>-rc`.
 
 ### Dependencies

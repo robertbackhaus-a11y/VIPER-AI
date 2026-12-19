@@ -1,13 +1,13 @@
 # VIPER-AI – Roadmap
 
-**Stand:** 2026-12-17
+**Stand:** 2026-12-19
 **Ausgangspunkt:** VIPER-AI v0.6.0
 **Erreicht:** VIPER-AI v1.4.3 (17.12.2026)
-**Ziel:** Eigenständige lokale Trading- und Analyseplattform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung.
+**Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
-Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen; offene Punkte stehen unter
-[Nach v1.0.0](#nach-v100).
+Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen, mit v1.4.3 auch M3b. Nächster Meilenstein:
+[v1.5.0 – Portfolio Construction](#v150--portfolio-construction); offene Punkte außerhalb davon stehen unter [Nach v1.0.0](#nach-v100).
 
 ## Status
 
@@ -37,13 +37,15 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.4.1** | **erreicht (17.12.2026)** | Portfolio Capital Allocation Fix: Käufe des Aktionsplans gemeinsam innerhalb von Cash, Reserve und Swing-Maximum; keine neue Engine, keine Datenbankänderung |
 | **v1.4.2** | **erreicht (17.12.2026)** | Deployment- und Portfolio-Scoping-Fix: Deploy-Manifest enthält Portfolio-Scoping- und Portfolio-/Cash-Migrationen, PROD entspricht dem Release-Stand; keine Engine- oder Datenbankänderung |
 | **v1.4.3** | **erreicht (17.12.2026)** | Historical Portfolio Data Completion: Backfill berücksichtigt den letzten Schlusskurs vor einer ersten Transaktion an einem Nichthandelstag, M3b abgeschlossen; keine Änderung der Performanceberechnung, keine Datenbankänderung |
-| **v1.5.0** | **geplant** | Portfolio Construction |
-| **v1.6.0** | **geplant** | Investment Monitoring |
-| **v1.7.0** | **geplant** | Investment Review |
+| **v1.5.0** | **geplant, konkretisiert (19.12.2026)** | Portfolio Construction: Zusammensetzung, Was-wäre-wenn und Variantenvergleich auf der bestehenden Planungslogik, durchgängiges Depot-Scoping; Abschluss mit Windows-Installer `VIPER-AI-Setup-v1.5.0.exe` ([Abschnitt](#v150--portfolio-construction)) |
+| **v1.6.0** | **geplant** | Investment Monitoring (Konkretisierung nach v1.5.0) |
+| **v1.7.0** | **geplant** | Investment Review (Konkretisierung nach v1.6.0) |
 
 ## Leitlinien
 
-- VIPER bleibt eigenständig; keine Laufzeitabhängigkeit von REAPER-AI.
+- VIPER ist eine Investment Decision Support Platform, kein autonomer Trader: keine automatische Orderausführung, keine künstlichen
+  Gesamtscores, keine zweite Bewertungsengine. Deterministische Befunde und LLM-Interpretation bleiben getrennt.
+- VIPER bleibt eigenständig; keine Laufzeitabhängigkeit von REAPER-AI. REAPER-AI dient nur als technische Referenz (Warm Paper, Installer).
 - Bestehende Trading-Engine, SQLite-Daten und bewährte Scheduler-Funktionen wiederverwenden.
 - Parqet dient als Referenz für Portfolioübersichten, nicht als Vorlage für einen vollständigen Nachbau.
 - Reasoning und Prozessarchitektur werden für Trading entwickelt, nicht aus REAPER übernommen.
@@ -53,9 +55,152 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 
 ## Geplante funktionale Folge
 
-Die Release-Reihenfolge richtet sich nach den fachlichen Abhängigkeiten: v1.3.0 macht zuerst die bereits vorhandene fundamentale Datenbasis und ihre Grenzen nachvollziehbar. v1.3.1 modernisiert anschließend ausschließlich deren Darstellung. Die späteren Releases bauen auf den belegbaren Daten- und Trendbefunden auf; sie führen weder eine neue Engine noch eine automatische Orderausführung ein.
+Die Release-Reihenfolge richtet sich nach den fachlichen Abhängigkeiten. v1.3.0 bis v1.4.3 haben die Datenbasis (Fundamentals, Bewertung,
+vollständige Depothistorie), die getrennten Entscheidungsperspektiven und die gemeinsame Kapitalplanung geschaffen. Darauf baut auf:
 
-## Etappen
+1. **v1.5.0 Portfolio Construction:** Wie ist das Depot zusammengesetzt, und wie verändert eine geplante Umschichtung Konzentration, Sektoren,
+   Korrelation, ETF-Überschneidung, Cash und Strategie-Allokation? Abschluss: Windows-Installer.
+2. **v1.6.0 Investment Monitoring:** laufende Überwachung der Positionen und Thesen gegen die in v1.5.0 sichtbar gemachten Grenzen.
+3. **v1.7.0 Investment Review:** rückblickende Auswertung von Entscheidungen, Thesen und tatsächlichen Transaktionen.
+
+Kein Release führt eine neue Bewertungsengine, einen Gesamtscore oder eine automatische Orderausführung ein.
+
+## v1.5.0 – Portfolio Construction
+
+**Ziel:** Die Zusammensetzung eines Depots (oder des Gesamtportfolios) nachvollziehbar analysieren und geplante Veränderungen vor einer
+Entscheidung durchspielen: Unternehmensqualität, Bewertung, verfügbares Cash, bestehende Positionen, Konzentration, Sektoren, Korrelation und
+ETF-Überschneidungen. Ergebnis sind getrennte, belegte Befunde je Perspektive, keine Rangfolge, kein Gesamtscore, keine Order.
+
+### Bestandsaufnahme (19.12.2026, Stand v1.4.3)
+
+Vorhanden und wiederzuverwenden (keine Neuimplementierung):
+
+| Fachfunktion | Modul (`tools/trading/`) | Stand und Grenze für Portfolio Construction |
+|---|---|---|
+| Depotwert, Positionen, Gewichte, Strategie-Allokation | `analysis_engine.build_portfolio_context`, `portfolio_context.py` | vollständig; Long-Term/Swing gegen `PortfolioTargetConfig` (60–70 % / 30–40 %), `project_strategy_capital_use` projiziert einen Betrag auf die Strategiegewichte |
+| Kapitalzustand, Cash, Reserve, externe Finanzierung | `capital_state.py`, `SizingPolicyConfig` | vollständig, je Depot und gesamt |
+| Gemeinsame Kapitalplanung (SELL/TRIM → ADD → BUY) | `portfolio_action_planner.py`, `entry_sizing.py`, `add_sizing.py` | vollständig, aber nur für Signale der Engine; ein vom Nutzer gewählter Betrag oder Verkauf ist nicht vorgesehen |
+| Sektor- und Korrelationsgrenze | `portfolio_risk.py` (`RiskBook.assess`, `return_correlation`) | nur als Guard je Kauf im Planer; keine Sicht auf die Korrelation der gehaltenen Positionen untereinander |
+| Einzelwertrisiko inkl. ETF-Anteilen | `effective_exposure.py`, `single_name_exposure.py` | vollständig; zählt Firmen mit direktem und ETF-Anteil, aber keine Überschneidung zwischen zwei ETFs |
+| Sektoren mit ETF-Durchschau | `sector_overview.py`, `etf_lookthrough.py`, `etf_holdings.py` | vollständig für den Ist-Zustand; keine Projektion einer Veränderung |
+| Unternehmensqualität und Bewertung | `analysis_engine.build_analysis_snapshot`, `valuation_metrics.py` | vollständig je Wertpapier |
+| Getrennte Entscheidungsperspektiven | `investment_decision_support.py` (Seite Entscheidungsunterstützung) | bis fünf Wertpapiere; `sector_correlation_projection` bewusst `NOT_ASSESSED`, weil kein Betrag vorgegeben wird |
+| Depot-Scoping | `portfolio_scope.py` (TEMP-Views je Verbindung), Web-Header `X-Viper-Portfolio` | Web durchgängig; MCP: `evaluate_watchlist_candidates`, `suggest_strategy_assignments` und `evaluate_swing_candidates` haben kein `portfolio_id` und rechnen immer gesamt |
+| Intelligence | `viper_reasoning.py`, `analysis_store.py` | Fälle tragen Engine-Kontext und die drei Perspektiven, aber keinen Zusammensetzungskontext des Depots |
+
+Tatsächlich fehlend:
+
+1. Eine zusammenhängende Sicht auf die **Zusammensetzung** eines Depots: Konzentration (größte Positionen und Firmen nach effektivem Anteil),
+   Korrelationscluster der gehaltenen Positionen, paarweise **ETF-Überschneidung**, Cash-Anteil, Strategie-Allokation gegen Zielbänder sowie
+   Qualitäts- und Bewertungslage je Position, mit ausgewiesenen Datenlücken.
+2. **Was-wäre-wenn**: die Wirkung einer vom Nutzer angegebenen Veränderung (Kauf mit Betrag, Verkauf/Teilverkauf, Cash-Änderung) auf diese Kennzahlen
+   und auf die bestehenden Grenzen (Cash-Reserve, Swing-Maximum, Einzelwert-, Sektor- und Korrelationsgrenze).
+3. **Variantenvergleich**: zwei bis drei solcher Veränderungen nebeneinander gegen den Ist-Zustand, ohne Rangfolge.
+4. Depot-Scoping der drei genannten MCP-Werkzeuge.
+5. Integration in Web, Chat (READ-Werkzeug) und Intelligence.
+6. Windows-Installer.
+
+### Abgrenzung
+
+- Keine neue Bewertungsengine, kein Gesamtscore, keine automatische Rangfolge, keine Optimierung (kein Mean-Variance, keine Zielgewichte aus einem
+  Algorithmus), keine automatische Orderausführung, keine Buchung aus einem Szenario.
+- Szenarien sind Rechnungen im Speicher; sie werden nicht in der Datenbank gespeichert (Bedarf erst mit v1.6.0/v1.7.0 prüfen).
+- Keine neue Tabelle und keine Migration, solange kein nachgewiesener Bedarf besteht.
+- Grenzen und Zielbänder bleiben die vorhandenen aus `strategy_config.py`; v1.5.0 macht sie sichtbar, ändert sie nicht.
+
+### Arbeitspakete (sequenziell)
+
+Reihenfolge nach Freigabe vom 19.12.2026: P4, P1, P2, P3, P5, P6, P7, P8.
+
+**P4 – Durchgängiges Depot-Scoping.** `portfolio_id` für `evaluate_watchlist_candidates`, `suggest_strategy_assignments` und `evaluate_swing_candidates`
+(gleiche Konvention wie die übrigen Werkzeuge); P1–P3 von Anfang an über `portfolio_scope.scope`. Gezielte Prüfung, dass Einzeldepot und `Gesamt`
+konsistent sind (Summe der Depots = Gesamt bei Wert und Cash).
+
+**P1 – Zusammensetzungsanalyse (Engine, rein lesend).** Neues schlankes Modul `portfolio_construction.py`, das nur bestehende Bausteine zusammensetzt:
+`build_portfolio_context`, `capital_state`, `effective_exposure`, `sector_overview`, `portfolio_risk.return_correlation` (Paare der gehaltenen
+Positionen, gleiche Schwelle und Mindesthistorie wie der Guard) und `build_analysis_snapshot` je Position. Neu berechnet werden nur Kennzahlen, die es
+nirgends gibt: Anteil der größten 1/5/10 Positionen und Firmen, Korrelationscluster der Bestände, paarweise ETF-Überschneidung aus den gespeicherten
+ETF-Holdings (Summe der kleineren Gewichte gemeinsamer Firmen, gleiche Firmenzuordnung wie `effective_exposure`). Jede Kennzahl mit Datenstand und
+Grund, wenn sie nicht berechenbar ist.
+*Abnahme:* Werte stimmen mit Dashboard, Sektorseite und Einzelwertrisiko überein (Produktionsdatenbank, nur lesend), je Depot und gesamt.
+
+**P2 – Was-wäre-wenn.** Eine Veränderungsliste (Kauf mit EUR-Betrag oder Stückzahl, Verkauf/Teilverkauf, Cash-Ein-/Auszahlung) wird auf eine Kopie des
+Portfoliokontexts angewendet; danach dieselbe Analyse wie P1 plus die Prüfungen der bestehenden Regeln: `entry_sizing`/`add_sizing`-Grenzen
+(Einzelwert, Swing-Maximum, Ganzzahligkeit), Cash-Reserve, `RiskBook.assess` (Sektor, Korrelation) und `project_strategy_capital_use`. Verkäufe mit der
+Steuerschätzung des Planers. Verstöße werden als Befund mit Grenze und Wert gezeigt, nicht verhindert.
+*Abnahme:* Ein Kauf, den der Planer aus Kapitalgründen ablehnt, zeigt im Szenario denselben Grund; Ist-Zustand bleibt unverändert.
+
+**P3 – Variantenvergleich.** Bis drei Szenarien aus P2 nebeneinander gegen den Ist-Zustand: je Kennzahl Wert und Differenz, je Grenze eingehalten oder
+verletzt. Keine Sortierung nach „besser“.
+*Abnahme:* Zwei Varianten mit unterschiedlichem Sektorschwerpunkt zeigen nachvollziehbar unterschiedliche Sektor- und Korrelationsbefunde.
+
+**P5 – Web und Intelligence.** Neue Seite „Portfolio-Konstruktion“ (Zusammensetzung, Szenario-Editor, Vergleich) im bestehenden Warm-Paper-Stil, ohne
+Framework; Einstieg aus Planner und Entscheidungsunterstützung (dort ersetzt die Szenario-Projektion das bisherige `NOT_ASSESSED`, wenn der Nutzer einen
+Betrag angibt). MCP: ein READ-Werkzeug `get_portfolio_construction` (Ist-Zustand und optional Szenarien) für Chat und Intelligence. Intelligence-Fälle
+erhalten den Zusammensetzungskontext des Wertpapiers (Anteil, Sektor, Cluster, ETF-Überschneidung) als weitere getrennte Perspektive.
+*Abnahme:* Ein kompletter Ablauf im Browser mit echten Daten: Zusammensetzung lesen, zwei Varianten anlegen, vergleichen; ein Intelligence-Fall zeigt den
+Kontext.
+
+**P6 – Erforderliche Abhängigkeitsänderungen.** Nur was v1.5.0 tatsächlich braucht: Sicherheitsbefunde der gepinnten Pakete zum Zeitpunkt des
+Installer-Builds und Änderungen, ohne die der Installer-Build (eigene Python-Umgebung, `pip check`) nicht sauber ist. Keine pauschale
+Paketmodernisierung; die vorgemerkten Updates unter [Technische Wartung](#technische-wartung-für-v150) bleiben offen, solange kein solcher Bedarf besteht.
+Vor dem Installer, weil der Installer die Abhängigkeiten festschreibt.
+
+**P7 – Windows-Installer (abschließendes Arbeitspaket vor dem Release).** Details unten.
+
+**P8 – Release v1.5.0.** README, ARCHITECTURE.md, `docs/web.*.md`, CHANGELOG; Installer-Kandidat prüfen, Freigabe, Veröffentlichung. Produktionsumstellung
+nur nach separater Freigabe.
+
+### P7 – Windows-Installer
+
+Referenz ist das Inno-Setup-Verfahren von REAPER-AI v2.0.0 (`installer/reaper-ai.iss`, `installer/build-installer.ps1`,
+`.github/workflows/release-installer.yml`, `docs/RELEASE-PROCESS.md`); übernommen wird das Verfahren, nicht der Code als Laufzeitabhängigkeit.
+
+**Übernommen:** Inno Setup 6, Benutzerinstallation ohne Adminrechte (`PrivilegesRequired=lowest`), eigene CPython-3.12-Laufzeit (`runtime\`) mit `.venv`
+aus dem gebauten Wheel (uv), `pyvenv.cfg` wird bei der Installation für das gewählte Verzeichnis geschrieben, Programmdateien (`runtime\`, `.venv\`) werden
+bei jedem Update vollständig ersetzt, Daten nie; laufende Instanz erkennen und beenden, sonst Abbruch mit Hinweis; Datensicherung vor dem Update;
+Deinstallation entfernt nur Programmdateien; Build-Skript mit `SHA256SUMS.txt`; Release-Kandidat per `workflow_dispatch` als Entwurf, Veröffentlichung nach
+Freigabe; Lizenz- und Drittanbieterhinweise im Setup.
+
+**Bewusst abweichend von REAPER:**
+- Kein Cython-/Native-Wheel und kein getrenntes Distributions-Repository: VIPER ist Apache-2.0 und öffentlich; normales Wheel, Release im VIPER-Repository.
+- Kein eigener C-Launcher: die vorhandenen GUI-Skripte `viper-ai-start.exe` (Start ohne Konsole) reichen als Ziel der Verknüpfungen; damit entfällt MSVC
+  als Build-Voraussetzung.
+- GitHub-Actions auf Commit-SHAs gepinnt (Konvention seit v1.2.1).
+
+**VIPER-spezifische Anforderungen:**
+- Standardverzeichnis `C:\tools\Viper-AI`, im Setup frei wählbar (`UsePreviousAppDir`: ein Update erkennt das bisherige Verzeichnis).
+- Alle Laufzeitpfade aus dem Installationsverzeichnis: Heute leitet `runtime_paths.trading_root()` den Root aus `VIPER_TRADING_ROOT` oder dem festen
+  Standard ab. Neu: eine Installationsmarkierung im Installationsverzeichnis (neben `.venv`) macht dieses Verzeichnis zum Root, wenn keine
+  Umgebungsvariable gesetzt ist. Datenbank, Logs, `scheduler\tasks.json`, `app\universe`, `app\data` und Sicherungen folgen daraus ohne weitere Änderung.
+  Die Aufgabenplanung (`viper_ai/tasks`, `environment_problem`) und der MCP-Server lesen denselben Root.
+- Bestehende Installation erkennen: Inno-Installation (AppId) oder bisherige pip-Installation (`<Verzeichnis>\.venv` mit `viper-ai`, `data\trading.db`).
+  Beides wird regulär aktualisiert; die Umstellung der pip-Installation braucht keinen Neuaufbau der Datenbasis.
+- Erhalten: `data\` (Datenbank mit `-wal`/`-shm`, Berichte, Caches), `app\universe\*_local.json`, `app\data`, `logs\`, `scheduler\`, `backup\` und die
+  Einstellungen unter `%LOCALAPPDATA%\VIPER-AI`. Ein in den Einstellungen gespeicherter Datenbankpfad außerhalb des Roots wird gemeldet, nicht geändert.
+- Sicherung vor dem Update: Datenbank (konsistent, bei beendetem VIPER), private Dateien und `scheduler\tasks.json` nach `backup\update-<Version>-<Zeit>`.
+- Laufende Instanz: Erkennung über `http://127.0.0.1:8765/`; für das reguläre Beenden fehlt heute ein Stop-Befehl, neu minimal `viper-ai stop`. Ein laufender
+  VIPER-Task (`viper-ai tasks status`) blockiert das Update mit Hinweis.
+- Python-Umgebung, Starter und Verknüpfungen: Startmenü (Start, Beenden), optionale Desktop-Verknüpfung, optionaler Autostart
+  (`viper-ai-start --no-browser` in `shell:startup`); vorhandene Verknüpfungen auf dieselben Ziele bleiben gültig.
+- Aufgabenplanung: Die Windows-Tasks zeigen auf `<Verzeichnis>\.venv\Scripts\pythonw.exe`. Wenn VIPER-Tasks bereits deployt sind, führt das Setup nach der
+  Installation `viper-ai tasks deploy` aus (idempotent, behält Zeitplan und Aktiviert-Zustand); ohne vorhandene Tasks wird nichts registriert.
+- MCP-Clients, die `<Verzeichnis>\.venv\Scripts\viper-ai-mcp.exe` aufrufen, funktionieren nach dem Update unverändert.
+- Keine automatische Datenbankmigration durch das Setup; ein Release mit Migration nennt sie wie bisher im CHANGELOG.
+- Release-Artefakt `VIPER-AI-Setup-v1.5.0.exe` mit `SHA256SUMS.txt`. Die pip-Installation (auch Linux) bleibt unterstützt.
+- `deploy/Deploy-TradingAgent.ps1` (klassischer Deploy nach `C:\tools\trading`) prüfen: wird er nicht mehr genutzt, mit dem Installer entfernen.
+
+*Abnahme:* (1) Neuinstallation in ein frei gewähltes Verzeichnis: Start, Root = Installationsverzeichnis, Tasks-Probelauf zeigt dieses Verzeichnis.
+(2) Update einer Inno-Installation. (3) Umstellung einer Kopie der bestehenden pip-Installation `C:\tools\Viper-AI`: Datenbank, private Dateien,
+Einstellungen und Tasks unverändert nutzbar, `PRAGMA integrity_check` ok, Depotwerte identisch. (4) Deinstallation lässt Daten stehen.
+Produktionsumstellung erst nach Freigabe.
+
+### Prüfungsumfang v1.5.0
+
+Wenige gezielte Prüfungen statt einer Testkampagne: P1 gegen bestehende Seiten (echte Daten, nur lesend), ein Szenario mit Planer-Abgleich (P2),
+Depot-Konsistenz (P4), ein Browser-Durchlauf (P5), die vier Installer-Abnahmen (P7).
+
+## Etappen (abgeschlossen)
 
 ### M0 – Bestand und Architekturgrenzen (P0) – erledigt
 
@@ -204,51 +349,12 @@ Die Release-Reihenfolge richtet sich nach den fachlichen Abhängigkeiten: v1.3.0
 - Trennung: Der Vorschlag ist als „keine Order, keine Buchung“ markiert; tatsächliche Transaktionen seit der Analyse stehen getrennt daneben.
 - Im Browser auf einer Kopie der Produktionsdatenbank geprüft (eine Analyse mit Abbruch und Wiederaufnahme).
 
-### M3a – Integrierte Aufgabenverwaltung (P1; nach M5)
+### M3a – Integrierte Aufgabenverwaltung – verworfen (24.10.2026)
 
-**Ziel:** Sämtliche VIPER-spezifischen Windows-Scheduled-Tasks künftig innerhalb von VIPER konfigurieren, ausführen und überwachen.
-
-**Aufgaben**
-- Vorhandene VIPER-Aufgaben der Windows-Aufgabenplanung mit Triggern, Parametern, Arbeitsverzeichnissen und Skripten ermitteln.
-- Vorhandene Scheduling- und Jobmechanismen in VIPER prüfen und bevorzugt weiterverwenden; sonst APScheduler, keine eigene Scheduler-Engine.
-- Jobdefinitionen, Aktivierungszustände, Zeitpläne und Ausführungsergebnisse in der bestehenden SQLite-Datenbank speichern.
-- Web-Aufgabenverwaltung: Übersicht, Aktivieren/Deaktivieren, Zeitplan bearbeiten, Sofortstart, letztes Ergebnis, Fehlerdetails.
-- Parallele Doppelausführung desselben Jobs verhindern; nach einem regulären Neustart wieder einplanen.
-- Windows-Tasks ohne Änderung von Funktion und Intervallen übernehmen, mit wenigen gezielten Funktionstests prüfen.
-- Die bisherigen Windows-Tasks erst nach erfolgreicher Übernahme deaktivieren, nie automatisch löschen.
-
-Keine zusätzliche Datenbank, kein Message-Broker, kein separater Worker-Dienst. LangGraph bleibt für KI-Analyseworkflows zuständig, der
-Scheduler für zeit- und ereignisgesteuerte Aufgaben.
-
-**Abnahme:** Alle VIPER-Aufgaben laufen mit unveränderten Intervallen aus VIPER heraus, sind im Web steuerbar und überleben einen Neustart.
-
-**Ergebnis**
-- Bestand (Get-ScheduledTask, 24.10.2026): sieben Tasks, alle `pythonw.exe Run-TradingTask.py <log> <script> [args]`, `IgnoreNew`,
-  `StartWhenAvailable`; Marktdaten 17:15, FX 17:20, Events/News 17:25 (jeweils auch bei Anmeldung, 72 h), Fundamentals So 10:00 (auch bei
-  Anmeldung, 72 h), Discovery 17:35 (2 h), Market Intelligence 08:15 und 17:45 (2 h), ETF-Daten So 11:00 (1 h).
-- Vorhandener Mechanismus weiterverwendet: der Starter `Run-TradingTask.py` (gleiche Logs, gleicher Exitcode) und die Task-Fachinfos der
-  GUI; neu ist nur die Planung, und die macht APScheduler 3.11 (`BackgroundScheduler`, Cron-Trigger, `max_instances=1`).
-- `tools/trading/job_store.py` + `Migrate-TradingScheduler.py`: Tabellen `scheduled_job` und `job_run` in der Trading-Datenbank, die sieben
-  Jobs mit unveränderten Skripten, Argumenten, Logs, Zeiten und Zeitlimits, **deaktiviert** angelegt (kein Doppellauf neben Windows).
-- `web/scheduler.py`: läuft im Prozess von `viper-ai-web` (kein Worker-Dienst), plant aktive Jobs nach jedem Start neu, holt verpasste Läufe
-  einmal nach (wie `StartWhenAvailable`), „bei VIPER-Start“ ersetzt „bei Anmeldung“, verhindert Doppelläufe über eine `RUNNING`-Zeile in der
-  Datenbank (auch zwischen zwei Prozessen), beendet Läufe nach dem Zeitlimit, markiert Läufe eines beendeten Prozesses als unterbrochen.
-- Seite „Aufgaben“: Übersicht, Aktivieren/Deaktivieren, Zeitplan bearbeiten, Jetzt ausführen, letzter Lauf und Erfolg, Fehlerdetails,
-  Zustand des Windows-Tasks, „Übernehmen“ (erst nach einem erfolgreichen Lauf in VIPER: Job aktivieren, Windows-Task deaktivieren, nie löschen).
-- Prüfung (damals mit Tests, die mit der dauerhaften Testsuite entfernt wurden): Seeds unverändert, Lauf mit Starter/Log/Exitcode, kein Doppellauf, Zeitlimit, Neustart und
-  Nachholen, Zeitplan, Übernahme; echte Skripte im Probelauf über den Scheduler (FX-Kurse, ETF-Daten: Exitcode 0).
-- Die Übernahme wurde am 24.10.2026 in der Produktion ausgeführt (alle sieben Jobs, Windows-Tasks deaktiviert, nicht gelöscht).
-
-**Korrektur (24.10.2026): verworfen.** Der integrierte Scheduler ist wieder entfernt (`web/scheduler.py`, `job_store.py`,
-`Migrate-TradingScheduler.py`, die Seite und die API `/api/scheduler`, die Abhängigkeit `APScheduler`, `--no-scheduler` ohne Wirkung).
-Begründung: Für sieben lokale Jobs braucht es keine zweite Scheduler-Wahrheit in SQLite neben der Windows-Aufgabenplanung; zwei Wege führen
-nur zu Doppelläufen oder zu Jobs, die nicht laufen. Die Windows-Aufgabenplanung bleibt bewusst der einzige Scheduler (`viper-ai tasks`, M3d),
-das Web ist nur die Verwaltungsoberfläche (Seite Aufgaben: Zustand, Läufe, Log, „Jetzt ausführen“ startet genau den Windows-Task). Das Web
-startet keinen Job mehr beim Start, `StartWhenAvailable` und `IgnoreNew` der Tasks bleiben. Die Tabellen `scheduled_job` / `job_run` bleiben in
-der Produktionsdatenbank unverändert liegen und werden nicht mehr gelesen. Am selben Tag weitergeführt in M7: Die Taskdefinitionen gehören
-jetzt VIPER, die Windows-Aufgabenplanung ist nur noch ein Deployment-Ziel.
-- **Produktion umgestellt am 24.10.2026** (Commit `708515b`): APScheduler deinstalliert, die sieben Windows-Tasks mit `viper-ai tasks deploy`
-  bereitgestellt und aktiviert.
+Der am 24.10.2026 eingeführte integrierte APScheduler im Web-Prozess (`web/scheduler.py`, `job_store.py`, `Migrate-TradingScheduler.py`) wurde am
+selben Tag wieder entfernt: Für sieben lokale Jobs braucht es keine zweite Scheduler-Wahrheit in SQLite neben der Windows-Aufgabenplanung. Ersetzt
+durch M7 (Taskdefinitionen in VIPER, Betriebssystem-Scheduler als Deployment-Ziel). Die Tabellen `scheduled_job` / `job_run` liegen ungelesen in der
+Produktionsdatenbank. Produktion seit 24.10.2026 (Commit `708515b`) ohne integrierten Scheduler.
 
 ### M3b – Depotwert-Graph mit vollständiger Historie (P1; nach M3a)
 
@@ -320,12 +426,10 @@ jetzt VIPER, die Windows-Aufgabenplanung ist nur noch ein Deployment-Ziel.
 **Ergebnis**
 - **Nächster Lauf 10:00 statt 11:00:** `New-ScheduledTaskTrigger -At` legt die Startzeit mit festem Versatz an (`2026-10-16T11:00:00+02:00`).
   Die Aufgabenplanung hält damit die UTC-Zeit fest; nach der Umstellung auf Winterzeit am 25.10.2026 wäre der Task um 10:00 gelaufen
-  (Fundamentals 09:00). Windows meldete das selbst so; die Anzeige war richtig, der Zeitplan falsch. Behoben in `Manage-TradingTasks.ps1`:
+  (Fundamentals 09:00). Windows meldete das selbst so; die Anzeige war richtig, der Zeitplan falsch. Damals behoben in `Manage-TradingTasks.ps1` (heute `viper_ai/tasks/windows.py`, M7):
   Startzeiten werden ohne Versatz angelegt (Ortszeit Europe/Berlin), vorhandene Tasks werden umgestellt (heute: `viper-ai tasks deploy`; nur die
   Startzeit, Uhrzeit, Tage, Anmelde-Auslöser, Aktion und Einstellungen bleiben). In der Produktion waren die Startzeiten bei der Prüfung am
   24.10.2026 bereits ohne Versatz; der Probelauf meldet „unverändert“.
-- Die integrierte Aufgabenverwaltung rechnet ausdrücklich in `Europe/Berlin` (APScheduler-Trigger und Scheduler mit dieser Zeitzone; UTC nur
-  intern). Test: Sonntag 11:00 bleibt am 25.10.2026 11:00 MEZ und im Frühjahr 11:00 MESZ.
 - **„veraltet“ trotz erfolgreichem Lauf:** Der Lauf vom 24.10. 11:09 war technisch und fachlich erfolgreich (fünf Datensätze geschrieben,
   Exitcode 0). Die Produktion zeigt den ETF-Datenstand deshalb als „älter“, nicht „veraltet“: Die iShares-Daten sind aktuell, die
   monatliche Invesco-Liste war beim Lauf älter als die Grenze von 45 Tagen, weil der Anbieter keine neuere geliefert hat; der Task hat sie
@@ -335,23 +439,11 @@ jetzt VIPER, die Windows-Aufgabenplanung ist nur noch ein Deployment-Ziel.
 - Technischer Erfolg (Exitcode des Laufs) und fachliche Aktualität (Datenstand der Dateien) bleiben getrennt angezeigt: Spalte Status gegen
   Spalte Datenstand und die ETF-Tabelle mit Stand je Datensatz.
 
-### M3d – Windows-Tasks per CLI verwalten (Vorgabe vom 24.10.2026, vor M6)
+### M3d – Windows-Tasks per CLI verwalten – überholt durch M7
 
-**Ergebnis**
-- `viper-ai tasks list|deploy|edit|delete` ruft das bestehende `scheduler/Manage-TradingTasks.ps1` auf; das Skript ist auf die vier Aktionen
-  `List`, `Deploy`, `Edit`, `Delete` vereinfacht (vorher `Status`, `Register`, `UpdateAction`, `FixTriggerTime`, `Enable`, `Disable`,
-  `Remove`). Keine zweite Scheduler-Architektur, keine Datenbank: die Aufgabenplanung selbst ist der Speicher.
-- `deploy` legt die sieben Tasks an und aktualisiert vorhandene (Aktion `C:\tools\Viper-AI\.venv\Scripts\pythonw.exe` mit Starter,
-  Einstellungen, Startzeiten als Ortszeit, DST-fest); idempotent; ein mit `edit` geänderter Zeitplan und der Aktiviert-Zustand bleiben.
-  `edit` ändert Zeitplan und aktiviert/deaktiviert, `delete` löscht einen oder alle VIPER-Tasks und weist fremde Namen ab, `list` zeigt
-  Name, aktiviert, Zeitplan, nächsten Lauf und Aktion. Das Skript liegt jetzt auch im Paket (`viper_ai/scheduler`).
-- Gefundener Fehler: Windows PowerShell 5.1 liefert die Startzeit eines neuen Triggers in UTC (`...Z`); sie wird jetzt in die Ortszeit
-  umgerechnet statt den Versatz nur abzuschneiden.
-- Test: echte Test-Tasks unter eigenem Präfix (`ViperTest-*`) anlegen, zweites `deploy` unverändert, `edit` (Zeit, deaktivieren),
-  `list`, fremden Namen abweisen, alle löschen; Probelauf gegen die Produktions-Tasks: alle sieben „unveraendert“. Nicht produktiv ausgerollt.
-- **Verhältnis zu M3a (überholt, M3a ist verworfen; `viper-ai tasks` ist der einzige Weg):** Beide Wege verwalten dieselben sieben Aufgaben. Solange die Produktion die Windows-Aufgabenplanung nutzt, ist
-  `viper-ai tasks` der Weg dafür; die integrierte Aufgabenverwaltung (M3a) ersetzt ihn erst nach der Übernahme je Job. Welcher Weg
-  dauerhaft gilt, ist deine Entscheidung; beide gleichzeitig aktiv zu lassen würde jeden Job doppelt ausführen.
+`viper-ai tasks` entstand als Hülle um `scheduler/Manage-TradingTasks.ps1`; mit M7 verwaltet VIPER die Tasks selbst (Windows und Linux), das
+PowerShell-Skript ist entfernt. Übernommene Erkenntnis: Windows PowerShell 5.1 liefert Trigger-Startzeiten in UTC; Startzeiten werden als Ortszeit ohne
+Versatz angelegt (DST-fest).
 
 ### M6 – Web-Cutover und Qt-Ablösung (P1; nach M3, vorzugsweise nach M5)
 
@@ -406,15 +498,14 @@ manuell starten, unter Windows und Linux. Keine zweite Task-Wahrheit außerhalb 
 
 ## Nach v1.0.0
 
-Offen, nicht Teil von v1.0.0:
+Offen, nicht Teil eines geplanten Release:
 
-- Produktion auf das Paket v1.2.2 aktualisieren (installiert ist v1.2.1, die transitiven Pakete sind seit 11.12.2026 bereits angehoben), reguläres Paketupdate ohne Migration: [CHANGELOG.md, 1.2.2 „Upgrade“](CHANGELOG.md#122---2026-12-11). Nur nach separater Freigabe.
 - Linux-Backend bisher nur unter WSL Debian mit systemd geprüft, nicht im Dauerbetrieb.
-- Tabellen `scheduled_job` / `job_run` des verworfenen M3a liegen ungelesen in der Produktionsdatenbank; kein Schema-Rückbau geplant.
+- Tabellen `scheduled_job` / `job_run` des verworfenen M3a liegen ungelesen in der Produktionsdatenbank; kein Schema-Rückbau geplant. Der Installer (v1.5.0) lässt sie unverändert.
 - Stammdatenpflege (Seite Stammdaten, `update_security_master`, `lookup_security_master`, kontrollierter Yahoo-Symbolwechsel, Protokoll `security_master_change`): released mit v1.2.0; in der Produktion seit 11.12.2026 installiert und migriert. Ein von Yahoo gemeldeter, eindeutig bestätigter Split lädt die Historie automatisch neu; eine neue SEC-CIK wird gegen die SEC-Tickerliste geprüft. Offen: eine nicht bestätigte Reihenabweichung bleibt eine manuelle Entscheidung über die Seite Stammdaten und wird erst nach 5 Tagen ohne Kurs als „nicht aktuell“ markiert; Splits werden nicht automatisch in `corporate_action` übernommen (Positionen weiterhin über `Manage-TradingCorporateActions.py`); Sektor-Datei und Datenbank sind nicht atomar (Teilerfolg wird ausgewiesen).
 - **Datenqualität, separat von v1.3:** Der Fundamentals-Lauf vom 16.12.2026 meldete einen fehlgeschlagenen TSM-IR-Parser, obwohl der isolierte Gesamtlauf mit Exitcode 0 endete. Der ETF-Refresh meldete zuletzt `NOT_THE_FUND` (keine Überlappung mit 505 gespeicherten Equity-Zeilen), ebenfalls bei erfolgreich abgeschlossenem Scheduler-Lauf. Beide Befunde erfordern eine fachliche Quellen-/Parserprüfung, aber keine Scheduler-Änderung und keine automatische Datenkorrektur.
 
-### Technische Wartung für die nächste funktionale Version
+### Technische Wartung für v1.5.0
 
 - **pypdf 7.x:** Migration auf eine dann aktuelle, geeignete und sicherheitsgepflegte 7.x-Version (keine Zielversion vorab festlegen). Breaking Changes prüfen,
   den IR-Import (`Backfill-TradingFundamentalsIR.py`, HENSOLDT und TSMC) und das Entschlüsseln der AES-verschlüsselten Berichte (leeres Benutzerpasswort) nachprüfen.
@@ -422,24 +513,19 @@ Offen, nicht Teil von v1.0.0:
   0.165.2 behebt die Logging-Kompatibilität mit OpenTelemetry 1.46; `mcp` bringt `opentelemetry-api` 1.46.1 mit, gepinnt ist `fastapi==0.162.0`). Den aktuellen Stand
   bei der Umsetzung erneut prüfen. Der offene Dependabot-Gruppen-PR #12 (Pydantic 2.14.4, FastAPI 0.165.2, LangGraph 1.2.25, Checkpoint-SQLite 3.1.3; ersetzt #7)
   ist zurückgestellt; keines der vier Updates ist sicherheitsbedingt (Prüfung 11.12.2026).
-- **Security Release v1.2.2 (veröffentlicht 11.12.2026):** Fehlerantworten des Webs geben keine rohen technischen Details mehr aus (Task-Start,
-  PowerShell-/systemctl-Ausgaben, Depot-Schreibfehler, Betriebssystem-Dateifehler; Anlass CodeQL `py/stack-trace-exposure` #5–#11, Details nur im Log).
-  Sicherheits-Mindestversionen in `pyproject.toml`: `opentelemetry-api>=1.45.2,<1.46`, `langsmith>=0.16.11`, `langgraph-sdk>=0.4.16` (meteorjson statt orjson).
-  Die Produktions-venv hat diese Pakete bereits seit 11.12.2026 (pip 26.3.1, orjson entfernt; Sicherung `backup\update-deps-20261211-130351`).
-  Bewusst verbleibend: Fachmeldungen von VIPER (Validierung, fehlendes Skript, Laufzeit-Root) und die Fehlertexte der MCP-Fassade (`"error": str(exc)`).
 - **meteorjson ist eine Übergangslösung:** Fork von orjson durch Trail of Bits, Sicherheitskorrekturen angekündigt bis 31.05.2027. **Spätestens im April 2027
   prüfen**, ob langsmith/langgraph-sdk (und Checkpoint-SQLite ab 3.2.0) eine sicherheitsgepflegte JSON-Implementierung nutzen (gepflegtes orjson, Standardbibliothek
   oder pydantic_core) und die Mindestversionen entsprechend anpassen. Keine eigene JSON-Bibliothek.
-- **Nächste funktionale Version (nicht v1.2.2):** FastAPI ≥ 0.165.2 zusammen mit OpenTelemetry 1.46 (dann die Obergrenze `<1.46` entfernen), Checkpoint-SQLite 3.2.0,
-  Pydantic- und LangGraph-Update, pypdf 7.x; PR #12 nicht pauschal übernehmen.
+- **Vorgemerkt, nicht pauschal in v1.5.0:** FastAPI ≥ 0.165.2 zusammen mit OpenTelemetry 1.46 (dann die Obergrenze `<1.46` entfernen), Checkpoint-SQLite 3.2.0,
+  Pydantic- und LangGraph-Update, pypdf 7.x; PR #12 nicht pauschal übernehmen. v1.5.0 (P6) übernimmt davon nur, was ein Sicherheits- oder Build-Bedarf erzwingt.
 - **Weitere Abhängigkeiten:** keine vorsorglichen Updates ohne konkreten Sicherheits-, Kompatibilitäts- oder Funktionsbedarf.
 
 ## Minimaler Prüfungsumfang
 
 - Konsistenz zentraler Depot-/Performancewerte zwischen Engine und API.
-- Ein vollständiger realer Dashboard- und Qt-Ersatz-Workflow.
-- Ein vollständiger Reasoning-Analysefall mit Evidenz und gespeicherter Historie.
-- Datenbestand und Startverhalten beim Cutover.
+- Ein vollständiger realer Web-Workflow für die jeweils neue Funktion.
+- Ein vollständiger Reasoning-Analysefall mit Evidenz und gespeicherter Historie, wenn Intelligence betroffen ist.
+- Datenbestand und Startverhalten bei Installation, Update und Umstellung.
 
 Keine pauschale Testquotenvorgabe, keine neue umfangreiche Testinfrastruktur.
 
@@ -449,7 +535,8 @@ Keine pauschale Testquotenvorgabe, keine neue umfangreiche Testinfrastruktur.
 - Migration der VIPER-Fachlogik nach REAPER.
 - Gemeinsame universelle Agenten-Orchestrierung für REAPER und VIPER.
 - Microservices, Kubernetes, Message-Broker oder neue Datenbank ohne nachgewiesenen Bedarf.
-- Automatische Handelsausführung allein durch LLM-Entscheidungen.
+- Automatische Handelsausführung, auch nicht aus einem LLM-Ergebnis oder einem Szenario.
+- Portfoliooptimierung mit algorithmisch bestimmten Zielgewichten oder ein Gesamtscore.
 
 ## Pflege
 

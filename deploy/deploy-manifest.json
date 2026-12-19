@@ -83,6 +83,7 @@
         "import_workflow.py",
         "investment_decision_support.py",
         "portfolio_scope.py",
+        "portfolio_construction.py",
         "single_name_exposure.py",
         "strategy_admin.py",
         "strategy_config.py",

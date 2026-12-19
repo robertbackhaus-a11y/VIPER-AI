@@ -316,12 +316,16 @@ def build_sector_overview(
     universe_dir: Optional[Path] = None,
     max_sector_weight: Optional[float] = None,
     lookthrough: bool = True,
+    context: Optional[Any] = None,
 ) -> dict[str, Any]:
-    """The sector overview of the open positions (see the module docstring).  Read-only."""
+    """The sector overview of the open positions (see the module docstring).  Read-only.
+
+    ``context`` is a portfolio context the caller already has (the portfolio construction hands in the context of a scenario); default: the current one."""
     import analysis_engine
 
     limit_pct = (RiskGuardConfig().max_sector_weight if max_sector_weight is None else float(max_sector_weight)) * 100.0
-    context = analysis_engine.build_portfolio_context(as_of=as_of, connection=conn)
+    if context is None:
+        context = analysis_engine.build_portfolio_context(as_of=as_of, connection=conn)
     evaluation = str(context.evaluation_as_of)[:10]
     warnings: list[str] = []
     try:

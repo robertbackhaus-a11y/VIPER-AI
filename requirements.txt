@@ -2,5 +2,5 @@
 # Exact pins are the tested versions; Dependabot proposes updates as pull requests.
 mcp==2.3.0        # MCP server adapter (mcp-tools/server.py)
 pydantic==2.13.5  # tool parameter models (mcp-tools/trading_sqlite.py)
-pypdf==6.21.4     # IR report text extraction (tools/trading/Backfill-TradingFundamentalsIR.py)
+pypdf==7.2.0     # IR report text extraction (tools/trading/Backfill-TradingFundamentalsIR.py)
 opentelemetry-api>=1.45.2,<1.46  # security floor of a transitive dependency of mcp (CVE-2026-126360); <1.46 while fastapi is 0.162 (see pyproject.toml)

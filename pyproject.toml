@@ -29,7 +29,7 @@ authors = [{ name = "Robert Backhaus" }]
 dependencies = [
     "mcp==2.3.0",
     "pydantic==2.13.5",
-    "pypdf==6.21.4",
+    "pypdf==7.2.0",
     # security floor of a transitive dependency (mcp, fastapi): CVE-2026-126360 is fixed in 1.45.2; below 1.46 because fastapi 0.162 does not know
     # the logs module of OpenTelemetry 1.46 (fixed in fastapi 0.165.2) - drop the cap together with that FastAPI update
     "opentelemetry-api>=1.45.2,<1.46",

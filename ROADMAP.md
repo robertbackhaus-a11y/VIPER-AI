@@ -502,6 +502,8 @@ Antwortgröße Review-Cockpit Gesamt 1,38 MB → 0,80 MB, mit `security_id` unte
 - *Realisierte Ergebnisse in Fremdwährung.* Ohne Lot-Historie gibt es keinen belastbaren EUR-Wert; sie werden in Originalwährung gezeigt.
 - *Helferduplikate (`_num`, `_day`, `_default_db`) und Paketierung von `tools/trading/` (F-15, F-18).* Kosmetisch bzw. ohne konkreten Anlass.
 - *Restlaufzeit des Monitoring-Cockpits.* Liegt im Orchestrator- und Snapshotlauf der bestehenden Engine; weitere Reduktion nur mit Umbau dieser Module.
+- *Installer-Prozessabfrage (offen, nächstes Release).* `AppProcesses` in `installer/viper-ai.iss` erzeugt ungültiges WQL (`{app}` ohne
+  `LikePattern`); laufende VIPER-Prozesse werden beim Update nicht beendet. Bis zur Korrektur VIPER vor dem Update beenden.
 
 ## Etappen (abgeschlossen)
 

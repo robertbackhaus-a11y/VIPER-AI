@@ -84,3 +84,24 @@ Kopie einer früheren Produktions-DB-Kopie, nur lesend, System-Python, Median au
 ## GO/NO-GO
 
 **GO für v1.7.1**, vom Nutzer am 23.12.2026 erteilt. Offene Punkte sind dokumentiert und zurückgestellt (ROADMAP v1.7.1), keiner davon erzeugt falsche Werte: nicht bestimmbare Größen werden als „nicht verfügbar“ mit Grund ausgewiesen.
+
+## Release-Durchführung (Freigabe erteilt, 23.12.2026)
+
+| Nr. | Schritt | Ergebnis |
+|---|---|---|
+| 1 | Abgleich und Commit | `origin/main` = `17d2e9e` (keine fremden Änderungen); Commit `9c72bfa` „Release v1.7.1: Code Quality & Financial Correctness“, Autor/Committer Robert Backhaus, keine AI-Attribution; Fast-Forward von `main`, Push `17d2e9e..9c72bfa` |
+| 2 | Doku | README, CHANGELOG, ROADMAP, ARCHITECTURE, `docs/web.{de,en}.md`, `docs/trading-agent-architecture.en.md` auf v1.7.1 abgeglichen |
+| 3 | Version und Tag | `viper_ai.__version__` 1.7.1; annotierter Tag `v1.7.1`, gepusht |
+| 4 | Installer | `VIPER-AI-Setup-v1.7.1.exe` aus dem getaggten Stand, 33,6 MB, SHA256 `80982b56977372e7dc59f3e1bf7c5d96597b18d97c97d180ec19e43631d66480`; Import-Check OK, Version 1.7.1 |
+| 5 | GitHub Release | https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.7.1 mit Installer und `SHA256SUMS.txt` |
+| 6 | PROD-Update | `C:\tools\Viper-AI` über den Installer: erster stiller Lauf brach ab (siehe Befund), zweiter Lauf nach Beenden der Web-Prozesse erfolgreich; `viper-ai-install.json` 1.7.1, `viper_ai-1.7.1.dist-info`, Datensicherung `backup\update-1.7.1-*` |
+| 7 | Funktionale PROD-Abnahme | Version 1.7.1 in Web und venv; Review und Monitoring für Gesamt, Depot 1 und Depot 2 im Web ohne Fehler; MCP-Profil `read` 22 Werkzeuge, `security_id` in beiden Review-Werkzeugen, Links auf Fall-IDs, Vertragswert `gegenrichtung`; Aufrufer `viper-ai-orchestrator` (Neubewertungsauslöser) läuft; Depotwert, Kostenbasis, Realisiertes, Dividenden und Performance je Bereich vor und nach dem Update identisch; `PRAGMA integrity_check` ok, keine Fremdschlüsselverletzung, Zeilenzahlen unverändert; sieben Aufgaben `Trading-*` Ready, Programmpfade vorhanden |
+
+**Befund Installer (offen):** Die Prozessabfrage in `installer/viper-ai.iss` (`AppProcesses`) ist ungültiges WQL, weil der dritte
+Teil `{app}` ohne `LikePattern` (nicht verdoppelte Backslashes) einsetzt. Der Installer erkennt dadurch laufende VIPER-Prozesse nicht und
+beendet sie nicht. Beim Update mit laufender Weboberfläche war `runtime\python3.dll` gesperrt, das Setup brach ab, und der Rollback konnte das
+bereits gelöschte `.venv` nicht wiederherstellen. Behoben durch Beenden der Web-Prozesse und erneuten Installer-Lauf. Bis zur Korrektur gilt:
+VIPER vor einem Update beenden (Startmenü „VIPER-AI beenden“). Korrektur vorgemerkt für das nächste Release.
+
+**Externer Befund:** Die Aufgabe `Trading-FXRates-Backfill` endete am 23.12. um 17:20 vor dem Update mit Ergebnis 1 (Zeitüberschreitung der Quelle
+für NZD, übrige Währungen geschrieben); unabhängig von v1.7.1.

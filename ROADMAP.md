@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-23
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.7.1 (23.12.2026, Code Quality & Financial Correctness); vorher v1.7.0 (23.12.2026) und v1.6.0 (22.12.2026).
+**Erreicht:** VIPER-AI v1.7.2 (24.12.2026, Installer-Korrektur); vorher v1.7.1 (23.12.2026, Code Quality & Financial Correctness), v1.7.0 (23.12.2026) und v1.6.0 (22.12.2026).
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -41,6 +41,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.5.1** | **erreicht (19.12.2026)** | Candidate-Discovery-Fix: der History-Fetcher verwendet `WATCHLIST_HISTORY_RANGE`; Regressionstest; keine Engine-, Datenbank- oder Scheduleränderung |
 | **v1.6.0** | **erreicht (22.12.2026)** | Investment Monitoring: was hat sich seit der letzten Investmententscheidung verändert ([Abschnitt](#v160--investment-monitoring)) |
 | **v1.7.0** | **erreicht (23.12.2026)** | Investment Review: wie gut waren die bisherigen Investmententscheidungen ([Abschnitt](#v170--investment-review)) |
+| **v1.7.2** | **erreicht (24.12.2026)** | Installer-Korrektur: Prozessprüfung, gesperrte Dateien, Wiederherstellung bei abgebrochenem Update ([Abschnitt](#v172--installer-korrektur)) |
 | **v1.7.1** | **erreicht (23.12.2026)** | Code Quality & Financial Correctness: Befunde F-01–F-20 des Audits v1.6.0/v1.7.0 ([Abschnitt](#v171--code-quality--financial-correctness)) |
 
 ## Leitlinien
@@ -469,6 +470,21 @@ docs/web.de.md, docs/web.en.md, docs/trading-agent-architecture.de.md/.en.md), S
 Windows-Installer `deploy/VIPER-AI-Setup-v1.7.0.exe` gebaut, Abnahme in `docs/evaluations/RELEASE-ABNAHME-v1.7.0.md`.
 Commit, Push, GitHub Release und PROD-Update stehen weiterhin auf ausdrückliche Freigabe.
 
+## v1.7.2 – Installer-Korrektur
+
+**Status:** abgeschlossen am 24.12.2026 (Release v1.7.2); praktische Abnahme in `docs/evaluations/ABNAHME-v1.7.2.md` vom Nutzer angenommen.
+
+**Anlass:** Beim PROD-Update auf v1.7.1 war die Prozessabfrage des Installers ungültiges WQL; die laufende Weboberfläche wurde nicht beendet,
+das Setup brach an einer gesperrten Datei ab und hinterließ ein gelöschtes `.venv`.
+
+**Umsetzung (nur `installer/viper-ai.iss`):** vollständiges WQL-Escaping; Prozesse nur dieses Installationsordners; Shutdown-Anfrage an Port 8765
+nur, wenn der lauschende Prozess zu dieser Installation gehört; fehlgeschlagene Abfrage bricht vor jeder Änderung ab; `.venv` und `runtime` werden
+vor dem Update umbenannt statt gelöscht (gesperrte Datei → Abbruch ohne Änderung, Fehler oder Abbruch während der Installation → alte Ordner
+zurück, Erfolg → alte Ordner entfernt). Keine fachliche Änderung, keine Migration, keine neue Abhängigkeit.
+
+**FX-Befund NZD:** Zeitüberschreitung der Quelle beim Lauf vom 23.12.2026; Prüfung beim nächsten regulären Lauf, keine Änderung der FX-Engine
+ohne reproduzierbaren Fehler; wird separat beobachtet.
+
 ## v1.7.1 – Code Quality & Financial Correctness
 
 **Status:** abgeschlossen am 23.12.2026 (Release v1.7.1); Abnahme in `docs/evaluations/ABNAHME-v1.7.1.md`. Die Restpunkte F-11, F-15, F-17
@@ -502,8 +518,7 @@ Antwortgröße Review-Cockpit Gesamt 1,38 MB → 0,80 MB, mit `security_id` unte
 - *Realisierte Ergebnisse in Fremdwährung.* Ohne Lot-Historie gibt es keinen belastbaren EUR-Wert; sie werden in Originalwährung gezeigt.
 - *Helferduplikate (`_num`, `_day`, `_default_db`) und Paketierung von `tools/trading/` (F-15, F-18).* Kosmetisch bzw. ohne konkreten Anlass.
 - *Restlaufzeit des Monitoring-Cockpits.* Liegt im Orchestrator- und Snapshotlauf der bestehenden Engine; weitere Reduktion nur mit Umbau dieser Module.
-- *Installer-Prozessabfrage (offen, nächstes Release).* `AppProcesses` in `installer/viper-ai.iss` erzeugt ungültiges WQL (`{app}` ohne
-  `LikePattern`); laufende VIPER-Prozesse werden beim Update nicht beendet. Bis zur Korrektur VIPER vor dem Update beenden.
+- *Installer-Prozessabfrage.* Behoben in [v1.7.2](#v172--installer-korrektur).
 
 ## Etappen (abgeschlossen)
 

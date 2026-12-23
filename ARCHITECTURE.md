@@ -15,7 +15,7 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
   systemd-Benutzer-Timer sind nur Backends, die die Tasks ausführen (Abschnitt 4.3).
 - Unterstützt: Windows (Runtime-Root `C:\tools\Viper-AI`) und Linux (`~/.local/share/viper-ai`).
 - Reasoning auf LangGraph, Ergebnisse und Checkpoints in der Trading-Datenbank (Abschnitt 4.4). Keine Orderausführung.
-- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 22 READ-Tools (v1.7.1).
+- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 22 READ-Tools (v1.7.2).
 - Seit v1.5.0: Portfolio Construction (`tools/trading/portfolio_construction.py`, Abschnitt 4.3) und Windows-Installer mit frei wählbarem
   Installationsordner, der zugleich Runtime-Root ist (Abschnitt 4.3, Runtime-Root).
 - Seit v1.6.0: Investment Monitoring (`tools/trading/thesis_monitor.py`, `fundamental_monitor.py`, `portfolio_monitor.py`, `event_monitor.py`,
@@ -47,7 +47,7 @@ SQLite <root>\data\trading.db  +  private *_local.json  +  Reports (candidate-di
 Trading-Engine tools/trading/  (analysis_engine, decision_engine, trading_orchestrator, portfolio_action_planner,
   │                             sector_overview, effective_exposure, transaction_import, watchlist_admin, ...)
   ▼
-Fassade mcp-tools/trading_sqlite.py: Klasse Tools (31 Methoden; Policy tool_policy.py: Stand v1.7.1: 34, 22 READ, 12 ACTION)
+Fassade mcp-tools/trading_sqlite.py: Klasse Tools (31 Methoden; Policy tool_policy.py: Stand v1.7.2: 34, 22 READ, 12 ACTION)
   ├── MCP-Server server.py (stdio; Profile read / gui / admin)  →  MCP-Clients (LLM-Frontends)
   └── Qt-GUI gui/ (PySide6)  über einen eigenen MCP-Kindprozess (Profil gui)
         ├── View-Modelle gui/viewmodels/  (reine Formatierung, Qt-frei)

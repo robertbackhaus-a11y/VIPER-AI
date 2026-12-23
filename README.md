@@ -117,7 +117,7 @@ For deeper research, the built-in Intelligence workflow uses a local model throu
 4. Develop and challenge the investment thesis.
 5. Produce a reviewed proposal with its evidence and analysis history.
 
-The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 22 read-only tools in v1.7.1.
+The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 22 read-only tools in v1.7.2.
 
 The model is configurable. VIPER does not require Qwen4 or REAPER-AI.
 
@@ -190,7 +190,7 @@ Tasks are managed from VIPER's web interface or CLI. Windows uses Task Scheduler
 
 ### Windows — recommended
 
-1. Download **VIPER-AI-Setup-v1.7.1.exe** from the [v1.7.1 release](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.7.1), with its `SHA256SUMS.txt`.
+1. Download **VIPER-AI-Setup-v1.7.2.exe** from the [v1.7.2 release](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.7.2), with its `SHA256SUMS.txt`.
 2. Run the setup and select an installation folder. The default is `C:\tools\Viper-AI`. No separate Python installation or administrator rights are required by the setup.
 3. Start VIPER-AI from the Start menu or the optional desktop shortcut.
 4. Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) if your browser does not open automatically.
@@ -215,7 +215,7 @@ Requires Python 3.12 or newer, Git and a virtual environment.
 ```bash
 python3 -m venv ~/.local/share/viper-ai/.venv
 source ~/.local/share/viper-ai/.venv/bin/activate
-python -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.7.1"
+python -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.7.2"
 viper-ai paths
 viper-ai start
 ```
@@ -235,7 +235,7 @@ The [import guide](docs/trading-import.en.md) documents the CSV and Parqet forma
 
 ## Updates and local data
 
-For Windows installer-based installations, run the new release setup and keep the existing installation folder. The installer stops the web application, backs up the database and task configuration, replaces program files and refreshes existing VIPER scheduled tasks. It can also take over an earlier pip installation in the same folder. It does not remove portfolio data during an update or uninstall.
+For Windows installer-based installations, run the new release setup and keep the existing installation folder. The installer stops the web application of that installation folder only, backs up the database and task configuration, replaces program files and refreshes existing VIPER scheduled tasks. If a program of the installation is still running, a program file is locked or the process check fails, setup stops before changing anything; if an update fails midway, the previous program files are put back. It can also take over an earlier pip installation in the same folder. It does not remove portfolio data during an update or uninstall.
 
 For pip installations, upgrade to the desired release tag and restart the web and MCP processes. Re-deploy the task definitions. Follow any migration instructions in the [changelog](CHANGELOG.md). Updating from v1.5.1 to v1.6.0 requires no schema migration.
 
@@ -294,7 +294,7 @@ Run commands from an activated virtual environment, or invoke the executable fro
 
 ## Release and roadmap
 
-Current release: **v1.7.1** — Code Quality & Financial Correctness of the review and monitoring layer, 23 December 2026 (feature release v1.7.0 — Investment Review).
+Current release: **v1.7.2** — installer fix for updates, 24 December 2026 (v1.7.1 — Code Quality & Financial Correctness; feature release v1.7.0 — Investment Review).
 
 | Milestone | Status |
 | --- | --- |

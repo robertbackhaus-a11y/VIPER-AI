@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-24
+
+Installer fix release. No functional change, no migration, no dependency change.
+
+### Fixed
+- `installer/viper-ai.iss`: the process check of the installation was invalid WQL (the installation folder was inserted without escaping),
+  so a running web front end was neither found nor stopped. An update with VIPER running then failed on a locked program file, and the
+  rollback could not bring back the program folder that had already been deleted, leaving an unusable installation.
+- The process check is escaped completely (backslashes, quotes, `[`, `_`, `%`) and limited to the processes of this installation folder
+  (executables in `<folder>\.venv\` or `<folder>\runtime\`, or a launcher command line naming `<folder>\.venv\` and VIPER).
+- The graceful shutdown request goes to port 8765 only when the listening process belongs to this installation; another VIPER installation
+  is never stopped.
+- A failed process check is no longer read as "nothing running": setup stops with a message before changing anything.
+- Program folders are moved aside before the update instead of deleted. A locked file stops setup before any change; a failed or
+  cancelled update puts the previous `.venv` and `runtime` back; after a successful update the old folders are removed.
+
+### Upgrade
+- Run the setup as usual. Updating from v1.7.1 with VIPER running is safe with the v1.7.2 setup.
+
 ## [1.7.1] - 2026-12-23
 
 Code quality and financial correctness of the v1.6.0/v1.7.0 review and monitoring layer (audit findings F-01 to F-20). No new table, no

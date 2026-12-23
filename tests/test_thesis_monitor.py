@@ -106,5 +106,23 @@ class ThesisMonitorTest(unittest.TestCase):
         self.assertEqual("unchanged", thesis_monitor.compare_security(self.conn, 1, observation=_observation())["comparison"])
 
 
+class RunMemoTest(unittest.TestCase):
+    """F-09: inside one run the portfolio-wide composition is shared, the part of one security is never handed to another."""
+
+    def test_construction_context_is_derived_per_security(self):
+        conn = _db()
+        self.addCleanup(conn.close)
+        composition = {"composition": {
+            "holdings": [{"security_id": 1, "name": "Microsoft", "weight_pct": 30.0}, {"security_id": 2, "name": "Sonova", "weight_pct": 5.0}],
+            "concentration": {"largest_companies": [], "single_name_limit_pct": 10.0},
+            "correlation": {"clusters": [{"security_ids": [1], "members": ["MSFT"], "weight_pct": 30.0}], "limit_pct": 25.0},
+            "etf_overlap": {"pairs": []}, "findings": [], "totals": {"cash_share_pct": 2.0}}}
+        first = thesis_monitor.viper_reasoning._construction_context(conn, 1, None, composition)
+        second = thesis_monitor.viper_reasoning._construction_context(conn, 2, None, composition)
+        self.assertEqual((first["weight_pct"], second["weight_pct"]), (30.0, 5.0))
+        self.assertEqual(first["cluster"]["members"], ["MSFT"])
+        self.assertIsNone(second["cluster"])
+
+
 if __name__ == "__main__":
     unittest.main()

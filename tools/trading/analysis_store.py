@@ -205,11 +205,14 @@ def _case(row: sqlite3.Row, with_result: bool) -> dict[str, Any]:
     return out
 
 
-def get_case(conn: sqlite3.Connection, case_id: int) -> Optional[dict[str, Any]]:
+def get_case(conn: sqlite3.Connection, case_id: int, *, steps: bool = True) -> Optional[dict[str, Any]]:
+    """One case with its result; ``steps=False`` leaves out the step protocol (a reader that needs only the result)."""
     row = conn.execute(_select(conn) + " WHERE c.id = ?", (case_id,)).fetchone()
     if row is None:
         return None
     case = _case(row, True)
+    if not steps:
+        return case
     case["steps"] = [{**{k: r[k] for k in r.keys() if k != "output_json"}, "output": _load(r["output_json"])}
                      for r in conn.execute("SELECT * FROM analysis_step WHERE case_id = ? ORDER BY id", (case_id,))]
     return case

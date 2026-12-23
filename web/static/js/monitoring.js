@@ -7,7 +7,13 @@ import { DASH, dataTable, el, eur, get, notes, panel, pct, read, signed, tone } 
 
 const number = (v, digits = 1) => (typeof v === "number" && Number.isFinite(v) ? v.toLocaleString("de-DE", { maximumFractionDigits: digits }) : DASH);
 const change = (v, digits = 1) => (typeof v === "number" && Number.isFinite(v) ? `${signed(v, (x) => number(x, digits))}` : DASH);
-const link = (row) => (row && row.security_id != null ? el("a", { href: `#/analysis/${row.security_id}` }, row.symbol || row.name || String(row.security_id)) : DASH);
+// #/analysis/<id> opens an analysis CASE (intelligence.js): link the row's last finished case, else the intelligence overview.
+const caseOf = (row) => (row && row.case_id != null ? row.case_id : row && row.last_case && row.last_case.id != null ? row.last_case.id : null);
+const link = (row) => {
+  if (!row || row.security_id == null) return DASH;
+  const caseId = caseOf(row);
+  return el("a", { href: caseId != null ? `#/analysis/${caseId}` : "#/intelligence" }, row.symbol || row.name || String(row.security_id));
+};
 const tag = (value) => (value == null || value === "" ? DASH : el("span", { class: "chip" }, String(value)));
 const list = (items, empty) => (items && items.length ? notes(items) : el("p", { class: "muted small" }, empty));
 const kpi = (label, value, sub) => el("div", { class: "kpi" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub || ""));

@@ -84,16 +84,15 @@ def compare_security(conn: sqlite3.Connection, security_id: int, today: Optional
                      observation: Optional[dict] = None) -> dict[str, Any]:
     """Today's data against the last finished analysis of one security (read-only).
 
-    ``observation`` may be the already gathered observation (``viper_reasoning.gather``); without it the engine is asked for it.
+    ``observation`` may be the already gathered observation (``viper_reasoning.gather``); without it only today's engine action is
+    read (``viper_reasoning.current_fingerprint``) -- the fingerprint needs nothing else from the observation.
     """
     sid = int(security_id)
     case = _last_case(conn, sid)
     if observation is None:
-        try:
-            observation = viper_reasoning.gather(conn, sid)[0]
-        except Exception:  # a security the engine cannot assess has no observation; the fingerprint is still comparable
-            observation = {}
-    current = viper_reasoning.fingerprint(conn, sid, observation or {})
+        current = viper_reasoning.current_fingerprint(conn, sid)
+    else:
+        current = viper_reasoning.fingerprint(conn, sid, observation or {})
     before = (case or {}).get("fingerprint") or {}
     comparison = classify(before, current)
     row = conn.execute("SELECT symbol, name FROM security WHERE id = ?", (sid,)).fetchone()

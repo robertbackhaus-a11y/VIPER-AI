@@ -1320,56 +1320,64 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "get_monitoring_cockpit", "error": "MONITORING_COCKPIT_FAILED", "message": str(exc)}
 
-    def _get_investment_review_sync(self, portfolio_id, since, until, limit) -> dict:
+    def _get_investment_review_sync(self, portfolio_id, since, until, limit, security_id) -> dict:
         review = self._load_runtime_trading_module("investment_review")
         conn = self._readonly_import_connection(self.valves.database_path)
         try:
-            return review.review(conn, portfolio_id, since=since, until=until, limit=int(limit or 500))
+            return review.review(conn, portfolio_id, since=since, until=until, limit=int(limit or 500),
+                                 security_id=None if security_id is None else int(security_id))
         finally:
             conn.close()
 
     async def get_investment_review(self, portfolio_id: int | None = None, since: str | None = None,
-                                    until: str | None = None, limit: int | None = None) -> dict:
-        """IR02 investment review: the historical investment decisions per security and depot, reconstructed read-only.
+                                    until: str | None = None, limit: int | None = None, security_id: int | None = None) -> dict:
+        """IR02 decision history: the investment decisions of one security (security_id) or of one depot / the whole book, read-only.
 
-        Walks the stored transactions in time per security and depot (first purchase, increase, partial sale, full sale,
-        re-entry) and puts each step next to the analysis case that precedes it and the strategy facts in force that day.
-        The engine's recommendation and the decision actually taken stay separate fields; a thesis is attached only when a
-        defensible time link exists (finished analysis before the transaction, same security and depot), otherwise the
-        sequence is reported as 'nicht zuordenbar' with the reason. No new table, no new valuation or reasoning engine, no LLM run.
+        Use it for the question "what was decided for X, and on which analysis?". Each (depot, security) is replayed over its complete
+        transaction history (split-adjusted average cost, transfers included): first purchase, increase, partial sale, full sale,
+        re-entry, with the shares after each step. Each decision stands next to the last FINISHED analysis case available that day for
+        the same depot (running/failed cases never count) and the strategy assignment in force (as ids). Recommendation and decision stay
+        separate fields; without a defensible link the decision is 'nicht zuordenbar' with the reason. Thesis development, performance
+        and decision quality are NOT part of this tool: use get_investment_review_cockpit for the full review. No LLM run.
         :param portfolio_id: one depot (id from database_status.portfolios); omitted = all active depots consolidated
-        :param since: start of the observation window YYYY-MM-DD
-        :param until: end of the observation window YYYY-MM-DD
-        :param limit: maximum number of stored transactions read (default 500)
+        :param since: start of the reported window YYYY-MM-DD (the position before it is still replayed)
+        :param until: end of the window YYYY-MM-DD (nothing after it is read)
+        :param limit: maximum number of securities reported (default 500); the history of a reported security is always complete
+        :param security_id: only this security (id from find_security / the holdings)
         """
         try:
-            return await asyncio.to_thread(self._get_investment_review_sync, portfolio_id, since, until, limit)
+            return await asyncio.to_thread(self._get_investment_review_sync, portfolio_id, since, until, limit, security_id)
         except Exception as exc:
             return {"ok": False, "operation": "get_investment_review", "error": "INVESTMENT_REVIEW_FAILED", "message": str(exc)}
 
-    def _get_investment_review_cockpit_sync(self, portfolio_id, since, until, limit) -> dict:
+    def _get_investment_review_cockpit_sync(self, portfolio_id, since, until, limit, security_id) -> dict:
         cockpit = self._load_runtime_trading_module("review_cockpit")
         conn = self._readonly_import_connection(self.valves.database_path)
         try:
-            return cockpit.cockpit(conn, portfolio_id, since=since, until=until, limit=int(limit or 500))
+            return cockpit.cockpit(conn, portfolio_id, since=since, until=until, limit=int(limit or 500),
+                                   security_id=None if security_id is None else int(security_id))
         finally:
             conn.close()
 
     async def get_investment_review_cockpit(self, portfolio_id: int | None = None, since: str | None = None,
-                                            until: str | None = None, limit: int | None = None) -> dict:
-        """IR06 investment review cockpit: the review blocks in one read-only call (no web, no DB write, no LLM run).
+                                            until: str | None = None, limit: int | None = None, security_id: int | None = None) -> dict:
+        """IR06 full investment review in one read-only call (no web, no DB write, no LLM run); large - pass security_id for one security.
 
-        Composes the existing review results - reconstructed decisions (IR02), thesis development (IR03), performance and
-        result contributions (IR04), decision quality and recurring observations (IR05) - plus the open/closed grouping,
-        the recommendation vs. transaction deviations and the links into the intelligence analyses that already exist.
-        The decision sequences are computed once per call and reused by the blocks; no second scoring engine is added.
+        Blocks: decisions (IR02 decision history, as get_investment_review), thesis_development (original thesis, revaluations,
+        assumptions with their stored evidence side by side - an assumption is never marked confirmed or refuted), performance (IR04 per
+        position: result, TWR, cost basis, unrealized, net dividends from the depot history of that position - cash flows with fees and
+        taxes, foreign currency at the ECB rate of the transaction day; realized = stored value, only when stored in EUR; currency effect
+        only for the open remainder and only when determinable, otherwise null with the reason in data_gaps), quality (IR05 criteria per
+        decision and recurring patterns, no score), deviations (one flat row per decision), positions (open/closed) and links
+        (#/analysis/<case id>). Decisions are computed once and referenced, not repeated.
         :param portfolio_id: one depot (id from database_status.portfolios); omitted = all active depots consolidated
-        :param since: start of the observation window YYYY-MM-DD
-        :param until: end of the observation window YYYY-MM-DD
-        :param limit: maximum number of stored transactions read (default 500)
+        :param since: start of the reported window YYYY-MM-DD (positions are still replayed from their first transaction)
+        :param until: end of the window YYYY-MM-DD (nothing after it is read or valued)
+        :param limit: maximum number of securities per block (default 500)
+        :param security_id: only this security
         """
         try:
-            return await asyncio.to_thread(self._get_investment_review_cockpit_sync, portfolio_id, since, until, limit)
+            return await asyncio.to_thread(self._get_investment_review_cockpit_sync, portfolio_id, since, until, limit, security_id)
         except Exception as exc:
             return {"ok": False, "operation": "get_investment_review_cockpit", "error": "INVESTMENT_REVIEW_COCKPIT_FAILED", "message": str(exc)}
 

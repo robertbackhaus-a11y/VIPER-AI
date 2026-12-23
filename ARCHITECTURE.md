@@ -15,7 +15,7 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
   systemd-Benutzer-Timer sind nur Backends, die die Tasks ausführen (Abschnitt 4.3).
 - Unterstützt: Windows (Runtime-Root `C:\tools\Viper-AI`) und Linux (`~/.local/share/viper-ai`).
 - Reasoning auf LangGraph, Ergebnisse und Checkpoints in der Trading-Datenbank (Abschnitt 4.4). Keine Orderausführung.
-- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 22 READ-Tools (v1.7.0).
+- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 22 READ-Tools (v1.7.1).
 - Seit v1.5.0: Portfolio Construction (`tools/trading/portfolio_construction.py`, Abschnitt 4.3) und Windows-Installer mit frei wählbarem
   Installationsordner, der zugleich Runtime-Root ist (Abschnitt 4.3, Runtime-Root).
 - Seit v1.6.0: Investment Monitoring (`tools/trading/thesis_monitor.py`, `fundamental_monitor.py`, `portfolio_monitor.py`, `event_monitor.py`,
@@ -47,7 +47,7 @@ SQLite <root>\data\trading.db  +  private *_local.json  +  Reports (candidate-di
 Trading-Engine tools/trading/  (analysis_engine, decision_engine, trading_orchestrator, portfolio_action_planner,
   │                             sector_overview, effective_exposure, transaction_import, watchlist_admin, ...)
   ▼
-Fassade mcp-tools/trading_sqlite.py: Klasse Tools (31 Methoden; Policy tool_policy.py: Stand v1.7.0: 34, 22 READ, 12 ACTION)
+Fassade mcp-tools/trading_sqlite.py: Klasse Tools (31 Methoden; Policy tool_policy.py: Stand v1.7.1: 34, 22 READ, 12 ACTION)
   ├── MCP-Server server.py (stdio; Profile read / gui / admin)  →  MCP-Clients (LLM-Frontends)
   └── Qt-GUI gui/ (PySide6)  über einen eigenen MCP-Kindprozess (Profil gui)
         ├── View-Modelle gui/viewmodels/  (reine Formatierung, Qt-frei)
@@ -205,6 +205,9 @@ Gegenthese und spätere Neubewertungen und trennt Entscheidungsqualität vom sp�
 Performance-, Monitoring- und Konstruktionsfunktionen; keine zweite Bewertungs-, Risiko- oder Reasoning-Engine, keine neue Tabelle, keine
 Order. `review_cockpit.py` aggregiert die Blöcke für den MCP-Reader (`get_investment_review_cockpit`, `get_investment_review`, Profil `read`)
 und die Web-Seite Review (`/api/views/review`, `web/static/js/review.js`). Historische Datenlücken werden als solche ausgewiesen.
+Seit v1.7.1 ist die Positionsfolge eine vollständige Wiederholung der Historie je Depot und Wertpapier mit `apply_cost_basis` und den
+Split-Faktoren; die Positionsperformance ist `portfolio_history.portfolio_history()` für genau diese Position (Fremdwährung zum EZB-Kurs des
+Transaktionstags, Tage ohne Kurs als unbekannt benannt). Analysefälle zählen nur abgeschlossen, zum Transaktionstag verfügbar und depotpassend.
 
 **Runtime-Root:** Eine Quelle für alle Startwege und Betriebssysteme: `tools/trading/runtime_paths.py` (Standard Windows `C:\tools\Viper-AI`,
 Linux `$XDG_DATA_HOME/viper-ai` bzw. `~/.local/share/viper-ai`; Override `VIPER_TRADING_ROOT`). Seit v1.5.0 gilt dazwischen der

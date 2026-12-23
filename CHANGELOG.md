@@ -2,6 +2,51 @@
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-23
+
+Code quality and financial correctness of the v1.6.0/v1.7.0 review and monitoring layer (audit findings F-01 to F-20). No new table, no
+migration, no new dependency, no new engine.
+
+### Fixed
+- Position reconstruction (F-01, F-02): `investment_review` replays the complete transaction history of each depot and security with
+  `transaction_import.apply_cost_basis` and the split factors of `corporate_actions`; the window (`since`/`until`) and `limit` only choose
+  what is reported, never the starting position. Transfers in and out move shares, a sale beyond the holding is reported as
+  `verkauf_ohne_bestand` and never produces negative shares, and the classification (first purchase, increase, partial or full sale,
+  re-entry) follows the actual position.
+- Currencies and cash flows (F-03 to F-06, F-16, F-20): the depot history converts every transaction at the ECB rate of its own day;
+  a day without a rate makes the affected value unknown and is named, never added unconverted. The position performance of the review is
+  the depot history of that single position (cash flows with fees and taxes, dividends net, days without a price bar included), cost basis
+  per depot and security, no double counting in the consolidated view. A realized gain stored in a foreign currency is shown in that
+  currency and not as EUR; holdings totals list the excluded currencies (`realized_excluded`) and convert dividends at the payment day.
+  The currency effect is computed only for the open remainder and only when determinable, otherwise `null` with the reason.
+- Analysis cases (F-07, F-08): a decision is linked only to a FINISHED case available on the transaction day for the same depot (or a
+  depot-neutral case, marked as such); the last fitting case wins, RUNNING and FAILED cases never count. Assumptions are never marked
+  confirmed or refuted: they stay `nicht ueberpruefbar`, with the stored evidence of both dates side by side.
+- Contract value `gegenreichtung` is now `gegenrichtung` (F-12).
+- Analysis links in review and monitoring open the case (`#/analysis/<case id>`), otherwise the intelligence overview (F-13).
+- The run memo keys of holdings, sectors and composition include the portfolio scope, so a depot run never reuses consolidated values (F-09).
+
+### Changed
+- Performance (F-10, F-14, F-19): the thesis development is computed once per cockpit call and only for traded securities; a thesis
+  comparison without stored observation reads the current fingerprint instead of a full `gather()`; the revaluation triggers reuse the
+  thesis and fundamental rows of the same cockpit run and the summary is counted from those rows; the staleness check reuses
+  `fingerprint()` instead of six separate queries.
+  Measured on a read-only database copy (median of 3 runs): review cockpit 6.98 s -> 0.98 s, monitoring cockpit 15.99 s -> 7.74 s.
+- Response size (F-11): the review cockpit returns the decisions once; the deviations block is a flat row list, the strategy context is
+  reduced to ids, dates and counts, the quality criteria carry no copy of their evidence, the deviation list only holds decisions with
+  an assignable case; with `security_id` a review stays below 10 KB. Acceptance: `docs/evaluations/ABNAHME-v1.7.1.md`.
+- Interface changes: `get_investment_review` and `get_investment_review_cockpit` accept `security_id`; `limit` now caps the number of
+  securities reported (the history of a reported security is always complete). `investment_review.review()` no longer contains
+  `thesis_development` (it is a block of the cockpit). New decision kinds `transfer`, `verkauf_ohne_bestand`, new state `uebertragen`.
+  `realized_eur` is `null` for positions stored in another currency (`realized_local`/`realized_currency` instead); `performance()`
+  reports `available: false` when a day with payments has no EUR rate. Sector contributions use the sector assignment.
+
+### Dependencies
+- No change.
+
+### Upgrade
+- No database migration and no scheduler change. Restart the local web process and any running MCP process after updating.
+
 ## [1.7.0] - 2026-12-23
 
 ### Investment Review

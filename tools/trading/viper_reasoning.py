@@ -160,15 +160,24 @@ def _cited(items: Any) -> list[dict]:
 
 
 # -- deterministic inputs -------------------------------------------------------------------------------------------------------------
-def _construction_context(conn: sqlite3.Connection, security_id: int, as_of: Optional[str]) -> dict:
-    """The composition of the depot as far as it concerns ``security_id`` (``portfolio_construction``): company share including ETFs, correlation cluster,
-    ETF overlaps and the findings that name it.  Context, not required: a failure is reported, never raised."""
+def _composition(conn: sqlite3.Connection, as_of: Optional[str]) -> dict:
+    """The depot composition of ``portfolio_construction`` (portfolio-wide, the same for every security), or the reason it is unavailable."""
     import portfolio_construction
 
     try:
-        comp = portfolio_construction.build_composition(conn, as_of=as_of)
-    except Exception as exc:  # noqa: BLE001
+        return {"composition": portfolio_construction.build_composition(conn, as_of=as_of)}
+    except Exception as exc:  # noqa: BLE001 - context, not required
         return {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
+
+
+def _construction_context(conn: sqlite3.Connection, security_id: int, as_of: Optional[str], composition: Optional[dict] = None) -> dict:
+    """The composition of the depot as far as it concerns ``security_id`` (``portfolio_construction``): company share including ETFs, correlation cluster,
+    ETF overlaps and the findings that name it.  Context, not required: a failure is reported, never raised.  ``composition`` is the already
+    built result of :func:`_composition` (portfolio-wide); only the part that concerns ``security_id`` is derived here."""
+    built = composition if composition is not None else _composition(conn, as_of)
+    if "composition" not in built:
+        return {"unavailable": built.get("unavailable")}
+    comp = built["composition"]
     symbol = (conn.execute("SELECT symbol FROM security WHERE id = ?", (security_id,)).fetchone() or [None])[0]
     holding = next((h for h in comp["holdings"] if h["security_id"] == security_id), None)
     company = next((c for c in comp["concentration"]["largest_companies"] if c["ticker"] == symbol), None)
@@ -193,14 +202,54 @@ RUN_MEMO: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("viper
 @contextmanager
 def run_memo() -> Iterator[dict]:
     """One run-scoped memo of the portfolio-wide engine results (orchestrator run, holdings, sector view, composition,
-    snapshots).  A caller that evaluates many securities in one process (the monitoring cockpit) reuses them instead of
-    recomputing the same portfolio context per security; without the context manager every call behaves as before."""
+    snapshots).  A caller that evaluates many securities in one process (the monitoring and review cockpits) reuses them
+    instead of recomputing the same portfolio context per security; without the context manager every call behaves as before.
+
+    Keys: a portfolio-wide result is keyed by ``as_of`` and the portfolio context of the connection, a security-specific one
+    additionally by the security id -- a result of one security is never handed to another."""
     memo: dict = {}
     token = RUN_MEMO.set(memo)
     try:
         yield memo
     finally:
         RUN_MEMO.reset(token)
+
+
+def _context(conn: sqlite3.Connection) -> Optional[int]:
+    """The portfolio context of the connection, part of every portfolio-wide memo key (one run may read several depots)."""
+    try:
+        return portfolio_scope.current(conn)
+    except sqlite3.Error:
+        return None
+
+
+def _orchestrator(conn: sqlite3.Connection, as_of: Optional[str], memo: Optional[dict]) -> dict:
+    import trading_orchestrator
+
+    return _memo(memo, ("orchestrator", as_of, _context(conn)),
+                 lambda: trading_orchestrator.run_trading_orchestrator(conn, as_of=as_of).primitive())
+
+
+def _engine_record(orchestrator: dict, security_id: int) -> Optional[dict]:
+    """The orchestrator's result row of one security (held position or entry candidate), or ``None``."""
+    return next((r for r in (orchestrator.get("existing_position_results") or []) + (orchestrator.get("entry_candidate_results") or [])
+                 if r.get("security_id") == int(security_id)), None)
+
+
+def engine_action(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = None) -> Optional[str]:
+    """Today's engine action of one security -- the value :func:`gather` reports as ``engine.action`` -- without the rest of the observation.
+
+    Uses the same (run-memoised) orchestrator run as :func:`gather`; ``None`` when the engine cannot assess the security."""
+    try:
+        record = _engine_record(_orchestrator(conn, as_of, RUN_MEMO.get()), int(security_id))
+    except Exception:  # noqa: BLE001 - a security the engine cannot assess has no engine action
+        return None
+    return ((record or {}).get("decision") or {}).get("action")
+
+
+def current_fingerprint(conn: sqlite3.Connection, security_id: int) -> dict:
+    """Today's :func:`fingerprint` of one security.  Only ``engine_action`` comes from the engine, so the full observation is not gathered."""
+    return fingerprint(conn, security_id, {"engine": {"action": engine_action(conn, security_id)}})
 
 
 def _memo(memo: Optional[dict], key: tuple, factory: Callable[[], Any]) -> Any:
@@ -217,7 +266,6 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
     import analysis_engine
     import portfolio_history
     import sector_overview
-    import trading_orchestrator
     import investment_decision_support
     from analysis_contracts import to_primitive
 
@@ -227,17 +275,16 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
         raise ValueError(f"security_id {security_id} not found")
     snapshot = to_primitive(_memo(memo, ("snapshot", int(security_id), as_of),
                                  lambda: analysis_engine.build_analysis_snapshot(int(security_id), as_of, connection=conn)))
-    orchestrator = _memo(memo, ("orchestrator", as_of),
-                         lambda: trading_orchestrator.run_trading_orchestrator(conn, as_of=as_of).primitive())
-    record = next((r for r in (orchestrator.get("existing_position_results") or []) + (orchestrator.get("entry_candidate_results") or [])
-                   if r.get("security_id") == int(security_id)), None)
+    context = _context(conn)
+    orchestrator = _orchestrator(conn, as_of, memo)
+    record = _engine_record(orchestrator, int(security_id))
     plan = orchestrator.get("portfolio_action_plan") or {}
     plan_action = next((a for a in plan.get("existing_position_actions") or [] if a.get("security_id") == int(security_id)), None)
-    holdings = _memo(memo, ("holdings", as_of), lambda: portfolio_history.holdings(conn, as_of))
+    holdings = _memo(memo, ("holdings", as_of, context), lambda: portfolio_history.holdings(conn, as_of))
     position = next((p for p in holdings["positions"] if p["security_id"] == int(security_id)), None)
     sector = None
     try:
-        overview = _memo(memo, ("sectors", as_of), lambda: sector_overview.build_sector_overview(conn, as_of=as_of))
+        overview = _memo(memo, ("sectors", as_of, context), lambda: sector_overview.build_sector_overview(conn, as_of=as_of))
         for group in overview.get("sectors", []):
             for p in group.get("positions", []):
                 if p.get("security_id") == int(security_id) and p.get("origin", "direct") == "direct":
@@ -245,14 +292,17 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
                               "guard_status": group.get("guard_status"), "limit_pct": group.get("limit_pct")}
     except Exception as exc:  # noqa: BLE001 - the sector view is context, not required
         sector = {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
-    construction = _memo(memo, ("construction", as_of), lambda: _construction_context(conn, int(security_id), as_of))
+    composition = _memo(memo, ("composition", as_of, context), lambda: _composition(conn, as_of))
+    construction = _construction_context(conn, int(security_id), as_of, composition)
     evaluation = str(snapshot.get("as_of") or as_of or date.today().isoformat())[:10]
+    # a range on the column itself (ISO dates/timestamps compare as text), so the (security_id, date) index is used for the date too
+    day_after = (date.fromisoformat(evaluation) + timedelta(days=1)).isoformat()
     news = [dict(r) for r in conn.execute(
-        "SELECT id, published_at, title, summary, publisher, is_material, sentiment FROM news WHERE security_id = ? AND substr(published_at, 1, 10) BETWEEN ? AND ? "
-        "ORDER BY is_material DESC, published_at DESC LIMIT ?", (int(security_id), (date.fromisoformat(evaluation) - timedelta(days=NEWS_DAYS)).isoformat(), evaluation, NEWS_LIMIT))]
+        "SELECT id, published_at, title, summary, publisher, is_material, sentiment FROM news WHERE security_id = ? AND published_at >= ? AND published_at < ? "
+        "ORDER BY is_material DESC, published_at DESC LIMIT ?", (int(security_id), (date.fromisoformat(evaluation) - timedelta(days=NEWS_DAYS)).isoformat(), day_after, NEWS_LIMIT))]
     events = [dict(r) for r in conn.execute(
-        "SELECT id, event_date, event_type, title FROM events WHERE security_id = ? AND substr(event_date, 1, 10) BETWEEN ? AND ? ORDER BY event_date DESC LIMIT ?",
-        (int(security_id), (date.fromisoformat(evaluation) - timedelta(days=EVENT_DAYS)).isoformat(), evaluation, EVENT_LIMIT))]
+        "SELECT id, event_date, event_type, title FROM events WHERE security_id = ? AND event_date >= ? AND event_date < ? ORDER BY event_date DESC LIMIT ?",
+        (int(security_id), (date.fromisoformat(evaluation) - timedelta(days=EVENT_DAYS)).isoformat(), day_after, EVENT_LIMIT))]
     tech, fund, pos = snapshot.get("technical") or {}, snapshot.get("fundamental") or {}, snapshot.get("position") or {}
     val = snapshot.get("valuation") or {}
     decision = (record or {}).get("decision") or {}
@@ -340,15 +390,7 @@ def staleness(conn: sqlite3.Connection, case: dict, today: Optional[date] = None
     old = case.get("fingerprint") or {}
     if case.get("valid_until") and (today or date.today()).isoformat() > str(case["valid_until"]):
         reasons.append(f"Gültigkeit abgelaufen ({case['valid_until']})")
-    sid = int(case["security_id"])
-    current = {
-        "market_data": conn.execute("SELECT MAX(trade_date) FROM market_data WHERE security_id = ?", (sid,)).fetchone()[0],
-        "news": conn.execute("SELECT MAX(id) FROM news WHERE security_id = ?", (sid,)).fetchone()[0],
-        "events": conn.execute("SELECT MAX(id) FROM events WHERE security_id = ?", (sid,)).fetchone()[0],
-        "shares": (conn.execute("SELECT shares FROM positions WHERE security_id = ?", (sid,)).fetchone() or [0.0])[0],
-        "fundamentals": conn.execute("SELECT MAX(id) FROM fundamentals WHERE security_id = ?", (sid,)).fetchone()[0],
-        "valuation": conn.execute("SELECT MAX(id) FROM valuation_metrics WHERE security_id = ?", (sid,)).fetchone()[0],
-    }
+    current = fingerprint(conn, int(case["security_id"]), {})  # the same stored values; the engine action is not part of the staleness
     if old:
         if current["market_data"] != old.get("market_data"):
             reasons.append(f"neue Kurse (bis {current['market_data']})")

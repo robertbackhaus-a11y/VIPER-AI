@@ -55,17 +55,22 @@ def events(conn: sqlite3.Connection, *, since: Optional[str] = None, until: Opti
     return event_monitor.summary(conn, since=since, until=until, portfolio_id=portfolio_id)
 
 
-def revaluations(conn: sqlite3.Connection, *, portfolio_id: Optional[int] = None, since: Optional[str] = None) -> dict[str, Any]:
-    """Block 6: securities that a relevant change asks for a revaluation, with the trigger (IM05)."""
+def revaluations(conn: sqlite3.Connection, *, portfolio_id: Optional[int] = None, since: Optional[str] = None,
+                 thesis_rows: Optional[list[dict[str, Any]]] = None,
+                 fundamental_rows: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+    """Block 6: securities that a relevant change asks for a revaluation, with the trigger (IM05).
+
+    The IM01/IM02 rows of blocks 1-3 are passed on, and the summary is counted from the trigger rows (no second run)."""
     import revaluation_trigger
 
-    rows = _rows(revaluation_trigger.triggers(conn, portfolio_id=portfolio_id, since=since))
+    rows = _rows(revaluation_trigger.triggers(conn, portfolio_id=portfolio_id, since=since,
+                                              thesis_rows=thesis_rows, fundamental_rows=fundamental_rows))
     open_rows = [r for r in rows if r.get("revaluate")]
     return {
         "securities": len(rows),
         "open": len(open_rows),
         "rows": open_rows,
-        "summary": revaluation_trigger.summary(conn, portfolio_id=portfolio_id, since=since),
+        "summary": revaluation_trigger.summarize(rows),
     }
 
 
@@ -87,7 +92,8 @@ def intelligence_links(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "case_id": case.get("id"),
             "status": case.get("status"),
             "as_of": case.get("as_of"),
-            "analysis": f"#/analysis/{sid}",
+            # the route #/analysis/<id> opens a CASE; without a case the intelligence overview is the entry point
+            "analysis": f"#/analysis/{case['id']}" if case.get("id") is not None else "#/intelligence",
         })
     return links
 
@@ -98,7 +104,7 @@ def cockpit(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, sin
 
     All blocks run inside one ``viper_reasoning.run_memo`` context, so the portfolio-wide engine results (orchestrator run,
     holdings, sector view, composition, per-security snapshot) are computed once per run and reused instead of being
-    recomputed for every security.
+    recomputed for every security; the thesis and fundamental comparisons are handed to the revaluation block.
     """
     import viper_reasoning
 
@@ -107,7 +113,8 @@ def cockpit(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, sin
         fundamental_rows = fundamentals(conn, portfolio_id)
         exposure_block = exposure(conn, portfolio_id, reference_as_of=reference_as_of)
         event_block = events(conn, since=since, until=until, portfolio_id=portfolio_id)
-        reval_block = revaluations(conn, portfolio_id=portfolio_id, since=since)
+        reval_block = revaluations(conn, portfolio_id=portfolio_id, since=since,
+                                   thesis_rows=thesis_rows, fundamental_rows=fundamental_rows)
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "portfolio_id": portfolio_id,

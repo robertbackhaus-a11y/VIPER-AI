@@ -124,20 +124,23 @@ def _weight_triggers(scope: dict[str, Any], threshold_pct: float) -> list[dict[s
 
 def security_triggers(conn: sqlite3.Connection, security_id: int, *, since: Optional[str] = None,
                       until: Optional[str] = None, portfolio_id: Optional[int] = None,
-                      config: Optional[strategy_config.StrategyConfig] = None) -> dict[str, Any]:
+                      config: Optional[strategy_config.StrategyConfig] = None,
+                      thesis: Optional[dict[str, Any]] = None, fundamental: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """The triggers of one security against its last finished analysis (read-only).
 
     ``revaluate`` is true when at least one fachlich relevante Veränderung festgestellt wurde; eine
-    reine Kurs-/Marktdatenaktualisierung bleibt ``revaluate: false``.
+    reine Kurs-/Marktdatenaktualisierung bleibt ``revaluate: false``.  ``thesis`` / ``fundamental`` are the
+    already computed IM01/IM02 comparisons of this security (the monitoring cockpit passes them on instead of
+    having them computed a second time).
     """
     cfg = config or strategy_config.StrategyConfig()
     sid = int(security_id)
     triggers: list[dict[str, Any]] = []
 
-    thesis = thesis_monitor.compare_security(conn, sid)
+    thesis = thesis if thesis is not None else thesis_monitor.compare_security(conn, sid)
     triggers.extend(_thesis_triggers(thesis))
 
-    fundamental = fundamental_monitor.compare_security(conn, sid)
+    fundamental = fundamental if fundamental is not None else fundamental_monitor.compare_security(conn, sid)
     for row in fundamental.get("fundamental") or []:
         trigger = _metric_trigger(row, cfg.revaluation.fundamental_change_pct, "fundamental")
         if trigger:
@@ -168,11 +171,18 @@ def security_triggers(conn: sqlite3.Connection, security_id: int, *, since: Opti
 
 def triggers(conn: sqlite3.Connection, *, portfolio_id: Optional[int] = None, since: Optional[str] = None,
              until: Optional[str] = None, config: Optional[strategy_config.StrategyConfig] = None,
-             limit: int = 500) -> list[dict[str, Any]]:
-    """All securities with a revaluation trigger, ordered by symbol."""
+             limit: int = 500, thesis_rows: Optional[Sequence[dict[str, Any]]] = None,
+             fundamental_rows: Optional[Sequence[dict[str, Any]]] = None) -> list[dict[str, Any]]:
+    """All securities with a revaluation trigger, ordered by symbol.
+
+    ``thesis_rows`` / ``fundamental_rows`` are already computed results of ``thesis_monitor.compare_all`` /
+    ``fundamental_monitor.compare_all`` for the same portfolio context; a security found there is not compared again."""
+    theses = {int(r["security_id"]): r for r in thesis_rows or () if r.get("security_id") is not None}
+    fundamentals = {int(r["security_id"]): r for r in fundamental_rows or () if r.get("security_id") is not None}
     cases = __import__("analysis_store").latest_per_security(conn, portfolio_id)
-    rows = [security_triggers(conn, int(c["security_id"]), since=since, until=until,
-                              portfolio_id=portfolio_id, config=config) for c in cases[: int(limit)]]
+    rows = [security_triggers(conn, int(c["security_id"]), since=since, until=until, portfolio_id=portfolio_id, config=config,
+                              thesis=theses.get(int(c["security_id"])), fundamental=fundamentals.get(int(c["security_id"])))
+            for c in cases[: int(limit)]]
     return sorted([r for r in rows if r["revaluate"]], key=lambda r: (r["symbol"] or ""))
 
 
@@ -196,7 +206,11 @@ def exposure_triggers(conn: sqlite3.Connection, *, portfolio_id: Optional[int] =
 def summary(conn: sqlite3.Connection, *, portfolio_id: Optional[int] = None, since: Optional[str] = None,
             until: Optional[str] = None, config: Optional[strategy_config.StrategyConfig] = None) -> dict[str, Any]:
     """Counts per trigger kind for the monitoring view."""
-    rows = triggers(conn, portfolio_id=portfolio_id, since=since, until=until, config=config)
+    return summarize(triggers(conn, portfolio_id=portfolio_id, since=since, until=until, config=config))
+
+
+def summarize(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """The counts of :func:`summary`, taken from already computed :func:`triggers` rows."""
     by_kind = {kind: 0 for kind in KINDS}
     for row in rows:
         for kind in row["kinds"]:

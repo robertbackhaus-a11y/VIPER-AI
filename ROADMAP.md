@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-23
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.7.0 (23.12.2026); vorher v1.6.0 (22.12.2026). Alle Arbeitspakete IR01–IR08 erledigt; Commit, Push, GitHub Release und PROD-Update warten auf ausdrückliche Freigabe.
+**Erreicht:** VIPER-AI v1.7.1 (23.12.2026, Code Quality & Financial Correctness); vorher v1.7.0 (23.12.2026) und v1.6.0 (22.12.2026).
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -41,6 +41,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.5.1** | **erreicht (19.12.2026)** | Candidate-Discovery-Fix: der History-Fetcher verwendet `WATCHLIST_HISTORY_RANGE`; Regressionstest; keine Engine-, Datenbank- oder Scheduleränderung |
 | **v1.6.0** | **erreicht (22.12.2026)** | Investment Monitoring: was hat sich seit der letzten Investmententscheidung verändert ([Abschnitt](#v160--investment-monitoring)) |
 | **v1.7.0** | **erreicht (23.12.2026)** | Investment Review: wie gut waren die bisherigen Investmententscheidungen ([Abschnitt](#v170--investment-review)) |
+| **v1.7.1** | **erreicht (23.12.2026)** | Code Quality & Financial Correctness: Befunde F-01–F-20 des Audits v1.6.0/v1.7.0 ([Abschnitt](#v171--code-quality--financial-correctness)) |
 
 ## Leitlinien
 
@@ -467,6 +468,40 @@ ausdrückliche Freigabe. *Abnahme:* erledigt. *Ergebnis:* Dokumentation aktualis
 docs/web.de.md, docs/web.en.md, docs/trading-agent-architecture.de.md/.en.md), Screenshot `docs/images/web-review.png` mit fiktiven Demodaten,
 Windows-Installer `deploy/VIPER-AI-Setup-v1.7.0.exe` gebaut, Abnahme in `docs/evaluations/RELEASE-ABNAHME-v1.7.0.md`.
 Commit, Push, GitHub Release und PROD-Update stehen weiterhin auf ausdrückliche Freigabe.
+
+## v1.7.1 – Code Quality & Financial Correctness
+
+**Status:** abgeschlossen am 23.12.2026 (Release v1.7.1); Abnahme in `docs/evaluations/ABNAHME-v1.7.1.md`. Die Restpunkte F-11, F-15, F-17
+und F-18 sind abgenommen und bleiben hier vorgemerkt; keine weitere Optimierungs- oder Refactoring-Runde in diesem Release.
+
+**Grundlage:** verbindlicher Audit-Bericht „VIPER-AI Code Quality Audit v1.6.0–v1.7.0“ (Befunde F-01–F-20), Baseline v1.7.0 (`a89ab45`).
+Keine neue Analysephase, keine neue Abhängigkeit, keine Datenbankänderung, kein Cache, kein Architekturumbau.
+
+| Paket | Befunde | Ergebnis |
+|---|---|---|
+| CQ01 Positionsrekonstruktion | F-01, F-02 | vollständige Wiederholung je Depot und Wertpapier mit `apply_cost_basis` und Split-Faktoren; Fenster und Limit wählen nur die Ausgabe; Transfers; nie negative Stückzahl (`verkauf_ohne_bestand`) |
+| CQ02 Finanzielle Korrektheit | F-03–F-06, F-16, F-20 | Depot-Historie rechnet Fremdwährung zum EZB-Kurs des Transaktionstags; Positionsperformance = Depot-Historie der Einzelposition (Gebühren, Steuern, Nettodividende, Tage ohne Kurs); Kostenbasis je Depot; Fremdwährungs-Realisiertes nicht als EUR; Währungseffekt nur für die offene Restposition und nur, wenn bestimmbar |
+| CQ03 Analysefall und Annahmen | F-07, F-08 | nur abgeschlossene, am Transaktionstag verfügbare, depotpassende Fälle; letzter passender Fall; Annahmen nie automatisch bestätigt/widerlegt |
+| CQ04 Tests | F-17 | gezielte Regressionstests mit unabhängig hergeleiteten Sollwerten; zwei Tests, die Fehlverhalten festschrieben, korrigiert; 56 → 81 Tests |
+| CQ05 Performance | F-09, F-10, F-14 | Memo-Schlüssel mit Kontext, Konstruktionskontext je Wertpapier abgeleitet; Thesenentwicklung einmal je Cockpit und nur für gehandelte Titel; Neubewertungsauslöser aus den Zeilen desselben Laufs |
+| CQ06 Verträge | F-12, F-13, F-18 | Sektorzuordnung statt `security.industry`; Links mit Fall-ID; `gegenrichtung`; `limit` = Anzahl Wertpapiere; `security_id` |
+| CQ07 MCP-Antworten | F-11 | Strategiekontext als IDs/Zähler, Qualitätskriterien im Cockpit ohne Belegkopie, Abweichungsliste nur mit zuordenbarem Fall, `security_id`; beide Werkzeuge bleiben mit geschärfter Beschreibung |
+| CQ08 Struktur | F-15, F-19 | `staleness` über `fingerprint`, Datumsfilter als Spaltenbereich; Modulaufteilung zurückgestellt (unten) |
+
+**Messung (Kopie einer früheren Produktions-DB-Kopie, nur lesend, Median aus 3 Läufen):** Review-Cockpit Gesamt 6,98 s → 0,98 s, Depot 1
+5,15 s → 0,63 s, Depot 2 0,78 s → 0,46 s; Monitoring-Cockpit Gesamt 15,99 s → 7,74 s, Depot 1 15,57 s → 7,80 s, Depot 2 unverändert 1,1 s.
+Antwortgröße Review-Cockpit Gesamt 1,38 MB → 0,80 MB, mit `security_id` unter 10 KB.
+
+**Zurückgestellt (mit Begründung):**
+- *Aufteilung von `investment_review.py` entlang IR02–IR05 (F-15).* Die Korrekturen haben die Abhängigkeiten zwischen den Teilen verdichtet
+  (gemeinsame Ereignisfolge, Fallzuordnung, Kostenbasis); eine Aufteilung jetzt wäre ein reiner Umbau ohne fachlichen Gewinn und würde den
+  Abnahmevergleich erschweren. Anlass für später: nächste fachliche Erweiterung des Reviews.
+- *Währungseffekt für in EUR gekaufte Fremdwährungstitel.* Ohne Kostenbasis in Handelswährung ist der Effekt nicht belastbar; er wird als
+  „nicht verfügbar“ mit Grund ausgewiesen. Eine zweite Kostenbasis in Handelswährung (Kaufbetrag zum EZB-Kurs des Kauftags) wäre möglich,
+  ist aber eine fachliche Festlegung und kein Fehler der Berechnung.
+- *Realisierte Ergebnisse in Fremdwährung.* Ohne Lot-Historie gibt es keinen belastbaren EUR-Wert; sie werden in Originalwährung gezeigt.
+- *Helferduplikate (`_num`, `_day`, `_default_db`) und Paketierung von `tools/trading/` (F-15, F-18).* Kosmetisch bzw. ohne konkreten Anlass.
+- *Restlaufzeit des Monitoring-Cockpits.* Liegt im Orchestrator- und Snapshotlauf der bestehenden Engine; weitere Reduktion nur mit Umbau dieser Module.
 
 ## Etappen (abgeschlossen)
 

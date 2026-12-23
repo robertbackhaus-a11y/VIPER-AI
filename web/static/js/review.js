@@ -58,7 +58,9 @@ function thesisBlock(rows) {
     { key: "portfolio_suitability", label: "Eignung", fmt: (v) => (v && typeof v === "object" ? countRow(v) : tag(v)) },
   ], { empty: "Keine Investmentthese im gewählten Bereich" });
   const detail = rows.map((r) => {
-    const assumptions = (r.assumptions || []).map((a) => `${a.assumption || DASH}: ${a.status || DASH}`);
+    // an assumption is never marked confirmed or refuted; the reason and the stored evidence of both stands are shown instead
+    const assumptions = (r.assumptions || []).map((a) => `${a.assumption || DASH}: ${a.status || DASH}${a.reason ? ` (${a.reason})` : ""}`
+      + (a.evidence || []).map((e) => ` · ${e.key}: ${e.original == null ? DASH : e.original} → ${e.latest == null ? DASH : e.latest}`).join(""));
     const changes = (r.changes || []).map((c) => `${c.key}: ${c.before == null ? DASH : c.before} → ${c.after == null ? DASH : c.after} (${c.kind})`);
     const parts = [];
     if (assumptions.length) parts.push(el("p", { class: "small" }, "Annahmen:"), notes(assumptions));
@@ -84,19 +86,25 @@ function performanceBlock(block) {
     { key: "state", label: "Zustand", fmt: (v) => tag(v) },
     { key: "strategy_bucket", label: "Strategie" },
     { key: "result_eur", label: "Ergebnis EUR", fmt: (v) => money(v) },
-    { key: "realized_eur", label: "realisiert", fmt: (v) => money(v) },
+    { key: "cost_basis_eur", label: "Kostenbasis EUR", fmt: (v) => money(v) },
+    // a realized gain stored in another currency is shown in that currency, never as EUR
+    { key: "realized_eur", label: "realisiert", fmt: (v, r) => (typeof v === "number" ? money(v) : r.realized_local != null ? `${number(r.realized_local, 2)} ${r.realized_currency || ""} (nicht in EUR)` : DASH) },
     { key: "unrealized_eur", label: "unrealisiert", fmt: (v) => money(v) },
-    { key: "dividends_eur", label: "Dividenden", fmt: (v) => money(v) },
-    { key: "fx_effect_eur", label: "Währungseffekt", fmt: (v) => money(v) },
+    { key: "dividends_eur", label: "Dividenden netto", fmt: (v) => money(v) },
+    { key: "fx_effect_eur", label: "Währungseffekt", fmt: (v, r) => (typeof v === "number" ? money(v) : el("span", { class: "muted", title: r.fx_effect_basis || "" }, "nicht verfügbar")) },
     { key: "twr_pct", label: "TWR %", fmt: (v) => percent(v) },
   ], { empty: "Keine Position im gewählten Bereich" });
+  const gaps = positions.map((r) => (r.data_gaps && r.data_gaps.length ? el("details", {}, el("summary", {}, `${r.symbol || r.security_id} · ${r.portfolio || ""}`),
+    notes([...(r.fx_effect_basis ? [`Währungseffekt: ${r.fx_effect_basis}`] : []), ...r.data_gaps])) : null)).filter(Boolean);
   const sectorTable = dataTable(sectors, [
     { key: "group", label: "Sektor" },
     { key: "positions", label: "Positionen", fmt: (v) => number(v, 0) },
     { key: "result_eur", label: "Ergebnis EUR", fmt: (v) => money(v) },
     { key: "share_of_absolute_result_pct", label: "Anteil am Ergebnis", fmt: (v) => percent(v) },
   ], { empty: "Keine Sektoren im gewählten Bereich" });
-  return panel("Performance und Ergebnisbeiträge", kpis, table, el("p", { class: "small" }, "Beitrag je Sektor"), sectorTable);
+  return panel("Performance und Ergebnisbeiträge", kpis, el("p", { class: "note small" }, (block && block.basis) || ""), table,
+    gaps.length ? el("details", {}, el("summary", {}, "Datenlücken je Position"), ...gaps) : null,
+    el("p", { class: "small" }, "Beitrag je Sektor (Sektorzuordnung)"), sectorTable);
 }
 
 // Block 4: decision quality per decision and the recurring observations (IR05) - no score, no rating.
@@ -154,7 +162,8 @@ function deviationBlock(block) {
       { key: "engine_action", label: "Empfehlung", fmt: (v) => tag(v) },
       { key: "case_id", label: "Fall", fmt: (v) => caseLink(v) },
       { key: "assignable", label: "zuordenbar", fmt: (v) => (v ? "ja" : "nein") },
-    ], { empty: "Keine Abweichung im gewählten Bereich" }));
+    ], { empty: "Keine Entscheidung mit zuordenbarem Analysefall im gewählten Bereich" }),
+    el("p", { class: "note small" }, "Entscheidungen ohne zuordenbaren Analysefall sind nur gezählt („nicht zuordenbar“)."));
 }
 
 // Block 7: the entry point into the intelligence analysis each decision was based on.

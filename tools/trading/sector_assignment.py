@@ -139,11 +139,12 @@ def resolve(layers: Layers, key: Optional[str]) -> dict[str, Any]:
     return {"sector": sector, "source": SOURCE_LOCAL if local else SOURCE_PUBLIC if public else SOURCE_NONE, "public": public}
 
 
-def listing_key(conn: sqlite3.Connection, security_id: int) -> Optional[str]:
-    """The key the guards use: the Yahoo symbol of the security, else its public symbol."""
+def listing_key(conn: sqlite3.Connection, security_id: int, index: Any = None) -> Optional[str]:
+    """The key the guards use: the Yahoo symbol of the security, else its public symbol.  ``index`` is an already loaded
+    ``security_aliases.AliasIndex`` (a caller resolving many securities loads it once)."""
     import security_aliases as sa
 
-    key = sa.AliasIndex.from_connection(conn).key_for(security_id)
+    key = (index if index is not None else sa.AliasIndex.from_connection(conn)).key_for(security_id)
     if key:
         return key
     row = conn.execute("SELECT symbol FROM security WHERE id = ?", (int(security_id),)).fetchone()

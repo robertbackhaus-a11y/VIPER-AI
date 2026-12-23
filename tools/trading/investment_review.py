@@ -5,17 +5,24 @@
 
 The module answers one question with existing data only: **what was decided, and was it preceded by an analysis?**  It reads the stored
 transactions (``portfolio_history.transactions``), the stored intelligence cases (``analysis_store.list_cases``), the strategy assignments and
-swing campaigns, and puts them side by side in time.  It computes no valuation, no performance and no reasoning of its own, writes nothing and
-calls no language model.
+swing campaigns, and puts them side by side in time.  It writes nothing and calls no language model.
+
+The position is rebuilt with the existing core logic only:
+
+* each (depot, security) is replayed over its **complete** transaction history in ascending order; ``since`` / ``until`` / ``limit`` only
+  select what is reported, never what is replayed (``until`` also cuts the replay: nothing after it is read, no look-ahead);
+* shares and cost basis follow ``transaction_import.apply_cost_basis`` (average cost; BUY/TRANSFERIN add, SELL/TRANSFEROUT reduce) on the
+  split-adjusted quantity of ``corporate_actions.cumulative_split_factor`` -- exactly the replay of ``portfolio_history``;
+* the decision kind follows from the position before and after each transaction (first purchase, increase, re-entry, partial or full sale).
 
 Two things are kept apart in every row:
 
-* ``recommendation`` - what the engine recommended in the analysis case that precedes the transaction (``engine_action``/``action``);
+* ``recommendation`` - what the engine recommended in the last **finished** analysis case (``thesis_monitor.FINISHED``) that was available on
+  the transaction day, for the **same security** and the **same depot** (or depot-neutral, reported as such);
 * ``decision`` - what was actually done (the transaction itself).
 
-A thesis is attached to a decision only when a defensible time link exists: the case was finished **before** the transaction, for the **same
-security** and for the **same depot** (or the case is depot-neutral, which is reported as such).  Everything else is reported as
-``nicht zuordenbar`` with the reason instead of being guessed.
+Everything that cannot be linked defensibly is reported as ``nicht zuordenbar`` with the reason instead of being guessed; running and failed
+cases are never a decision basis.
 """
 
 from __future__ import annotations
@@ -24,10 +31,11 @@ import argparse
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Iterator, Optional
 
 import analysis_store
+import corporate_actions
 import fx_resolver
 import portfolio_history
 import portfolio_scope
@@ -35,6 +43,7 @@ import security_aliases
 import thesis_monitor
 import trading_analytics
 import viper_reasoning
+from transaction_import import apply_cost_basis
 
 # the evidence keys an assumption refers to, as they appear in its text ("fundamental:period_end")
 EVIDENCE_KEY = re.compile(r"\b[a-z][a-z0-9_]*:[a-z0-9_]+")
@@ -43,6 +52,7 @@ EVIDENCE_KEY = re.compile(r"\b[a-z][a-z0-9_]*:[a-z0-9_]+")
 POSITION_TYPES = {"BUY", "SELL"}
 INCOME_TYPES = {"DIVIDEND"}
 TRANSFER_TYPES = {"TRANSFERIN", "TRANSFEROUT"}
+OPENING_TYPES = {"BUY", "TRANSFERIN"}
 
 # what the engine recommended, mapped onto what a decision can be
 RECOMMENDATION_BUY = {"BUY", "ADD", "ACCUMULATE", "INITIATE"}
@@ -50,9 +60,15 @@ RECOMMENDATION_SELL = {"SELL", "TRIM", "REDUCE", "EXIT"}
 RECOMMENDATION_HOLD = {"HOLD", "WATCH", "MONITOR", "NONE"}
 
 UNASSIGNABLE = "nicht zuordenbar"
+AGAINST = "gegenrichtung"
 
 # the decision kinds that are a position decision (and therefore comparable with the recommendation)
 POSITION_KINDS = {"erstkauf", "aufstockung", "wiedereinstieg", "teilverkauf", "vollstaendiger_verkauf"}
+
+# an assumption of a thesis is never confirmed or refuted here: there is no evidence history with a rule that could decide it
+ASSUMPTION_STATUS = "nicht ueberpruefbar"
+
+EPSILON = 1e-9
 
 
 def _day(value: Any) -> Optional[str]:
@@ -87,29 +103,46 @@ def _cases_by_security(conn: sqlite3.Connection, security_ids: list[int], limit:
     return out
 
 
-def _strategy_events(conn: sqlite3.Connection, security_id: int) -> dict[str, list[dict[str, Any]]]:
-    """The stored strategy assignments and swing campaigns of one security (empty when the tables do not exist)."""
+def _analysis_day(case: dict[str, Any]) -> Optional[str]:
+    """The day the analysis refers to (``as_of``)."""
+    return _day(case.get("as_of")) or _day(case.get("created_at"))
+
+
+def _available_day(case: dict[str, Any]) -> Optional[str]:
+    """The day the result of a case was available as a decision basis: when it finished (else its analysis day)."""
+    return _day(case.get("finished_at")) or _analysis_day(case)
+
+
+def _fits_depot(case: dict[str, Any], portfolio_id: Optional[int]) -> bool:
+    """A case fits a depot when it was made for that depot or depot-neutral (``portfolio_id`` NULL)."""
+    return portfolio_id is None or case.get("portfolio_id") is None or int(case["portfolio_id"]) == int(portfolio_id)
+
+
+def _strategy_events(conn: sqlite3.Connection, security_id: int, portfolio_id: Optional[int]) -> dict[str, list[dict[str, Any]]]:
+    """The stored strategy assignments and swing campaigns of one security in one depot (empty when the tables do not exist)."""
     out: dict[str, list[dict[str, Any]]] = {"assignments": [], "campaigns": [], "campaign_events": []}
     if not portfolio_scope.strategies_available(conn):
         return out
-    for row in conn.execute("SELECT id, strategy_type, effective_from, effective_to, source, rationale, portfolio_id FROM main.strategy_assignment "
-                            "WHERE security_id = ? ORDER BY effective_from, id", (security_id,)):
+    depot, params = ("", (security_id,)) if portfolio_id is None else (" AND (portfolio_id = ? OR portfolio_id IS NULL)", (security_id, int(portfolio_id)))
+    for row in conn.execute("SELECT id, strategy_type, effective_from, effective_to, source, portfolio_id FROM main.strategy_assignment "
+                            f"WHERE security_id = ?{depot} ORDER BY effective_from, id", params):
         out["assignments"].append(dict(row))
     campaigns = {int(r["id"]): dict(r) for r in conn.execute(
-        "SELECT id, strategy_assignment_id, opened_at, closed_at, status, original_quantity, reference_avg_cost, reference_currency, source, rationale, portfolio_id "
-        "FROM main.swing_campaign WHERE security_id = ? ORDER BY id", (security_id,))}
+        "SELECT id, strategy_assignment_id, opened_at, closed_at, status, portfolio_id "
+        f"FROM main.swing_campaign WHERE security_id = ?{depot} ORDER BY id", params)}
     out["campaigns"] = list(campaigns.values())
     for campaign_id in campaigns:
-        for row in conn.execute("SELECT id, campaign_id, event_type, event_at, quantity, price, currency, transaction_id, source, notes "
-                                "FROM main.swing_campaign_event WHERE campaign_id = ? ORDER BY event_at, id", (campaign_id,)):
+        for row in conn.execute("SELECT id, campaign_id, event_type, event_at FROM main.swing_campaign_event WHERE campaign_id = ? ORDER BY event_at, id",
+                                (campaign_id,)):
             out["campaign_events"].append(dict(row))
     return out
 
 
 def _strategy_at(events: dict[str, list[dict[str, Any]]], day: Optional[str]) -> dict[str, Any]:
-    """The strategy facts that were already in force on ``day`` (no look-ahead: only assignments/campaigns opened on or before it)."""
+    """The strategy facts that were in force on ``day`` (no look-ahead), as references: the assignment and campaign by id and type, the
+    campaign's events counted -- not copied, so the size of a sequence grows linearly with its events."""
     if day is None:
-        return {"assignment": None, "campaign": None, "campaign_events": []}
+        return {"assignment": None, "campaign": None, "campaign_events": 0}
     assignment = None
     for row in events["assignments"]:
         start = _day(row.get("effective_from"))
@@ -118,44 +151,61 @@ def _strategy_at(events: dict[str, list[dict[str, Any]]], day: Optional[str]) ->
             assignment = row  # the last one in force
     campaign = None
     for row in events["campaigns"]:
-        if _day(row.get("opened_at")) is not None and _day(row["opened_at"]) <= day:
-            campaign = row  # the last opened one
-    campaign_events = [r for r in events["campaign_events"] if _day(r.get("event_at")) is not None and _day(r["event_at"]) <= day]
-    return {"assignment": assignment, "campaign": campaign, "campaign_events": campaign_events}
-
-
-def _recommendation(cases: list[dict[str, Any]], day: Optional[str], portfolio_id: Optional[int]) -> dict[str, Any]:
-    """The analysis case that precedes the decision, or the reason why there is none (no case is invented here)."""
-    if day is None:
-        return {"assignable": False, "reason": "Transaktion ohne Datum", "case": None}
-    best = None
-    for case in cases:  # oldest first
-        as_of = _day(case.get("as_of")) or _day(case.get("created_at"))
-        if as_of is None or as_of > day:
-            continue
-        best = case  # the last case finished on or before the transaction
-    if best is None:
-        return {"assignable": False, "reason": "keine Analyse vor der Transaktion (Datenlücke)", "case": None}
-    case_portfolio = best.get("portfolio_id")
-    depot_note = None
-    if case_portfolio is None:
-        depot_note = "Analyse ist depotscharf (portfolio_id NULL): fachlicher, aber kein depotscharfer Zusammenhang"
-    elif portfolio_id is not None and int(case_portfolio) != int(portfolio_id):
-        return {"assignable": False, "reason": f"Analyse gehört zu Depot {case_portfolio}, Transaktion zu Depot {portfolio_id}", "case": None}
+        opened, closed = _day(row.get("opened_at")), _day(row.get("closed_at"))
+        if opened is not None and opened <= day and (closed is None or closed >= day):
+            campaign = row  # the last campaign open on that day
+    count = 0
+    if campaign is not None:
+        count = sum(1 for r in events["campaign_events"]
+                    if r.get("campaign_id") == campaign["id"] and _day(r.get("event_at")) is not None and _day(r["event_at"]) <= day)
     return {
-        "assignable": True,
-        "reason": depot_note or "Analyse vor der Transaktion, gleiches Wertpapier und Depot",
-        "case": {
-            "id": best.get("id"), "status": best.get("status"), "as_of": best.get("as_of"), "data_as_of": best.get("data_as_of"),
-            "engine_action": best.get("engine_action"), "action": best.get("action"), "confidence": best.get("confidence"),
-            "question": best.get("question"), "portfolio_id": case_portfolio, "supersedes_id": best.get("supersedes_id"),
-            "days_before": (_day_to_date(day) - _day_to_date(_day(best.get("as_of")) or _day(best.get("created_at")))).days,
-        },
+        "assignment": None if assignment is None else {"id": assignment.get("id"), "strategy_type": assignment.get("strategy_type"),
+                                                       "effective_from": assignment.get("effective_from"), "source": assignment.get("source")},
+        "campaign": None if campaign is None else {"id": campaign.get("id"), "status": campaign.get("status"), "opened_at": campaign.get("opened_at")},
+        "campaign_events": count,
     }
 
 
-def _day_to_date(day: Optional[str]) -> date:
-    return date.min if not day else date.fromisoformat(day)
+def _fingerprint_state(case: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """Which information stands the analysis case rested on, as stored in its fingerprint (no valuation is recomputed here)."""
+    fp = (case or {}).get("fingerprint") or {}
+    keys = ("market_data", "fundamentals", "valuation")
+    present = [k for k in keys if fp.get(k) is not None]
+    return {"present_keys": present, "missing_keys": [k for k in keys if fp.get(k) is None],
+            "engine_action": fp.get("engine_action")}
+
+
+def _recommendation(cases: list[dict[str, Any]], day: Optional[str], portfolio_id: Optional[int]) -> dict[str, Any]:
+    """The last finished analysis case that was available on the transaction day for this depot, or the reason why there is none."""
+    if day is None:
+        return {"assignable": False, "reason": "Transaktion ohne Datum", "case": None}
+    before = [c for c in cases if (_available_day(c) or "9999-12-31") <= day]
+    finished = [c for c in before if c.get("status") in thesis_monitor.FINISHED]
+    if not finished:
+        if before:
+            states = ", ".join(sorted({str(c.get("status")) for c in before}))
+            return {"assignable": False, "case": None,
+                    "reason": f"vor der Transaktion nur nicht abgeschlossene Analysefälle ({states}): keine Entscheidungsgrundlage"}
+        return {"assignable": False, "reason": "keine Analyse vor der Transaktion (Datenlücke)", "case": None}
+    fitting = [c for c in finished if _fits_depot(c, portfolio_id)]
+    if not fitting:
+        depots = ", ".join(sorted({str(c.get("portfolio_id")) for c in finished}))
+        return {"assignable": False, "case": None,
+                "reason": f"Analysen vor der Transaktion gehören nur zu Depot {depots}, Transaktion zu Depot {portfolio_id}"}
+    best = max(fitting, key=lambda c: (_analysis_day(c) or "", int(c.get("id") or 0)))
+    neutral = best.get("portfolio_id") is None
+    return {
+        "assignable": True,
+        "reason": ("Analyse ist depotneutral (portfolio_id NULL): fachlicher, aber kein depotbezogener Zusammenhang" if neutral
+                   else "abgeschlossene Analyse vor der Transaktion, gleiches Wertpapier und Depot"),
+        "case": {
+            "id": best.get("id"), "status": best.get("status"), "as_of": best.get("as_of"), "finished_at": best.get("finished_at"),
+            "engine_action": best.get("engine_action"), "action": best.get("action"), "confidence": best.get("confidence"),
+            "portfolio_id": best.get("portfolio_id"),
+            "days_before": (date.fromisoformat(day) - date.fromisoformat(_analysis_day(best) or day)).days,
+            "basis": _fingerprint_state(best),
+        },
+    }
 
 
 def _deviation(recommendation: dict[str, Any], kind: str) -> str:
@@ -167,12 +217,12 @@ def _deviation(recommendation: dict[str, Any], kind: str) -> str:
         return "empfehlung_umgesetzt"
     if action in RECOMMENDATION_SELL and kind in ("teilverkauf", "vollstaendiger_verkauf"):
         return "empfehlung_umgesetzt"
-    if action in RECOMMENDATION_HOLD and kind in ("erstkauf", "aufstockung", "wiedereinstieg", "teilverkauf", "vollstaendiger_verkauf"):
+    if action in RECOMMENDATION_HOLD and kind in POSITION_KINDS:
         return "abweichung_zu_empfehlung"
     if action in RECOMMENDATION_BUY and kind in ("teilverkauf", "vollstaendiger_verkauf"):
-        return "gegenreichtung"
+        return AGAINST
     if action in RECOMMENDATION_SELL and kind in ("erstkauf", "aufstockung", "wiedereinstieg"):
-        return "gegenreichtung"
+        return AGAINST
     return "nicht_eingeordnet"
 
 
@@ -189,110 +239,181 @@ def _fx_amount(conn: sqlite3.Connection, amount: Optional[float], currency: Opti
     if key not in cache:
         cache[key] = fx_resolver.resolve_fx_rate(conn, code, "EUR", day or date.today().isoformat(), table_exists_cache=cache.setdefault("_schema", {}))
     resolution = cache[key]
-    factor = resolution.conversion_factor
-    quality = resolution.quality
-    out = {"amount_eur": resolution.convert(float(amount)),
-           "fx": {"from": code, "to": "EUR", "rate": resolution.rate, "as_of": resolution.rate_date,
-                  "quality": getattr(getattr(quality, "status", None), "name", None) if quality else None}}
+    converted = resolution.convert(float(amount))
+    return {"amount_eur": None if converted is None else round(converted, 2),
+            "fx": {"from": code, "to": "EUR", "rate": resolution.rate, "as_of": resolution.rate_date,
+                   "quality": getattr(getattr(resolution.quality, "status", None), "name", None) if resolution.quality else None}}
+
+
+def _kind(ttype: str, before: float, after: float, ever_held: bool) -> str:
+    """The decision kind from the position before and after the transaction (split-adjusted shares)."""
+    if ttype == "BUY":
+        if before > EPSILON:
+            return "aufstockung"
+        return "wiedereinstieg" if ever_held else "erstkauf"
+    if ttype == "SELL":
+        if before <= EPSILON:
+            return "verkauf_ohne_bestand"
+        return "vollstaendiger_verkauf" if after <= EPSILON else "teilverkauf"
+    if ttype in TRANSFER_TYPES:
+        return "transfer"
+    if ttype in INCOME_TYPES:
+        return "dividende"
+    return "kontext"
+
+
+def _state(shares: float, closed_by: Optional[str]) -> str:
+    """``offen`` while shares are held; afterwards how the last holding ended (sale or transfer out of the depot)."""
+    if shares > EPSILON:
+        return "offen"
+    if closed_by == "SELL":
+        return "abgeschlossen"
+    if closed_by == "TRANSFEROUT":
+        return "uebertragen"
+    return "ohne_position"
+
+
+def _sequence(conn: sqlite3.Connection, depot: Optional[int], sid: int, txns: list[dict[str, Any]], since_day: Optional[str],
+              undated: int) -> Optional[dict[str, Any]]:
+    """The replay of one (depot, security) over its complete history up to ``until``; only the events from ``since_day`` on are reported."""
+    with _scoped(conn, depot):
+        cases = _cases_by_security(conn, [sid]).get(sid, [])
+        strategies = _strategy_events(conn, sid, depot)
+    actions = corporate_actions.load_corporate_actions(conn, sid)
+    cache: dict[str, Any] = {}
+    shares = remaining = invested = 0.0
+    ever_held, closed_by = False, None
+    shares_at_start: Optional[float] = None
+    first_decision: Optional[dict[str, Any]] = None
+    first_opening: Optional[str] = None
+    currencies: set[str] = set()
+    counts: dict[str, int] = {}
+    events: list[dict[str, Any]] = []
+    gaps: list[str] = []
+    for row in txns:
+        ttype = str(row.get("transaction_type") or "").upper()
+        day = _day(row.get("transaction_date"))
+        if since_day and shares_at_start is None and day >= since_day:
+            shares_at_start = shares
+        raw = _num(row.get("shares")) or 0.0
+        factor = corporate_actions.cumulative_split_factor(actions, str(row.get("transaction_date")), None)
+        quantity = raw * factor
+        before = shares
+        shares, remaining, invested = apply_cost_basis(shares, remaining, invested, ttype, quantity, _num(row.get("amount")) or 0.0,
+                                                       _num(row.get("fees")) or 0.0, _num(row.get("taxes")) or 0.0)
+        if abs(shares) < EPSILON:
+            shares = remaining = 0.0
+        if ttype in OPENING_TYPES | {"SELL", "TRANSFEROUT"} and row.get("currency"):
+            currencies.add(str(row["currency"]).strip())
+        kind = _kind(ttype, before, shares, ever_held)
+        if kind == "verkauf_ohne_bestand":
+            gaps.append("Verkauf ohne rekonstruierbaren Bestand (Historie unvollständig)")
+        elif ttype in ("SELL", "TRANSFEROUT") and quantity > before + EPSILON:
+            gaps.append("Abgangsmenge übersteigt den rekonstruierten Bestand (Historie unvollständig)")
+        if ttype in OPENING_TYPES and first_opening is None:
+            first_opening = day
+        if before > EPSILON and shares <= EPSILON:
+            closed_by = ttype
+        if shares > EPSILON:
+            ever_held = True
+        if first_decision is None and kind in POSITION_KINDS:
+            first_decision = {"date": day, "kind": kind}
+        if since_day and day < since_day:
+            continue
+        counts[kind] = counts.get(kind, 0) + 1
+        recommendation = _recommendation(cases, day, depot)
+        event = {
+            "transaction_id": row.get("id"), "date": day, "transaction_type": ttype, "kind": kind,
+            "shares": raw, "price": _num(row.get("price")), "amount": _num(row.get("amount")),
+            "fees": _num(row.get("fees")), "taxes": _num(row.get("taxes")), "currency": row.get("currency"),
+            "amount_eur": _fx_amount(conn, _num(row.get("amount")), row.get("currency"), day, cache),
+            "shares_after": round(shares, 6),
+            "recommendation": recommendation,
+            "deviation": _deviation(recommendation, kind) if kind in POSITION_KINDS else None,
+            "strategy": _strategy_at(strategies, day),
+        }
+        if factor != 1.0:
+            event["split_factor"] = factor
+        events.append(event)
+    if since_day and shares_at_start is None:
+        shares_at_start = shares  # every transaction lies before the window
+    if not events and not (shares_at_start or 0.0) > EPSILON:
+        return None
+    if undated:
+        gaps.append(f"{undated} Transaktion(en) ohne Datum nicht berücksichtigt")
+    first = txns[0] if txns else {}
+    out = {
+        "security_id": sid,
+        "symbol": first.get("symbol"),
+        "name": first.get("name"),
+        "portfolio_id": depot,
+        "portfolio": portfolio_scope.label(conn, depot) if portfolio_scope.available(conn) else None,
+        "portfolio_name": first.get("portfolio_name"),
+        "state": _state(shares, closed_by),
+        "shares": round(shares, 6),
+        "cost_basis_local": round(remaining, 2),
+        "cost_basis_currency": next(iter(currencies)) if len(currencies) == 1 else None,
+        "events": events,
+        "counts": counts,
+        "first_decision": first_decision or {"date": None, "kind": None},
+        "first_position_date": first_opening,
+        "strategy_at_first_position": _strategy_at(strategies, first_opening),
+        "thesis": _thesis_of(events),
+        "data_gaps": sorted(set(_gaps(events) + gaps)),
+    }
+    if since_day:
+        out["shares_at_window_start"] = round(shares_at_start or 0.0, 6)
     return out
 
 
-def _classify(kind_counts: dict[str, int], shares: float) -> str:
-    if shares > 0:
-        return "offen"
-    return "abgeschlossen" if kind_counts.get("vollstaendiger_verkauf") else "ohne_position"
-
-
 def decision_sequences(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
-                       until: Optional[str] = None, limit: int = 500) -> list[dict[str, Any]]:
+                       until: Optional[str] = None, limit: Optional[int] = 500, security_id: Optional[int] = None) -> list[dict[str, Any]]:
     """One reconstructable decision sequence per security and depot, ordered by symbol.
 
-    Read-only: the stored transactions are walked in time, the position is followed, and each step is put next to the analysis case and the
-    strategy facts that were already available on that day.
+    Read-only: every (depot, security) is replayed over its complete stored history up to ``until`` and each reported step is put next
+    to the analysis case and the strategy facts that were available on that day.  ``since`` selects the reported events (a position
+    held at the start of the window is reported even without an event in it); ``limit`` is the maximum number of securities (sequences)
+    reported, never a cut of the history.
     """
     with _scoped(conn, portfolio_id):
-        rows = portfolio_history.transactions(conn, None, limit=max(1, int(limit)))
+        rows = portfolio_history.transactions(conn, security_id, limit=None)
     since_day, until_day = _day(since), _day(until)
     grouped: dict[tuple[Optional[int], int], list[dict[str, Any]]] = {}
+    undated: dict[tuple[Optional[int], int], int] = {}
     for row in rows:
-        day = _day(row.get("transaction_date"))
-        if day is None or (since_day and day < since_day) or (until_day and day > until_day):
-            continue
         sid = row.get("security_id")
         if sid is None:
             continue
-        grouped.setdefault((row.get("portfolio_id"), int(sid)), []).append(row)
-
+        key = (row.get("portfolio_id"), int(sid))
+        day = _day(row.get("transaction_date"))
+        if day is None:
+            undated[key] = undated.get(key, 0) + 1
+            continue
+        if until_day and day > until_day:
+            continue  # no look-ahead: the replay stops at the end of the window
+        grouped.setdefault(key, []).append(row)
     out: list[dict[str, Any]] = []
     for (depot, sid), txns in grouped.items():
         txns.sort(key=lambda r: (str(r.get("transaction_date") or ""), int(r.get("id") or 0)))
-        with _scoped(conn, depot):
-            cases = _cases_by_security(conn, [sid])
-            strategies = _strategy_events(conn, sid)
-        cache: dict[str, Any] = {}
-        shares = 0.0
-        counts: dict[str, int] = {}
-        events: list[dict[str, Any]] = []
-        for row in txns:
-            ttype = str(row.get("transaction_type") or "").upper()
-            day = _day(row.get("transaction_date"))
-            qty = _num(row.get("shares")) or 0.0
-            kind = "kontext"
-            if ttype in POSITION_TYPES:
-                before = shares
-                shares = shares + qty if ttype == "BUY" else shares - qty
-                if ttype == "BUY":
-                    kind = "erstkauf" if before <= 0 else "aufstockung"
-                    if before <= 0 and counts.get("vollstaendiger_verkauf"):
-                        kind = "wiedereinstieg"
-                else:
-                    kind = "vollstaendiger_verkauf" if shares <= 0 else "teilverkauf"
-            elif ttype in INCOME_TYPES:
-                kind = "dividende"
-            elif ttype in TRANSFER_TYPES:
-                kind = "transfer"
-            counts[kind] = counts.get(kind, 0) + 1
-            recommendation = _recommendation(cases.get(sid, []), day, depot)
-            events.append({
-                "transaction_id": row.get("id"), "date": day, "transaction_type": ttype, "kind": kind,
-                "shares": qty, "price": _num(row.get("price")), "amount": _num(row.get("amount")),
-                "fees": _num(row.get("fees")), "taxes": _num(row.get("taxes")), "currency": row.get("currency"),
-                "amount_eur": _fx_amount(conn, _num(row.get("amount")), row.get("currency"), day, cache),
-                "shares_after": round(shares, 6),
-                "recommendation": recommendation,
-                "deviation": _deviation(recommendation, kind) if kind in POSITION_KINDS else None,
-                "strategy": _strategy_at(strategies, day),
-            })
-        first = events[0] if events else {}
-        out.append({
-            "security_id": sid,
-            "symbol": (txns[0].get("symbol") if txns else None),
-            "name": (txns[0].get("name") if txns else None),
-            "portfolio_id": depot,
-            "portfolio": portfolio_scope.label(conn, depot) if portfolio_scope.available(conn) else None,
-            "portfolio_name": (txns[0].get("portfolio_name") if txns else None),
-            "state": _classify(counts, shares),
-            "shares": round(shares, 6),
-            "events": events,
-            "counts": counts,
-            "first_decision": {"date": first.get("date"), "kind": first.get("kind")},
-            "thesis": _thesis_of(events),
-            "data_gaps": _gaps(events),
-        })
-    return sorted(out, key=lambda r: (str(r.get("symbol") or ""), str(r.get("portfolio") or "")))
+        sequence = _sequence(conn, depot, sid, txns, since_day, undated.get((depot, sid), 0))
+        if sequence is not None:
+            out.append(sequence)
+    out.sort(key=lambda r: (str(r.get("symbol") or ""), str(r.get("portfolio") or "")))
+    return out if limit is None else out[: max(0, int(limit))]
 
 
 def _thesis_of(events: list[dict[str, Any]]) -> dict[str, Any]:
     """The investment thesis behind the sequence, or the transparent reason why there is none."""
     assignable = [e for e in events if e["recommendation"].get("assignable")]
     if not assignable:
-        return {"status": UNASSIGNABLE, "reason": (events[0]["recommendation"].get("reason") if events else "keine Transaktionen"), "case_id": None}
+        return {"status": UNASSIGNABLE, "reason": (events[0]["recommendation"].get("reason") if events else "keine Transaktion im Zeitraum"),
+                "case_id": None}
     first = assignable[0]
     case = first["recommendation"]["case"]
     later = [e["recommendation"]["case"]["id"] for e in assignable[1:] if e["recommendation"].get("case")]
     return {"status": "zugeordnet", "reason": first["recommendation"].get("reason"), "case_id": case.get("id"),
             "as_of": case.get("as_of"), "engine_action": case.get("engine_action"), "action": case.get("action"),
-            "question": case.get("question"), "later_case_ids": sorted({c for c in later if c != case.get("id")}),
+            "later_case_ids": sorted({c for c in later if c != case.get("id")}),
             "unassignable_events": sum(1 for e in events if not e["recommendation"].get("assignable"))}
 
 
@@ -304,7 +425,7 @@ def _gaps(events: list[dict[str, Any]]) -> list[str]:
         gaps.append(f"{unassignable} von {len(events)} Entscheidungen ohne vorhergehende Analyse")
     if any(e["amount_eur"].get("amount_eur") is None for e in events if e.get("amount") is not None):
         gaps.append("mindestens eine Transaktion ohne belastbaren EUR-Kurs (fx_rates-Lücke)")
-    if not any(e["strategy"].get("assignment") for e in events):
+    if events and not any(e["strategy"].get("assignment") for e in events):
         gaps.append("keine Strategiezuordnung zum Entscheidungszeitpunkt")
     return gaps
 
@@ -323,6 +444,13 @@ def _hypothesis(case: dict[str, Any]) -> dict[str, Any]:
     return block if isinstance(block, dict) else {}
 
 
+def _evidence(case: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """The evidence catalogue a case stored with its result (``{"fundamental:roe_pct": "roe_pct = 12.3", ...}``); empty without one."""
+    result = (case or {}).get("result")
+    catalogue = result.get("evidence") if isinstance(result, dict) else None
+    return catalogue if isinstance(catalogue, dict) else {}
+
+
 def _evidence_keys(text: Any) -> list[str]:
     """The evidence keys an assumption rests on, in the order they appear in its text."""
     keys: list[str] = []
@@ -332,111 +460,110 @@ def _evidence_keys(text: Any) -> list[str]:
     return keys
 
 
-def _finished_cases(conn: sqlite3.Connection, security_id: int) -> list[dict[str, Any]]:
-    """The finished analysis cases of one security, oldest first: the original thesis first, the later revaluations after it."""
+def _finished_cases(conn: sqlite3.Connection, security_id: int, portfolio_id: Optional[int] = None) -> list[dict[str, Any]]:
+    """The finished analysis cases of one security that fit the depot, oldest first: the original thesis first, the revaluations after it."""
     cases = [c for c in analysis_store.list_cases(conn, security_id, limit=200)
-             if c.get("status") in thesis_monitor.FINISHED]
+             if c.get("status") in thesis_monitor.FINISHED and _fits_depot(c, portfolio_id)]
     cases.sort(key=lambda c: (str(c.get("as_of") or ""), int(c.get("id") or 0)))
-    out: list[dict[str, Any]] = []
-    for case in cases:
-        out.append(analysis_store.get_case(conn, int(case["id"])) or case)
-    return out
+    return [analysis_store.get_case(conn, int(case["id"]), steps=False) or case for case in cases]
 
 
-def _assumption_status(assumption: Any, original: dict[str, Any], stands: list[dict[str, Any]]) -> dict[str, Any]:
-    """Whether an assumption of the original thesis is confirmed, refuted or still unverifiable.
+def _assumption_status(assumption: Any, original: dict[str, Any], latest: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """An assumption of the original thesis, with the evidence it names in the original and the newest stand side by side.
 
-    The status follows only from the stored fingerprints: ``bestaetigt`` when every evidence key the assumption names is present in
-    the original stand and unchanged in the newest one, ``widerlegt`` when at least one of them changed value, ``nicht ueberpruefbar``
-    when a key is missing in either stand or when there is no later stand at all. Nothing is inferred from outside the history.
+    An assumption is never reported as confirmed or refuted: an unbacked assumption (no evidence key) has nothing to check, and for a
+    backed one there is no evidence history with a rule that decides it (a changed value is not a refutation).  ``status`` therefore is
+    always ``nicht ueberpruefbar``; ``reason`` says why, ``evidence`` shows the stored values so a reader can judge them.
     """
     keys = _evidence_keys(assumption)
+    values: list[dict[str, Any]] = []
     missing: list[str] = []
-    changed: list[str] = []
-    for key in keys:
-        if key not in original:
-            missing.append(key)
-            continue
-        values = [stand.get(key) for stand in stands if key in stand]
-        if not values:
-            missing.append(key)
-        elif any(value != original[key] for value in values):
-            changed.append(key)
-    if not stands:
-        status = "nicht ueberpruefbar"
-    elif changed:
-        status = "widerlegt"
-    elif missing:
-        status = "nicht ueberpruefbar"
+    if not keys:
+        reason = "unbelegte Annahme: kein Belegschlüssel genannt"
+    elif latest is None:
+        reason = "kein späterer Analysestand"
     else:
-        status = "bestaetigt"
-    return {"assumption": assumption, "evidence_keys": keys, "status": status,
-            "changed_keys": changed, "missing_keys": sorted(set(missing))}
+        values = [{"key": key, "original": original.get(key), "latest": latest.get(key)} for key in keys]
+        missing = [key for key in keys if key not in original or key not in latest]
+        reason = ("Belegschlüssel ohne gespeicherten Wert in einem der Stände" if missing
+                  else "Belegwerte beider Stände gegenübergestellt; eine Prüfregel für Bestätigung oder Widerlegung existiert nicht")
+    return {"assumption": assumption, "evidence_keys": keys, "status": ASSUMPTION_STATUS, "reason": reason,
+            "evidence": values, "missing_keys": missing}
+
+
+def _traded_security_ids(conn: sqlite3.Connection) -> set[int]:
+    """The securities the transactions of the current portfolio context refer to (the securities a review is about)."""
+    return {int(row["security_id"]) for row in conn.execute("SELECT DISTINCT security_id FROM transactions WHERE security_id IS NOT NULL")}
+
+
+def _securities(conn: sqlite3.Connection, scope: set[int]) -> list[tuple[int, Optional[str], Optional[str]]]:
+    """The securities to look at (id, symbol, name), ordered by symbol."""
+    return [(int(row["id"]), row["symbol"], row["name"]) for row in conn.execute("SELECT id, symbol, name FROM security ORDER BY symbol, id")
+            if int(row["id"]) in scope]
 
 
 def thesis_development(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
-                       until: Optional[str] = None, limit: int = 500) -> list[dict[str, Any]]:
-    """IR03: how the thesis of each security developed from its original analysis stand to today (read-only).
+                       until: Optional[str] = None, limit: Optional[int] = 500, security_id: Optional[int] = None) -> list[dict[str, Any]]:
+    """IR03: how the thesis of each traded security developed from its original analysis stand (read-only).
 
-    Per security: the original thesis (oldest finished case), the revaluations that supersede it (``supersedes_id`` chain), the
-    changes in company quality, valuation and portfolio suitability against that original stand, and the status of each of its
-    assumptions. Missing historical stands are reported as data gaps, never filled.
+    Per security with transactions in the depot (or the whole book): the original thesis (oldest finished case of that depot or
+    depot-neutral), the revaluations after it, the changes in the stored fingerprint against that original stand and its assumptions
+    with the stored evidence side by side.  The reference is the newest revaluation; without one, today's fingerprint -- unless
+    ``until`` lies in the past (that would be a look-ahead).  Missing historical stands are reported as data gaps, never filled.
+    ``limit`` is the maximum number of securities.
     """
-    with _scoped(conn, portfolio_id):
-        securities = _securities(conn, _depot_security_ids(conn))
+    today = date.today().isoformat()
     out: list[dict[str, Any]] = []
-    for security_id, symbol, name in securities[: int(limit)]:
-        cases = _finished_cases(conn, security_id)
-        if since:
-            cases = [c for c in cases if str(c.get("as_of") or "") >= since]
-        if until:
-            cases = [c for c in cases if str(c.get("as_of") or "") <= until]
-        gaps: list[str] = []
-        if not cases:
-            gaps.append("kein abgeschlossener Analysefall: keine urspruengliche These vorhanden")
-            out.append({"security_id": security_id, "symbol": symbol, "name": name, "status": "keine_these",
-                        "original": None, "revaluations": [], "assumptions": [], "changes": [],
-                        "data_gaps": gaps})
-            continue
-        original = cases[0]
-        original_fp = original.get("fingerprint") or {}
-        if not original_fp:
-            gaps.append("der urspruengliche Fall hat keinen Fingerprint: Aenderungen nicht vergleichbar")
-        if not original.get("result"):
-            gaps.append("der urspruengliche Fall hat kein Ergebnis (result_json): These nicht lesbar")
-        later = cases[1:]
-        if not later:
-            gaps.append("kein Zwischenstand: nur der urspruengliche Stand ist vorhanden")
-        stands = [(c.get("fingerprint") or {}) for c in cases[1:]]
-        stands = [s for s in stands if s]
-        assumptions = [_assumption_status(a, original_fp, stands)
-                       for a in (_hypothesis(original).get("assumptions") or [])]
-        # Compare the original stand against the latest stored revaluation; with no revaluation, against today's state.
-        reference_fp = stands[-1] if stands else _current_fingerprint(conn, security_id)
-        changes = thesis_monitor.changes(original_fp, reference_fp)
-        out.append({
-            "security_id": security_id, "symbol": symbol, "name": name,
-            "status": thesis_monitor.classify(original_fp, reference_fp),
-            "original": _stand(original, "urspruengliche These"),
-            "revaluations": [_stand(c, "Neubewertung") for c in later],
-            "assumptions": assumptions,
-            "changes": changes,
-            "portfolio_suitability": _suitability(original, later),
-            "data_gaps": gaps,
-        })
+    with _scoped(conn, portfolio_id):
+        securities = _securities(conn, _traded_security_ids(conn))
+        if security_id is not None:
+            securities = [s for s in securities if s[0] == int(security_id)]
+        for sid, symbol, name in (securities if limit is None else securities[: max(0, int(limit))]):
+            cases = _finished_cases(conn, sid, portfolio_id)
+            if since:
+                cases = [c for c in cases if str(c.get("as_of") or "") >= since]
+            if until:
+                cases = [c for c in cases if str(c.get("as_of") or "") <= until]
+            gaps: list[str] = []
+            if not cases:
+                gaps.append("kein abgeschlossener Analysefall: keine urspruengliche These vorhanden")
+                out.append({"security_id": sid, "symbol": symbol, "name": name, "status": "keine_these",
+                            "original": None, "revaluations": [], "assumptions": [], "changes": [], "data_gaps": gaps})
+                continue
+            original = cases[0]
+            original_fp = original.get("fingerprint") or {}
+            if not original_fp:
+                gaps.append("der urspruengliche Fall hat keinen Fingerprint: Aenderungen nicht vergleichbar")
+            if not original.get("result"):
+                gaps.append("der urspruengliche Fall hat kein Ergebnis (result_json): These nicht lesbar")
+            later = cases[1:]
+            if not later:
+                gaps.append("kein Zwischenstand: nur der urspruengliche Stand ist vorhanden")
+            stands = [s for s in ((c.get("fingerprint") or {}) for c in later) if s]
+            assumptions = [_assumption_status(a, _evidence(original), _evidence(later[-1]) if later else None)
+                           for a in (_hypothesis(original).get("assumptions") or [])]
+            if stands:
+                reference: Optional[dict[str, Any]] = stands[-1]
+            elif until is None or until >= today:
+                try:
+                    reference = viper_reasoning.current_fingerprint(conn, sid)
+                except sqlite3.Error as exc:  # an incomplete database: the comparison is not possible, and that is said
+                    reference = None
+                    gaps.append(f"heutiger Stand nicht lesbar ({exc}): kein Vergleich mit dem urspruenglichen Stand")
+            else:
+                reference = None
+                gaps.append(f"kein Stand bis {until}: ein Vergleich mit dem heutigen Stand wäre ein Vorgriff")
+            out.append({
+                "security_id": sid, "symbol": symbol, "name": name,
+                "status": thesis_monitor.classify(original_fp, reference) if reference is not None else "kein_vergleichsstand",
+                "original": _stand(original, "urspruengliche These"),
+                "revaluations": [_stand(c, "Neubewertung") for c in later],
+                "assumptions": assumptions,
+                "changes": thesis_monitor.changes(original_fp, reference) if reference is not None else [],
+                "portfolio_suitability": _suitability(original, later),
+                "data_gaps": gaps,
+            })
     return out
-
-
-def _current_fingerprint(conn: sqlite3.Connection, security_id: int) -> dict[str, Any]:
-    """Today's fingerprint of one security, through the existing reasoning module (empty when the engine cannot assess it)."""
-    try:
-        observation = viper_reasoning.gather(conn, security_id)[0]
-    except Exception:
-        observation = {}
-    try:
-        return viper_reasoning.fingerprint(conn, security_id, observation or {}) or {}
-    except Exception:
-        return {}
 
 
 def _stand(case: dict[str, Any], role: str) -> dict[str, Any]:
@@ -446,7 +573,8 @@ def _stand(case: dict[str, Any], role: str) -> dict[str, Any]:
     return {
         "role": role, "case_id": case.get("id"), "as_of": case.get("as_of"), "data_as_of": case.get("data_as_of"),
         "status": case.get("status"), "question": case.get("question"), "supersedes_id": case.get("supersedes_id"),
-        "engine_action": case.get("engine_action"), "proposed_action": (review_block or {}).get("action"),
+        "portfolio_id": case.get("portfolio_id"),
+        "engine_action": case.get("engine_action"), "proposed_action": (review_block or {}).get("action") or case.get("action"),
         "thesis": hypothesis.get("thesis"), "counter_thesis": hypothesis.get("counter_thesis"),
         "assumptions": list(hypothesis.get("assumptions") or []),
         "data_gaps": list(hypothesis.get("data_gaps") or []),
@@ -455,9 +583,10 @@ def _stand(case: dict[str, Any], role: str) -> dict[str, Any]:
 
 
 def _suitability(original: dict[str, Any], later: list[dict[str, Any]]) -> dict[str, Any]:
-    """Whether the portfolio suitability of the security changed against the original stand (proposal action of the cases)."""
-    original_action = original.get("proposed_action") or original.get("engine_action")
-    actions = [(c.get("id"), c.get("proposed_action") or c.get("engine_action")) for c in later]
+    """Whether the portfolio suitability of the security changed against the original stand (the stored proposal ``action`` of the
+    cases, else the engine action)."""
+    original_action = original.get("action") or original.get("engine_action")
+    actions = [(c.get("id"), c.get("action") or c.get("engine_action")) for c in later]
     changed = [(case_id, action) for case_id, action in actions if action and action != original_action]
     return {"original_action": original_action, "changed": bool(changed), "changes": changed,
             "note": ("Portfolio-Eignung hat sich gegenueber dem urspruenglichen Stand geaendert" if changed
@@ -465,28 +594,16 @@ def _suitability(original: dict[str, Any], later: list[dict[str, Any]]) -> dict[
                      else "kein spaeterer Stand: nicht ueberpruefbar")}
 
 
-def _depot_security_ids(conn: sqlite3.Connection) -> Optional[set[int]]:
-    """The securities the transactions of the current portfolio context refer to (``None`` when the context has no portfolio at all)."""
-    if not portfolio_scope.available(conn) or portfolio_scope.current(conn) is None:
-        return None
-    return {int(row["security_id"]) for row in conn.execute(
-        "SELECT DISTINCT security_id FROM transactions WHERE security_id IS NOT NULL")}
-
-
-def _securities(conn: sqlite3.Connection, scope: Optional[set[int]]) -> list[tuple[int, Optional[str], Optional[str]]]:
-    """The securities to look at: the ones of the depot (``None`` = the whole book) that have any finished case."""
-    out: list[tuple[int, Optional[str], Optional[str]]] = []
-    for row in conn.execute("SELECT id, symbol, name FROM security ORDER BY symbol, id"):
-        if scope is not None and int(row["id"]) not in scope:
-            continue
-        out.append((int(row["id"]), row["symbol"], row["name"]))
-    return out
+def _analysis_link(case_id: Any) -> str:
+    """The route of one intelligence case (``#/analysis/<case id>``), or the intelligence overview without a case."""
+    return f"#/analysis/{case_id}" if case_id is not None else "#/intelligence"
 
 
 def review(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
-           until: Optional[str] = None, limit: int = 500) -> dict[str, Any]:
-    """The IR02 view: the reconstructed decision sequences of one depot or of the whole book, with the recommendation/decision split."""
-    sequences = decision_sequences(conn, portfolio_id, since=since, until=until, limit=limit)
+           until: Optional[str] = None, limit: Optional[int] = 500, security_id: Optional[int] = None) -> dict[str, Any]:
+    """The IR02 view: the reconstructed decision sequences of one depot, the whole book or one security, with the recommendation/decision
+    split.  The thesis development, performance and decision quality are blocks of the cockpit (``review_cockpit``), not repeated here."""
+    sequences = decision_sequences(conn, portfolio_id, since=since, until=until, limit=limit, security_id=security_id)
     unassignable = [{"security_id": s["security_id"], "symbol": s["symbol"], "portfolio": s["portfolio"], "reason": s["thesis"].get("reason")}
                     for s in sequences if s["thesis"].get("status") == UNASSIGNABLE]
     deviations: dict[str, int] = {}
@@ -498,14 +615,14 @@ def review(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, sinc
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "portfolio_id": portfolio_id,
         "portfolio": portfolio_scope.label(conn, portfolio_id) if portfolio_scope.available(conn) else None,
+        "security_id": security_id,
         "securities": len(sequences),
         "sequences": sequences,
         "deviations": deviations,
         "unassignable": unassignable,
-        "thesis_development": thesis_development(conn, portfolio_id, since=since, until=until, limit=limit),
         "data_gaps": sorted({g for s in sequences for g in s["data_gaps"]}),
         "links": [{"security_id": s["security_id"], "symbol": s["symbol"], "case_id": s["thesis"].get("case_id"),
-                   "analysis": f"#/analysis/{s['security_id']}"} for s in sequences if s["thesis"].get("case_id")],
+                   "analysis": _analysis_link(s["thesis"].get("case_id"))} for s in sequences if s["thesis"].get("case_id")],
     }
 
 
@@ -513,87 +630,89 @@ def review(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, sinc
 
 # the strategy buckets the contribution analysis is split by; everything else stays "nicht_zugeordnet"
 STRATEGY_BUCKETS = ("long_term", "swing")
+NO_SECTOR = "nicht zugeordnet"
 
 
 def _strategy_bucket(strategy: dict[str, Any]) -> str:
-    """The long-term/swing bucket of a decision, taken from the strategy assignment that was in force at the decision."""
+    """The long-term/swing bucket of a position, taken from the strategy assignment in force when it was opened."""
     assignment = strategy.get("assignment") or {}
     value = str(assignment.get("strategy_type") or "").strip().lower()
     return value if value in STRATEGY_BUCKETS else "nicht_zugeordnet"
 
 
-def _stored_positions(conn: sqlite3.Connection, portfolio_id: Optional[int]) -> dict[int, dict[str, Any]]:
-    """The stored position accounting (shares, cost basis, realized gain) of the current portfolio context, per security."""
-    where = "portfolio_id = ?" if portfolio_id is not None else ""
-    params: tuple[Any, ...] = (int(portfolio_id),) if portfolio_id is not None else ()
-    out: dict[int, dict[str, Any]] = {}
-    for row in conn.execute(portfolio_scope.aggregate_positions_sql(where), params):
-        out[int(row["security_id"])] = dict(row)
-    return out
+def _stored_position(conn: sqlite3.Connection, portfolio_id: Optional[int], security_id: int) -> Optional[dict[str, Any]]:
+    """The stored position accounting of exactly one (depot, security) -- never the sum over depots."""
+    if portfolio_scope.available(conn) and portfolio_id is not None:
+        row = conn.execute("SELECT realized_gain, currency, remaining_cost_basis, last_transaction_at FROM main.portfolio_position "
+                           "WHERE portfolio_id = ? AND security_id = ?", (int(portfolio_id), int(security_id))).fetchone()
+    else:
+        row = conn.execute("SELECT realized_gain, currency, remaining_cost_basis, last_transaction_at FROM positions WHERE security_id = ?",
+                           (int(security_id),)).fetchone()
+    return dict(row) if row is not None else None
 
 
-def _eur(event: dict[str, Any]) -> float:
-    """The EUR amount of a decision event (the resolver already resolved it; 0.0 when it could not be resolved)."""
-    resolved = event.get("amount_eur")
-    if isinstance(resolved, dict):
-        return _num(resolved.get("amount_eur")) or 0.0
-    return _num(resolved) or 0.0
+def _realized(position: Optional[dict[str, Any]], until: Optional[str]) -> tuple[Optional[float], Optional[float], Optional[str], Optional[str]]:
+    """``(realized EUR, realized local, currency, data gap)`` from the stored position.
+
+    The stored realized gain is the broker's value in the position currency.  It is used in EUR only when it is stored in EUR and does not
+    contain transactions after ``until``; a value in another currency is not converted, because that needs the historical rate of every sale."""
+    if position is None:
+        return None, None, None, "keine gespeicherte Position: realisierter Gewinn nicht belegbar"
+    value, currency = _num(position.get("realized_gain")), (position.get("currency") or "EUR")
+    if until and (_day(position.get("last_transaction_at")) or "") > until:
+        return None, value, currency, f"gespeicherter realisierter Gewinn enthält Transaktionen nach {until}: für den Zeitraum nicht belegbar"
+    if str(currency).strip().upper() != "EUR":
+        return None, value, currency, (f"realisierter Gewinn nur in {currency} gespeichert: ohne historischen Kurs je Verkauf "
+                                       "keine belastbare EUR-Umrechnung")
+    return value, value, currency, None
 
 
-def _closes(bars: list[dict[str, Any]], until: Optional[str]) -> list[float]:
-    """The stored closes up to ``until`` (no look-ahead: later bars are not read)."""
-    out: list[float] = []
-    for bar in bars:
-        day = str(bar.get("trade_date") or "")[:10]
-        if until is not None and day and day > until:
-            continue
-        value = _num(bar.get("close"))
-        if value is not None:
-            out.append(value)
-    return out
+def _sector_layers() -> tuple[Any, Optional[str]]:
+    """The sector map of ``sector_assignment`` (the source of the sector overview and the sector guard), or the reason it is unavailable."""
+    import sector_assignment
+
+    try:
+        return sector_assignment.read_layers(), None
+    except (OSError, ValueError, sector_assignment.SectorMapError) as exc:
+        return None, f"Sektorzuordnung nicht lesbar: {exc}"[:200]
 
 
-def _valuation_points(conn: sqlite3.Connection, events: list[dict[str, Any]], bars: list[dict[str, Any]],
-                      until: Optional[str], cache: dict[str, Any], currency: Optional[str] = None) -> list[dict[str, Any]]:
-    """One point per stored trading day, in the shape :func:`portfolio_history.performance` consumes.
+def _sector_of(conn: sqlite3.Connection, security_id: int, layers: Any, index: Any) -> Optional[str]:
+    import sector_assignment
 
-    The held share count is carried forward across days without a transaction, so every trading day of the span has a
-    market value (a single unvalued day makes :func:`portfolio_history.performance` report the result as unknown).
-    ``flow_eur`` follows the external-cash convention of :func:`portfolio_history._cash`: a buy adds cash (+), a sale
-    removes it (-); dividends are income, never a flow.
-    """
-    by_day: dict[str, list[dict[str, Any]]] = {}
-    for event in events:
-        if event.get("date"):
-            by_day.setdefault(str(event["date"])[:10], []).append(event)
-    points: list[dict[str, Any]] = []
-    shares: Optional[float] = None
-    for bar in bars:
-        day = str(bar.get("trade_date") or "")[:10]
-        if until is not None and day and day > until:
-            continue
-        close = _num(bar.get("close"))
-        if close is None:
-            continue
-        day_events = by_day.get(day, [])
-        if day_events:
-            held = _num(day_events[-1].get("shares_after"))
-            if held is not None:
-                shares = held
-        flow = 0.0
-        income = 0.0
-        for event in day_events:
-            kind = str(event.get("transaction_type")).upper()
-            if kind in POSITION_TYPES:
-                amount = _eur(event)
-                flow += amount if kind == "BUY" else -amount
-            elif kind in INCOME_TYPES:
-                income += _eur(event)
-        value = None
-        if shares is not None:
-            value = _fx_amount(conn, close * float(shares), currency or bar.get("currency"), day, cache).get("amount_eur")
-        points.append({"date": day, "market_value_eur": value, "flow_eur": flow, "dividends_eur": income, "close": close})
-    return points
+    if layers is None:
+        return None
+    try:
+        key = sector_assignment.listing_key(conn, security_id, index)
+    except sqlite3.Error:
+        return None
+    return sector_assignment.resolve(layers, key)["sector"]
+
+
+def _previous_day(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+
+
+def _fx_effect(shares: float, cost_local: Optional[float], cost_currency: Optional[str], cost_eur: Optional[float], value_eur: Optional[float],
+               close: Optional[float], price_currency: Optional[str]) -> tuple[Optional[float], str]:
+    """The currency effect of the open remainder of a position, or why it cannot be determined.
+
+    Average-cost model: the cost basis in EUR (each purchase at its historical ECB rate) divided by the cost basis in the trading currency
+    is the average entry rate.  The currency effect is the EUR market value less the market value in trading currency at that entry rate;
+    it is zero when the rate did not move.  Realized parts have no lot history, so they are not decomposed."""
+    if shares <= EPSILON:
+        return None, "keine offene Restposition: realisierte Währungseffekte ohne Lot-Historie nicht zerlegbar"
+    if not cost_currency or not price_currency:
+        return None, "Handels- oder Transaktionswährung unbekannt (oder gemischt): Währungseffekt nicht bestimmbar"
+    if cost_currency.upper() == "EUR" and price_currency.upper() == "EUR":
+        return 0.0, "Position in EUR gekauft und bewertet: kein Währungseffekt"
+    if cost_currency != price_currency:
+        return None, f"Kauf in {cost_currency}, Kurs in {price_currency}: Währungseffekt nicht belastbar bestimmbar"
+    if not cost_local or cost_eur is None or value_eur is None or close is None:
+        return None, "Kostenbasis oder Marktwert in EUR fehlt (Kurs- oder FX-Lücke): Währungseffekt nicht bestimmbar"
+    return (round(value_eur - shares * close * cost_eur / cost_local, 2),
+            "offene Restposition: EUR-Marktwert abzüglich Marktwert in Handelswährung zum durchschnittlichen Einstiegskurs "
+            "(Kostenbasis EUR / Kostenbasis Handelswährung)")
 
 
 def _contribution(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
@@ -617,75 +736,99 @@ def _contribution(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
     return out
 
 
-def performance_attribution(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
-                            until: Optional[str] = None, limit: int = 500,
-                            sequences: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
-    """IR04: the development of each investment since its first decision, the realized/unrealized result, the dividends and the
-    currency effect, and the contribution per position, sector and strategy - long-term and swing separately.
+def _position_performance(conn: sqlite3.Connection, seq: dict[str, Any], since: Optional[str], end: str, layers: Any, index: Any) -> dict[str, Any]:
+    """IR04 for one (depot, security): the depot history of exactly this position (``portfolio_history.portfolio_history``) and its
+    :func:`portfolio_history.performance` -- the figures of the depot performance, not a second calculation."""
+    sid, depot = int(seq["security_id"]), seq.get("portfolio_id")
+    gaps = list(seq.get("data_gaps") or [])
+    history = portfolio_history.portfolio_history(conn, end, security_id=sid, portfolio_id=depot)
+    points = [p for p in history["points"] if p["date"] <= end]
+    decision_day = seq.get("first_position_date")
+    perf = None
+    if points and decision_day:
+        if since and since > decision_day:
+            start, series = since, points
+        else:  # from before the first purchase: the purchase itself (with fees and taxes) is the first flow of the result
+            start = _previous_day(decision_day)
+            series = [{"date": start, "market_value_eur": 0.0, "invested_eur": 0.0, "flow_eur": 0.0, "dividends_eur": 0.0, "positions": 0}] + points
+        perf = portfolio_history.performance(series, start, end)
+        if not perf.get("available"):
+            gaps.append(f"Ergebnis nicht berechenbar: {perf.get('reason')}")
+    last = points[-1] if points else {}
+    shares = float(seq.get("shares") or 0.0)
+    value_eur = last.get("market_value_eur") if shares > EPSILON else 0.0
+    cost_eur = last.get("invested_eur") if shares > EPSILON else 0.0
+    if shares > EPSILON and cost_eur is None:
+        gaps.append("Kostenbasis in EUR unbekannt: mindestens ein Kauf ohne EUR-Kurs am Transaktionstag")
+    unrealized = round(value_eur - cost_eur, 2) if value_eur is not None and cost_eur is not None else None
+    position = _stored_position(conn, depot, sid)
+    realized, realized_local, realized_currency, realized_gap = _realized(position, None if end >= date.today().isoformat() else end)
+    if realized_gap:
+        gaps.append(realized_gap)
 
-    Only the stored calculations are used (:func:`portfolio_history.performance`, :func:`trading_analytics.performance_pct`,
-    ``drawdown_52w_pct``/``annualized_volatility_pct``, :mod:`fx_resolver`, :func:`portfolio_scope.aggregate_positions_sql`).
-    Nothing is valued with information from after ``until``; later facts are reported as such.
+    prices = portfolio_history.price_history(conn, sid)
+    bars = [b for b in prices["bars"] if str(b.get("trade_date") or "")[:10] <= end and _num(b.get("close")) is not None]
+    closes = [float(b["close"]) for b in bars]
+    if not bars:
+        gaps.append("keine Kursreihe für das Wertpapier (Entwicklung nicht berechenbar)")
+    window_start = max(filter(None, (decision_day, since)), default=None)
+    window = [float(b["close"]) for b in bars if window_start is None or str(b["trade_date"])[:10] >= window_start]
+    local_return = trading_analytics.performance_pct(window, len(window) - 1) if len(window) > 1 else None
+    fx_effect, fx_basis = _fx_effect(shares, _num(seq.get("cost_basis_local")), seq.get("cost_basis_currency"), cost_eur, value_eur,
+                                     closes[-1] if closes else None, prices.get("currency"))
+    strategy = seq.get("strategy_at_first_position") or {}
+    return {
+        "security_id": sid, "symbol": seq.get("symbol"), "portfolio": seq.get("portfolio"), "portfolio_id": depot,
+        "sector": _sector_of(conn, sid, layers, index) or NO_SECTOR, "strategy_bucket": _strategy_bucket(strategy),
+        "strategy_type": (strategy.get("assignment") or {}).get("strategy_type"),
+        "decision_date": decision_day, "state": seq.get("state"), "shares": seq.get("shares"),
+        "price_return_pct_local": None if local_return is None else round(local_return, 4),
+        "drawdown_52w_pct": trading_analytics.drawdown_52w_pct(closes) if closes else None,
+        "annualized_volatility_pct": trading_analytics.annualized_volatility_pct(closes) if closes else None,
+        "twr_pct": perf.get("twr_pct") if perf and perf.get("available") else None,
+        "result_eur": perf.get("result_eur") if perf and perf.get("available") else None,
+        "result_period": {"start": perf.get("start"), "end": perf.get("end")} if perf else None,
+        "market_value_eur": value_eur, "cost_basis_eur": cost_eur, "unrealized_eur": unrealized,
+        "realized_eur": realized, "realized_local": realized_local, "realized_currency": realized_currency,
+        "dividends_eur": perf.get("dividends_eur") if perf and perf.get("available") else None,
+        "fx_effect_eur": fx_effect, "fx_effect_basis": fx_basis,
+        "data_gaps": sorted(set(gaps)),
+    }
+
+
+def performance_attribution(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
+                            until: Optional[str] = None, limit: Optional[int] = 500,
+                            sequences: Optional[list[dict[str, Any]]] = None, security_id: Optional[int] = None) -> dict[str, Any]:
+    """IR04: the development of each investment since its first purchase (or since ``since``), the realized/unrealized result, the net
+    dividends and the currency effect of the open remainder, and the contribution per position, sector and strategy - long-term and swing
+    separately.
+
+    Every figure comes from the existing calculations: the depot history of the position (``portfolio_history.portfolio_history`` with its
+    cash-flow definition including fees and taxes, the split-adjusted average-cost replay, daily valuation with the ECB rate of the day and
+    transactions on days without a price bar), :func:`portfolio_history.performance`, the stored realized gain of the (depot, security),
+    ``trading_analytics`` and the sector map of ``sector_assignment``.  Nothing is valued with information from after ``until``; what cannot
+    be determined is ``None`` with the reason in ``data_gaps``.
     """
-    cache: dict[str, Any] = {}
-    sequences = decision_sequences(conn, portfolio_id, since=since, until=until, limit=limit) if sequences is None else list(sequences)
+    if sequences is None:
+        sequences = decision_sequences(conn, portfolio_id, since=since, until=until, limit=limit, security_id=security_id)
+    end = until or date.today().isoformat()
+    layers, sector_gap = _sector_layers()
+    try:
+        index = security_aliases.load_alias_index(conn)
+    except sqlite3.Error:
+        index = None
     with _scoped(conn, portfolio_id):
-        stored = _stored_positions(conn, portfolio_id)
-    industries = {int(r["id"]): r["industry"] for r in conn.execute("SELECT id, industry FROM security")}
-    rows: list[dict[str, Any]] = []
-    for seq in sequences:
-        sid = int(seq["security_id"])
-        events = seq["events"]
-        position_events = [e for e in events if str(e.get("transaction_type")).upper() in POSITION_TYPES]
-        decision_day = position_events[0]["date"] if position_events else (events[0]["date"] if events else None)
-        first = position_events[0] if position_events else (events[0] if events else {})
-        strategy = first.get("strategy") or {}
-        bucket = _strategy_bucket(strategy)
-        history = portfolio_history.price_history(conn, sid, start=since) if sid else {"bars": [], "currency": None}
-        bars = history["bars"]
-        closes = _closes(bars, until)
-        points = _valuation_points(conn, events, bars, until, cache, history.get("currency"))
-        perf = portfolio_history.performance(points, decision_day, until or "9999-12-31") if points and decision_day else None
-        local_return = trading_analytics.performance_pct(closes, len(closes) - 1) if len(closes) > 1 else None
-        result_eur = perf.get("result_eur") if perf else None
-        twr_pct = perf.get("twr_pct") if perf else None
-        position = stored.get(sid) or {}
-        realized = _num(position.get("realized_gain"))
-        cost_basis = _num(position.get("remaining_cost_basis"))
-        income = sum(_eur(e) for e in events if str(e.get("transaction_type")).upper() in INCOME_TYPES)
-        # the currency effect: the EUR result against the result the local-currency price return implies on the stored cost basis
-        fx_effect = None
-        if result_eur is not None and local_return is not None and cost_basis:
-            fx_effect = round(result_eur - local_return / 100.0 * cost_basis, 2)
-        # the unrealized remainder of the stored position: the stored value when it exists, otherwise the result less the realized gain
-        unrealized = _num(position.get("unrealized_eur"))
-        if unrealized is None and result_eur is not None and realized is not None:
-            unrealized = round(result_eur - realized, 2)
-        gaps = list(seq.get("data_gaps") or [])
-        if not bars:
-            gaps.append("keine Kursreihe für das Wertpapier (Entwicklung nicht berechenbar)")
-        if realized is None:
-            gaps.append("keine gespeicherte Position (realisierter Teilverkauf nicht belegbar)")
-        rows.append({
-            "security_id": sid, "symbol": seq.get("symbol"), "portfolio": seq.get("portfolio"),
-            "sector": industries.get(sid), "strategy_bucket": bucket,
-            "strategy_type": (strategy.get("assignment") or {}).get("strategy_type"),
-            "decision_date": decision_day, "state": seq.get("state"), "shares": seq.get("shares"),
-            "shares_at_decision": first.get("shares_after"),
-            "price_return_pct_local": local_return,
-            "drawdown_52w_pct": trading_analytics.drawdown_52w_pct(closes) if closes else None,
-            "annualized_volatility_pct": trading_analytics.annualized_volatility_pct(closes) if closes else None,
-            "twr_pct": twr_pct, "result_eur": result_eur,
-            "realized_eur": realized, "unrealized_eur": unrealized,
-            "cost_basis_eur": cost_basis, "dividends_eur": round(income, 2) if income else 0.0,
-            "fx_effect_eur": fx_effect,
-            "fx_effect_basis": "EUR-Ergebnis abzüglich dem lokalen Kursrendite-Ergebnis auf der gespeicherten Kostenbasis" if fx_effect is not None else None,
-            "data_gaps": sorted(set(gaps)),
-        })
+        rows = [_position_performance(conn, seq, since, end, layers, index) for seq in sequences]
     by_strategy: dict[str, list[dict[str, Any]]] = {bucket: [] for bucket in STRATEGY_BUCKETS}
     by_strategy["nicht_zugeordnet"] = []
     for row in rows:
         by_strategy[row["strategy_bucket"]].append(row)
+
+    def total(items: list[dict[str, Any]], field: str) -> Optional[float]:
+        values = [r[field] for r in items if r[field] is not None]
+        return round(sum(values), 2) if values else None
+
+    gaps = sorted({g for row in rows for g in row["data_gaps"]} | ({sector_gap} if sector_gap else set()))
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "portfolio_id": portfolio_id,
@@ -694,14 +837,14 @@ def performance_attribution(conn: sqlite3.Connection, portfolio_id: Optional[int
         "positions": rows,
         "by_sector": _contribution(rows, "sector"),
         "by_strategy": {bucket: _contribution(items, "strategy_bucket") for bucket, items in by_strategy.items()},
-        "by_strategy_summary": {bucket: {"positions": len(items),
-                                          "result_eur": round(sum(r["result_eur"] for r in items if r["result_eur"] is not None), 2)
-                                          if any(r["result_eur"] is not None for r in items) else None,
-                                          "realized_eur": round(sum(r["realized_eur"] for r in items if r["realized_eur"] is not None), 2)
-                                          if any(r["realized_eur"] is not None for r in items) else None,
-                                          "dividends_eur": round(sum(r["dividends_eur"] for r in items), 2)}
-                                 for bucket, items in by_strategy.items()},
-        "data_gaps": sorted({g for row in rows for g in row["data_gaps"]}),
+        "by_strategy_summary": {bucket: {"positions": len(items), "result_eur": total(items, "result_eur"),
+                                         "realized_eur": total(items, "realized_eur"), "dividends_eur": total(items, "dividends_eur"),
+                                         "unknown": sum(1 for r in items if r["result_eur"] is None)}
+                                for bucket, items in by_strategy.items()},
+        "basis": "Ergebnis und TWR je Position aus der Depot-Historie dieser Position (Zahlungsströme inkl. Gebühren und Steuern, "
+                 "Fremdwährung zum EZB-Kurs des Transaktionstags, Bewertung mit dem EZB-Kurs des Tages); realisiert = gespeicherter Wert "
+                 "der Position, nur in EUR; unrealisiert = Marktwert minus Kostenbasis in EUR",
+        "data_gaps": gaps,
     }
 
 
@@ -715,7 +858,7 @@ QUALITY_CRITERIA = ("vorhandene_analyse", "bewertungslage", "strategiezuordnung"
 MIN_PATTERN_DECISIONS = 3
 
 # the deviation values that mean the decision went against the stored recommendation
-AGAINST_RECOMMENDATION = ("abweichung_zu_empfehlung", "gegenreichtung")
+AGAINST_RECOMMENDATION = ("abweichung_zu_empfehlung", AGAINST)
 
 
 def _criterion(name: str, status: str, beleg: dict[str, Any]) -> dict[str, Any]:
@@ -723,22 +866,13 @@ def _criterion(name: str, status: str, beleg: dict[str, Any]) -> dict[str, Any]:
     return {"criterion": name, "status": status, "beleg": beleg}
 
 
-def _fingerprint_state(case: Optional[dict[str, Any]]) -> dict[str, Any]:
-    """Which information stands the analysis case rested on, as stored in its fingerprint (no valuation is recomputed here)."""
-    fp = (case or {}).get("fingerprint") or {}
-    keys = ("market_data", "fundamentals", "valuation")
-    present = [k for k in keys if fp.get(k) is not None]
-    return {"present_keys": present, "missing_keys": [k for k in keys if fp.get(k) is None],
-            "engine_action": fp.get("engine_action")}
-
-
-def _criteria_of(event: dict[str, Any], case: Optional[dict[str, Any]], thesis: dict[str, Any]) -> list[dict[str, Any]]:
+def _criteria_of(event: dict[str, Any], thesis: dict[str, Any]) -> list[dict[str, Any]]:
     """The criteria of one decision, answered against the information that was available on the decision day."""
     rec = event.get("recommendation") or {}
     rec_case = rec.get("case") or {}
     strategy = event.get("strategy") or {}
     deviation = event.get("deviation")
-    fp = _fingerprint_state(case)
+    fp = rec_case.get("basis") or _fingerprint_state(None)
     campaign = strategy.get("campaign")
     assignment = strategy.get("assignment")
     if not rec.get("assignable"):
@@ -755,17 +889,15 @@ def _criteria_of(event: dict[str, Any], case: Optional[dict[str, Any]], thesis: 
         abweichung = "nicht_pruefbar"
     return [
         _criterion("vorhandene_analyse", "erfuellt" if rec.get("assignable") else "nicht_erfuellt",
-                   {"case_id": rec_case.get("id"), "as_of": rec_case.get("as_of"),
+                   {"case_id": rec_case.get("id"), "status": rec_case.get("status"), "as_of": rec_case.get("as_of"),
                     "days_before": rec_case.get("days_before"), "reason": rec.get("reason")}),
         _criterion("bewertungslage", bewertung, fp),
         _criterion("strategiezuordnung", "erfuellt" if assignment else "nicht_erfuellt",
-                   {"strategy_type": (assignment or {}).get("strategy_type"),
-                    "effective_from": (assignment or {}).get("effective_from"),
-                    "rationale": (assignment or {}).get("rationale")}),
+                   {"assignment_id": (assignment or {}).get("id"), "strategy_type": (assignment or {}).get("strategy_type"),
+                    "effective_from": (assignment or {}).get("effective_from")}),
         _criterion("kampagnenstatus", "nicht_zutreffbar" if campaign is None else "erfuellt",
                    {"campaign_id": (campaign or {}).get("id"), "status": (campaign or {}).get("status"),
-                    "opened_at": (campaign or {}).get("opened_at"),
-                    "events": len(strategy.get("campaign_events") or [])}),
+                    "opened_at": (campaign or {}).get("opened_at"), "events": strategy.get("campaign_events") or 0}),
         _criterion("abweichung_zu_empfehlung", abweichung,
                    {"deviation": deviation, "engine_action": rec_case.get("engine_action"),
                     "decision_kind": event.get("kind"), "transaction_id": event.get("transaction_id")}),
@@ -776,33 +908,29 @@ def _criteria_of(event: dict[str, Any], case: Optional[dict[str, Any]], thesis: 
 
 
 def decision_quality(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
-                     until: Optional[str] = None, limit: int = 500,
+                     until: Optional[str] = None, limit: Optional[int] = 500,
                      sequences: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
     """IR05: the decision quality of each reconstructable decision, kept strictly separate from the later financial result.
 
-    Per decision: whether it was traceable against the information available at the time (analysis, valuation stand, strategy
+    Per decision: whether it was traceable against the information available at the time (finished analysis, valuation stand, strategy
     assignment, campaign status), how the analysis, the engine recommendation and the actual transaction relate to each other, and
-    the data gaps that make a criterion unanswerable. No quality score, no overall rating, no strategy change.
+    the data gaps that make a criterion unanswerable. No quality score, no overall rating, no strategy change.  The case facts come
+    from the sequence (``recommendation.case.basis``); no case is read a second time.
     """
     sequences = decision_sequences(conn, portfolio_id, since=since, until=until, limit=limit) if sequences is None else list(sequences)
     out: list[dict[str, Any]] = []
     for sequence in sequences:
-        sid = int(sequence["security_id"])
-        with _scoped(conn, sequence.get("portfolio_id")):
-            cases = {int(c["id"]): c for c in _cases_by_security(conn, [sid]).get(sid, []) if c.get("id") is not None}
         thesis = sequence.get("thesis") or {}
         for event in sequence["events"]:
             if event.get("kind") not in POSITION_KINDS:
                 continue
-            case = cases.get((event.get("recommendation") or {}).get("case", {}).get("id")) if (event.get("recommendation") or {}).get("assignable") else None
             out.append({
-                "security_id": sid, "symbol": sequence.get("symbol"), "portfolio": sequence.get("portfolio"),
+                "security_id": sequence.get("security_id"), "symbol": sequence.get("symbol"), "portfolio": sequence.get("portfolio"),
                 "portfolio_id": sequence.get("portfolio_id"), "state": sequence.get("state"),
                 "date": event.get("date"), "kind": event.get("kind"), "transaction_id": event.get("transaction_id"),
                 "shares": event.get("shares"), "deviation": event.get("deviation"),
                 "engine_action": ((event.get("recommendation") or {}).get("case") or {}).get("engine_action"),
-                "criteria": _criteria_of(event, case, thesis),
-                "data_gaps": sequence.get("data_gaps") or [],
+                "criteria": _criteria_of(event, thesis),
             })
     return sorted(out, key=lambda r: (str(r.get("date") or ""), str(r.get("symbol") or "")))
 
@@ -816,16 +944,20 @@ def _pattern(pattern: str, beschreibung: str, matches: list[dict[str, Any]]) -> 
 
 
 def recurring_patterns(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
-                       until: Optional[str] = None, limit: int = 500,
-                       sequences: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
-    """Observations that occur in several decisions, each with the decisions it was observed in (no score, no strategy change)."""
-    decisions = decision_quality(conn, portfolio_id, since=since, until=until, limit=limit, sequences=sequences)
-    theses = thesis_development(conn, portfolio_id, since=since, until=until, limit=limit)
+                       until: Optional[str] = None, limit: Optional[int] = 500,
+                       sequences: Optional[list[dict[str, Any]]] = None, decisions: Optional[list[dict[str, Any]]] = None,
+                       theses: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
+    """Observations that occur in several decisions, each with the decisions it was observed in (no score, no strategy change).
+
+    ``decisions`` / ``theses`` are already computed IR05/IR03 results of the same call; they are computed only when not passed."""
+    if decisions is None:
+        decisions = decision_quality(conn, portfolio_id, since=since, until=until, limit=limit, sequences=sequences)
+    if theses is None:
+        theses = thesis_development(conn, portfolio_id, since=since, until=until, limit=limit)
 
     def evidence(decision: dict[str, Any]) -> dict[str, Any]:
-        return {"date": decision.get("date"), "symbol": decision.get("symbol"), "portfolio": decision.get("portfolio"),
-                "kind": decision.get("kind"), "transaction_id": decision.get("transaction_id"),
-                "deviation": decision.get("deviation")}
+        # a reference to the decision (its full facts are in the decision sequence), not a copy
+        return {"date": decision.get("date"), "symbol": decision.get("symbol"), "transaction_id": decision.get("transaction_id")}
 
     def criterion(decision: dict[str, Any], name: str) -> dict[str, Any]:
         return next((c for c in decision["criteria"] if c["criterion"] == name), {})
@@ -845,7 +977,7 @@ def recurring_patterns(conn: sqlite3.Connection, portfolio_id: Optional[int] = N
                 lambda d: buys(d) and d.get("deviation") in AGAINST_RECOMMENDATION),
         collect("verkauf_gegen_empfehlung", "Verkaeufe, die gegen die gespeicherte Handlungsempfehlung liefen",
                 lambda d: sells(d) and d.get("deviation") in AGAINST_RECOMMENDATION),
-        collect("entscheidung_ohne_vorhergehende_analyse", "Entscheidungen ohne zuordenbare Analyse vor dem Entscheidungstag",
+        collect("entscheidung_ohne_vorhergehende_analyse", "Entscheidungen ohne zuordenbare abgeschlossene Analyse vor dem Entscheidungstag",
                 lambda d: criterion(d, "vorhandene_analyse").get("status") == "nicht_erfuellt"),
         collect("kauf_ohne_strategiezuordnung", "Kaeufe ohne Strategiezuordnung zum Entscheidungszeitpunkt",
                 lambda d: buys(d) and criterion(d, "strategiezuordnung").get("status") == "nicht_erfuellt"),
@@ -856,13 +988,14 @@ def recurring_patterns(conn: sqlite3.Connection, portfolio_id: Optional[int] = N
                    "assumption": a.get("assumption"), "status": a.get("status")}
                   for row in theses for a in (row.get("assumptions") or []) if not a.get("evidence_keys")]
     if ohne_beleg:
-        patterns.append(_pattern("annahme_ohne_evidenzschluessel", "Annahmen der These ohne benannten Belegschluessel", ohne_beleg))
+        patterns.append(_pattern("annahme_ohne_evidenzschluessel", "Annahmen der These ohne benannten Belegschluessel (unbelegt)", ohne_beleg))
     return [p for p in patterns if p is not None]
 
 
 def decision_quality_review(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
-                            until: Optional[str] = None, limit: int = 500,
-                            sequences: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+                            until: Optional[str] = None, limit: Optional[int] = 500,
+                            sequences: Optional[list[dict[str, Any]]] = None,
+                            theses: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
     """The IR05 view: decision quality per decision and the recurring observations across decisions (read-only)."""
     decisions = decision_quality(conn, portfolio_id, since=since, until=until, limit=limit, sequences=sequences)
     deviations: dict[str, int] = {}
@@ -879,7 +1012,8 @@ def decision_quality_review(conn: sqlite3.Connection, portfolio_id: Optional[int
         "decisions": decisions,
         "criteria_counts": criteria,
         "deviations": deviations,
-        "patterns": recurring_patterns(conn, portfolio_id, since=since, until=until, limit=limit, sequences=sequences),
+        "patterns": recurring_patterns(conn, portfolio_id, since=since, until=until, limit=limit, sequences=sequences,
+                                       decisions=decisions, theses=theses),
         "data_gaps": sorted({g for d in decisions for g in (d.get("data_gaps") or [])}),
         "note": "Entscheidungsqualität ist strikt getrennt vom spaeteren finanziellen Ergebnis; es wird kein Qualitaetsscore und keine Gesamtbewertung gebildet.",
     }
@@ -892,17 +1026,21 @@ def _default_db() -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="IR02: historische Investmententscheidungen je Wertpapier und Depot (read-only)")
+    parser = argparse.ArgumentParser(description="IR02/IR03: historische Investmententscheidungen und Thesenentwicklung je Wertpapier und Depot (read-only)")
     parser.add_argument("--db-path", "--db", dest="db_path", type=str, default=None)
     parser.add_argument("--portfolio-id", type=int, default=None)
+    parser.add_argument("--security-id", type=int, default=None)
     parser.add_argument("--since", type=str, default=None)
     parser.add_argument("--until", type=str, default=None)
-    parser.add_argument("--limit", type=int, default=500)
+    parser.add_argument("--limit", type=int, default=500, help="maximale Anzahl Wertpapiere")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     conn = viper_reasoning.readonly(args.db_path or _default_db(), args.portfolio_id)
     try:
-        result = review(conn, args.portfolio_id, since=args.since, until=args.until, limit=args.limit)
+        with viper_reasoning.run_memo():
+            result = review(conn, args.portfolio_id, since=args.since, until=args.until, limit=args.limit, security_id=args.security_id)
+            result["thesis_development"] = thesis_development(conn, args.portfolio_id, since=args.since, until=args.until, limit=args.limit,
+                                                              security_id=args.security_id)
     finally:
         conn.close()
     import json
@@ -916,12 +1054,12 @@ def main() -> int:
         for event in row["events"]:
             rec = event["recommendation"]
             case = rec.get("case") or {}
-            print(f"    {event['date']} {event['kind']:<20} {event['shares']:>12} @ {event['price']}  Empfehlung: {case.get('engine_action') or rec.get('reason')} ({event['deviation']})")
+            print(f"    {event['date']} {event['kind']:<22} {event['shares']:>12} @ {event['price']}  Empfehlung: {case.get('engine_action') or rec.get('reason')} ({event['deviation']})")
     print(f"Thesenentwicklung: {len(result['thesis_development'])} Wertpapiere")
     for row in result["thesis_development"]:
         original = row["original"] or {}
         print(f"  {row['symbol'] or row['security_id']}: {row['status']} - {len(row['revaluations'])} Neubewertung(en), "
-              f"{sum(1 for a in row['assumptions'] if a['status'] == 'bestaetigt')} bestaetigte Annahme(n)"
+              f"{len(row['assumptions'])} Annahme(n), keine davon automatisch bestaetigt oder widerlegt"
               f"{'' if original else ' (keine These)'}")
         for gap in row["data_gaps"]:
             print(f"    Datenluecke: {gap}")

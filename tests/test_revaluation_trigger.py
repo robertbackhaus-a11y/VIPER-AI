@@ -17,11 +17,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "trading"))
 
 import analysis_store  # noqa: E402
+import fundamental_monitor  # noqa: E402
+import monitoring_cockpit  # noqa: E402
 import revaluation_trigger  # noqa: E402
+import thesis_monitor  # noqa: E402
 import strategy_config  # noqa: E402
 
 
@@ -141,6 +145,25 @@ class RevaluationTriggerTest(unittest.TestCase):
         summary = revaluation_trigger.summary(self.conn)
         self.assertGreaterEqual(summary["securities"], 1)
         self.assertGreaterEqual(summary["by_kind"].get("fundamental", 0), 1)
+
+    def test_passed_comparisons_are_not_computed_again(self):
+        """F-14: the monitoring cockpit hands its IM01/IM02 rows to the triggers; the summary is counted from the trigger rows."""
+        self._finish_case()
+        self._fundamentals(1, "2025-12-31", 100.0, 20.0, "2026-01-10")
+        self._fundamentals(1, "2026-06-30", 180.0, 40.0, "2026-07-10")
+        expected = revaluation_trigger.triggers(self.conn)
+        thesis_rows, fundamental_rows = thesis_monitor.compare_all(self.conn), fundamental_monitor.compare_all(self.conn)
+        with mock.patch.object(revaluation_trigger.thesis_monitor, "compare_security", side_effect=AssertionError("computed again")), \
+                mock.patch.object(revaluation_trigger.fundamental_monitor, "compare_security", side_effect=AssertionError("computed again")):
+            rows = revaluation_trigger.triggers(self.conn, thesis_rows=thesis_rows, fundamental_rows=fundamental_rows)
+        self.assertEqual([(r["security_id"], r["kinds"]) for r in rows], [(r["security_id"], r["kinds"]) for r in expected])
+        self.assertEqual(revaluation_trigger.summarize(rows), revaluation_trigger.summary(self.conn))
+
+    def test_intelligence_links_open_the_case(self):
+        """F-13: the route #/analysis/<id> opens a case; without a case the link goes to the intelligence overview."""
+        links = monitoring_cockpit.intelligence_links([{"security_id": 1, "symbol": "MSFT", "last_case": {"id": 7, "status": "DONE"}},
+                                                       {"security_id": 2, "symbol": "ROG.SW", "last_case": None}])
+        self.assertEqual([(l["case_id"], l["analysis"]) for l in links], [(7, "#/analysis/7"), (None, "#/intelligence")])
 
 
 if __name__ == "__main__":

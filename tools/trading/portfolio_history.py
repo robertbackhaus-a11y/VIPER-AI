@@ -12,8 +12,9 @@ Nothing is computed a second way:
   transactions with the same step ``transaction_import.apply_cost_basis`` and the same split factors (``corporate_actions``);
 * EUR values of the history use the daily ``close`` of ``market_data`` (Yahoo closes are split-adjusted, so quantities are taken on today's split
   basis) and ``fx_resolver.resolve_fx_rate`` at that day, with the age limits of ``DataQualityConfig`` / ``FXConfig``.  A day on which one held
-  position has no price or no FX rate gets no market value (``None``) -- never a partial sum.  Its invested capital is still known, because every
-  transaction amount is stored in EUR.
+  position has no price or no FX rate gets no market value (``None``) -- never a partial sum;
+* a transaction amount in another currency is converted at the ECB rate of the transaction day (historical rate, never today's).  Without a rate
+  the flow of that day, the dividends of that day or the cost basis of that position are unknown (``None``) and named, never added unconverted.
 
 Only SELECTs; no write, no network.
 """
@@ -85,9 +86,13 @@ def holdings(conn: sqlite3.Connection, as_of: Optional[str] = None) -> dict[str,
     day_pct, day_coverage = sector_overview.group_change_pct([r for r in valued]) if valued else (None, None)
     day_eur = (sum(r["market_value_eur"] - r["market_value_eur"] / (1.0 + r["day_change_pct"] / 100.0) for r in valued if r["day_change_pct"] is not None)
                if day_pct is not None else None)
+    # the stored realized gain is the broker's value in the position currency; a value in another currency has no historical EUR rate per sale,
+    # so it is not converted with today's rate but excluded from the EUR total and named
     realized = conn.execute("SELECT SUM(realized_gain) FROM positions WHERE currency = ? OR currency IS NULL", (BASE,)).fetchone()[0]
-    dividends = conn.execute("SELECT SUM(amount - COALESCE(taxes, 0) - COALESCE(fees, 0)) FROM transactions WHERE transaction_type = 'DIVIDEND' AND currency = ?",
-                             (BASE,)).fetchone()[0]
+    realized_excluded = [{"currency": r[0], "positions": int(r[1]), "realized_local": _num(r[2])} for r in conn.execute(
+        "SELECT currency, COUNT(*), SUM(realized_gain) FROM positions WHERE currency IS NOT NULL AND currency <> ? AND COALESCE(realized_gain, 0) <> 0 "
+        "GROUP BY currency ORDER BY currency", (BASE,))]
+    dividends, dividends_unconverted = _dividends_eur(conn)
     unrealized_total = total - cost_total if total is not None and cost_total is not None else None
     return {
         "as_of": evaluation, "base_currency": BASE, "valuation_status": context.valuation_quality.status.value,
@@ -96,13 +101,39 @@ def holdings(conn: sqlite3.Connection, as_of: Optional[str] = None) -> dict[str,
         "totals": {
             "market_value_eur": total, "cost_basis_eur": cost_total, "unrealized_eur": unrealized_total,
             "unrealized_pct": unrealized_total / cost_total * 100.0 if unrealized_total is not None and cost_total else None,
-            "realized_eur": _num(realized), "dividends_net_eur": _num(dividends),
+            "realized_eur": _num(realized), "realized_excluded": realized_excluded,
+            "dividends_net_eur": dividends, "dividends_unconverted": dividends_unconverted,
             "day_change_pct": day_pct, "day_change_eur": day_eur, "day_coverage_pct": day_coverage,
             "cash_eur": _num(context.cash_available), "cash_as_of": context.capital_state_as_of,
             "swing_weight_pct": _num(context.swing_weight_pct), "long_term_weight_pct": _num(context.long_term_weight_pct),
         },
         "positions": rows,
     }
+
+
+def _eur_factor(conn: sqlite3.Connection, currency: Any, day: str, fx_cfg: FXConfig, cache: dict, table_cache: dict) -> Optional[float]:
+    """The factor converting an amount in ``currency`` into EUR at the ECB rate of ``day`` (1.0 for EUR; ``None`` without a usable rate)."""
+    code = str(currency or BASE).strip()
+    if code.upper() == BASE:
+        return 1.0
+    key = (code, day)
+    if key not in cache:
+        cache[key] = fx_resolver.resolve_fx_rate(conn, code, BASE, day, fx_cfg, table_exists_cache=table_cache).conversion_factor
+    return cache[key]
+
+
+def _dividends_eur(conn: sqlite3.Connection) -> tuple[Optional[float], int]:
+    """The net dividends (amount - taxes - fees) in EUR, each at the ECB rate of its payment day, and the number of payments without a rate."""
+    fx_cfg, cache, table_cache = FXConfig(), {}, {}
+    total, unconverted, seen = 0.0, 0, False
+    for row in conn.execute("SELECT transaction_date, amount, fees, taxes, currency FROM transactions WHERE transaction_type = 'DIVIDEND'"):
+        seen = True
+        factor = _eur_factor(conn, row["currency"], str(row["transaction_date"])[:10], fx_cfg, cache, table_cache)
+        if factor is None:
+            unconverted += 1
+            continue
+        total += (float(row["amount"] or 0.0) - float(row["taxes"] or 0.0) - float(row["fees"] or 0.0)) * factor
+    return (round(total, 2) if seen else None), unconverted
 
 
 def _strategy_context(conn: sqlite3.Connection, day: str, security_ids: list[int]) -> dict[str, Any]:
@@ -121,8 +152,10 @@ def _strategy_context(conn: sqlite3.Connection, day: str, security_ids: list[int
             "parts": portfolio_scope.total_strategy_breakdown(conn, day), "campaigns": campaigns if current is not None or not per_portfolio else {}}
 
 
-def transactions(conn: sqlite3.Connection, security_id: Optional[int] = None, limit: int = TRANSACTION_LIMIT) -> list[dict[str, Any]]:
-    """The stored transactions of the connection's portfolio context, newest first (optionally of one security), with the portfolio of each."""
+def transactions(conn: sqlite3.Connection, security_id: Optional[int] = None, limit: Optional[int] = TRANSACTION_LIMIT) -> list[dict[str, Any]]:
+    """The stored transactions of the connection's portfolio context, newest first (optionally of one security), with the portfolio of each.
+
+    ``limit=None`` reads all of them (a position is always rebuilt from its complete history, never from the newest rows only)."""
     portfolio = (", t.portfolio_id, pf.name AS portfolio_name FROM transactions t LEFT JOIN main.portfolio pf ON pf.id = t.portfolio_id"
                  if portfolio_scope.available(conn) else " FROM transactions t")
     sql = ("SELECT t.id, t.security_id, s.symbol, s.name, t.transaction_type, t.transaction_date, t.shares, t.price, t.amount, t.fees, t.taxes, t.currency, t.broker"
@@ -131,8 +164,10 @@ def transactions(conn: sqlite3.Connection, security_id: Optional[int] = None, li
     if security_id is not None:
         sql += " WHERE t.security_id = ?"
         params.append(int(security_id))
-    sql += " ORDER BY t.transaction_date DESC, t.id DESC LIMIT ?"
-    params.append(max(1, int(limit)))
+    sql += " ORDER BY t.transaction_date DESC, t.id DESC"
+    if limit is not None:
+        sql += " LIMIT ?"
+        params.append(max(1, int(limit)))
     return [dict(r) for r in conn.execute(sql, params)]
 
 
@@ -167,14 +202,26 @@ class _Prices:
 
 
 def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, data_quality: Optional[DataQualityConfig] = None,
-                      fx_config: Optional[FXConfig] = None) -> dict[str, Any]:
-    """Daily invested capital (cost basis of the holdings) and EUR market value since the first transaction."""
+                      fx_config: Optional[FXConfig] = None, security_id: Optional[int] = None,
+                      portfolio_id: Optional[int] = None) -> dict[str, Any]:
+    """Daily invested capital (cost basis of the holdings) and EUR market value since the first transaction.
+
+    ``security_id`` / ``portfolio_id`` restrict the replay to one position (one security, optionally in one portfolio) -- the same
+    computation, so the investment review reads exactly the figures of the depot history."""
     dq, fx_cfg = data_quality or DataQualityConfig(), fx_config or FXConfig()
     # a position is one (portfolio, security): the total of several portfolios replays each portfolio's transactions on its own (the average cost of
     # one portfolio never mixes with another's), exactly like the stored positions
-    portfolio = "portfolio_id" if portfolio_scope.available(conn) else "0"
+    has_portfolio = portfolio_scope.available(conn)
+    portfolio = "portfolio_id" if has_portfolio else "0"
+    where, params = [], []
+    if security_id is not None:
+        where.append("security_id = ?")
+        params.append(int(security_id))
+    if portfolio_id is not None and has_portfolio:
+        where.append("portfolio_id = ?")
+        params.append(int(portfolio_id))
     rows = conn.execute(f"SELECT security_id, {portfolio} AS portfolio_id, transaction_type, transaction_date, shares, amount, fees, taxes, currency FROM transactions "
-                        "ORDER BY transaction_date, id").fetchall()
+                        + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY transaction_date, id", params).fetchall()
     last_day = date.fromisoformat(str(end)[:10]) if end else date.today()
     if not rows:
         return {"base_currency": BASE, "points": [], "first_valued_date": None, "end": last_day.isoformat()}
@@ -184,7 +231,9 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
     fx_cache: dict[tuple[str, str], Optional[float]] = {}
     table_cache: dict[str, bool] = {}
     state: dict[tuple[int, int], list[float]] = {}  # (portfolio_id, security_id) -> [shares, remaining cost basis, invested]
+    basis_unknown: set[tuple[int, int]] = set()  # positions whose EUR cost basis contains an amount without an FX rate
     non_eur_cash = False
+    unconverted = 0
 
     def price_eur(sid: int, day: str) -> Optional[float]:
         if sid not in prices:
@@ -194,30 +243,49 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
         if hit is None:
             return None
         close, currency, _ = hit
-        key = (str(currency), day)
-        if key not in fx_cache:
-            fx_cache[key] = fx_resolver.resolve_fx_rate(conn, currency, BASE, day, fx_cfg, table_exists_cache=table_cache).conversion_factor
-        factor = fx_cache[key]
+        factor = _eur_factor(conn, currency, day, fx_cfg, fx_cache, table_cache)
         return None if factor is None else close * factor
 
     points: list[dict[str, Any]] = []
     index, day = 0, date.fromisoformat(str(rows[0]["transaction_date"])[:10])
     while day <= last_day:
         text = day.isoformat()
-        flow = dividends = 0.0
+        flow: Optional[float] = 0.0
+        dividends: Optional[float] = 0.0
+        fx_missing: list[str] = []
         while index < len(rows) and str(rows[index]["transaction_date"])[:10] <= text:
             r = rows[index]
             index += 1
+            sid = int(r["security_id"])
+            key = (int(r["portfolio_id"]), sid)
+            kind = r["transaction_type"]
             if (r["currency"] or BASE) != BASE:
                 non_eur_cash = True
-            flow, dividends = _cash(r, flow, dividends)
-            sid = int(r["security_id"])
+            # the amounts in EUR at the ECB rate of the transaction day (historical rate); without one the day's flow is unknown, not unconverted
+            factor = _eur_factor(conn, r["currency"], str(r["transaction_date"])[:10], fx_cfg, fx_cache, table_cache)
+            if factor is None:
+                unconverted += 1
+                symbol = str(securities[sid]["symbol"] if sid in securities and securities[sid]["symbol"] else sid)
+                if symbol not in fx_missing:
+                    fx_missing.append(symbol)
+                if kind == "DIVIDEND":
+                    dividends = None
+                elif kind in ("BUY", "TRANSFERIN", "SELL", "TRANSFEROUT"):
+                    flow = None
+                if kind in ("BUY", "TRANSFERIN"):
+                    basis_unknown.add(key)
+                factor = 0.0  # the share quantity still moves; the unknown amount is carried by the flags above
+            eur = {"transaction_type": kind, "amount": float(r["amount"] or 0.0) * factor, "fees": float(r["fees"] or 0.0) * factor,
+                   "taxes": float(r["taxes"] or 0.0) * factor}
+            cash_flow, cash_dividends = _cash(eur, 0.0, 0.0)
+            flow = None if flow is None else flow + cash_flow
+            dividends = None if dividends is None else dividends + cash_dividends
             quantity = float(r["shares"] or 0.0) * corporate_actions.cumulative_split_factor(actions[sid], str(r["transaction_date"]), None)
-            s = state.setdefault((int(r["portfolio_id"]), sid), [0.0, 0.0, 0.0])
-            s[0], s[1], s[2] = apply_cost_basis(s[0], s[1], s[2], r["transaction_type"], quantity, float(r["amount"] or 0.0), float(r["fees"] or 0.0),
-                                                float(r["taxes"] or 0.0))
+            s = state.setdefault(key, [0.0, 0.0, 0.0])
+            s[0], s[1], s[2] = apply_cost_basis(s[0], s[1], s[2], kind, quantity, eur["amount"], eur["fees"], eur["taxes"])
             if abs(s[0]) < 1e-9:
                 s[0] = s[1] = 0.0
+                basis_unknown.discard(key)  # a closed position starts a new cost basis
         held = {key: s for key, s in state.items() if s[0] > 0}
         value: Optional[float] = 0.0
         missing: list[str] = []
@@ -231,12 +299,15 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
                 value += s[0] * p
         if missing:
             value = None
-        invested = sum(s[1] for s in held.values())
-        point = {"date": text, "invested_eur": round(invested, 2), "market_value_eur": None if value is None else round(value, 2),
-                 "unrealized_eur": None if value is None else round(value - invested, 2), "positions": len({sid for _, sid in held}),
-                 "flow_eur": round(flow, 2), "dividends_eur": round(dividends, 2)}
+        invested = None if any(key in basis_unknown for key in held) else sum(s[1] for s in held.values())
+        point = {"date": text, "invested_eur": None if invested is None else round(invested, 2),
+                 "market_value_eur": None if value is None else round(value, 2),
+                 "unrealized_eur": None if value is None or invested is None else round(value - invested, 2), "positions": len({sid for _, sid in held}),
+                 "flow_eur": None if flow is None else round(flow, 2), "dividends_eur": None if dividends is None else round(dividends, 2)}
         if missing:
             point["missing"] = missing
+        if fx_missing:
+            point["fx_missing"] = fx_missing
         points.append(point)
         day += timedelta(days=1)
     first_valued = next((p["date"] for p in points if p["market_value_eur"] is not None and p["positions"]), None)
@@ -245,11 +316,12 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
         for symbol in p.get("missing", ()):
             unvalued[symbol] = unvalued.get(symbol, 0) + 1
     return {"base_currency": BASE, "points": points, "first_valued_date": first_valued, "end": last_day.isoformat(),
-            "non_eur_transactions": non_eur_cash, "periods": periods(points, last_day),
+            "non_eur_transactions": non_eur_cash, "unconverted_transactions": unconverted, "periods": periods(points, last_day),
             "unvalued_days": dict(sorted(unvalued.items(), key=lambda kv: -kv[1])),
             "fx_from": {r[0]: r[1] for r in conn.execute("SELECT quote_currency, MIN(rate_date) FROM fx_rates WHERE base_currency = ? GROUP BY quote_currency", (BASE,))},
             "basis": "invested = cost basis of the holdings (average cost); market value = daily close x ECB rate of that day; "
-                     "a day with one unvalued holding has no market value; flow = buys (amount + fees + taxes) minus sells (amount - fees - taxes); "
+                     "a day with one unvalued holding has no market value; flow = buys (amount + fees + taxes) minus sells (amount - fees - taxes), "
+                     "amounts in another currency at the ECB rate of the transaction day (without one the flow is unknown); "
                      "performance = time-weighted return of the valued days, chained only over days without a gap"}
 
 
@@ -290,10 +362,13 @@ def performance(points: list[dict[str, Any]], start: str, end: str) -> dict[str,
     if not span:
         return {"start": start, "end": end, "available": False, "reason": "keine Tage im Zeitraum"}
     first, last = span[0], span[-1]
+    out: dict[str, Any] = {"start": first["date"], "end": last["date"], "value_start_eur": first["market_value_eur"], "value_end_eur": last["market_value_eur"]}
+    unknown_cash = [p["date"] for p in span[1:] if p.get("flow_eur") is None or p.get("dividends_eur") is None]
+    if unknown_cash:
+        return {**out, "available": False, "reason": f"{len(unknown_cash)} Tage mit Zahlungen ohne EUR-Kurs (erster {unknown_cash[0]})"}
     flows = sum(p["flow_eur"] for p in span[1:])
     dividends = sum(p["dividends_eur"] for p in span[1:])
-    out: dict[str, Any] = {"start": first["date"], "end": last["date"], "value_start_eur": first["market_value_eur"], "value_end_eur": last["market_value_eur"],
-                           "net_flows_eur": round(flows, 2), "dividends_eur": round(dividends, 2)}
+    out.update({"net_flows_eur": round(flows, 2), "dividends_eur": round(dividends, 2)})
     gaps = [p["date"] for p in span if p["market_value_eur"] is None]
     if gaps:
         return {**out, "available": False, "reason": f"{len(gaps)} Tage ohne Depotwert (erster {gaps[0]})"}

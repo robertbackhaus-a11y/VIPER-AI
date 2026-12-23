@@ -46,3 +46,20 @@
 ## 4. Empfehlung
 
 Release v1.7.0 ist fachlich und technisch abnahmefähig. Für den öffentlichen Release fehlen nur die Freigabeentscheidung zu Commit/Tag und die Entscheidung über eine Release-Beschreibung auf GitHub.
+
+## 5. Release-Durchführung (Freigabe erteilt, 23.12.2026)
+
+| Nr. | Schritt | Ergebnis |
+|---|---|---|
+| 1 | Commit auf `main` | `a89ab45` „Release v1.7.0: Investment Review“; Autor/Committer `Robert Backhaus <robert.backhaus@gmail.com>`, keine AI-Attribution |
+| 2 | Push nach `main` | `87adcd6..a89ab45 main -> main` (origin: robertbackhaus-a11y/VIPER-AI) |
+| 3 | Annotierter Tag | `v1.7.0` („VIPER-AI v1.7.0: Investment Review“), gepusht |
+| 4 | Windows-Installer aus dem getaggten Stand | `dist\installer\VIPER-AI-Setup-v1.7.0.exe`, 33,5 MB, SHA256 `62c1c8491fa8987e3ea4068f3f4ff463b68c713667c6814ec38df2940635d62f` (`dist\installer\SHA256SUMS.txt`); Build-Skript meldet Version 1.7.0, 62 Distributions, Import-Check OK |
+| 5 | GitHub Release | https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.7.0 (published, nicht Draft/Pre-Release) mit Installer und `SHA256SUMS.txt` |
+| 6 | PROD-Update | `C:\tools\Viper-AI` über den Installer aktualisiert: `viper-ai-install.json` → `"version": "1.7.0"`, `viper_ai-1.7.0.dist-info` im PROD-venv |
+| 7 | Funktionale PROD-Prüfung | Version 1.7.0 aus dem PROD-venv; `review_cockpit.cockpit` und `monitoring_cockpit.cockpit` liefern gegen die Produktions-DB gültige Cockpits; Depot-Scoping Depot 1 (Charlotte) und Depot 2 (Robert) getrennt; MCP-READ-Profil enthält `get_investment_review`, `get_investment_review_cockpit`, `get_monitoring_cockpit`; Web-App antwortet auf Port 8765 (`/api/views/review` HTTP 200); sieben Scheduler-Aufgaben (`Trading-*`) im Zustand Ready |
+| 8 | Testinstanzen | keine verbleibende VIPER-Testinstanz; es laufen ausschließlich die PROD-Webprozesse (`viper-ai-start`, Port 8765) |
+
+**Monitoring-Performance (IR07, Abschlussbericht):** Der Memo des Portfolio-Kontexts in `viper_reasoning.py` senkt die Cockpit-Ladezeit von 51,0 s auf 30,8 s (Median) und die `build_analysis_snapshot`-Aufrufe von 6678 auf 1234. In der PROD-Prüfung nach dem Update wurden 33,3 s (Monitoring) bzw. 21,5 s (Review) gegen die Produktions-DB gemessen – im Bereich des optimierten Stands.
+
+**Doku-Konsistenz de/en:** README, CHANGELOG, ROADMAP, ARCHITECTURE und `docs/web.{de,en}.md` tragen durchgängig die Toolzahlen 34 Tools / 22 READ / 12 GUI-ACTION und den Review-Endpoint; der ROADMAP-Status des Arbeitspakets v1.7.0 ist auf „abgeschlossen am 23.12.2026 (Release v1.7.0)“ gesetzt (analog v1.6.0).

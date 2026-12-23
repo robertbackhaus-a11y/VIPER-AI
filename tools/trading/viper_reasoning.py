@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import operator
 import re
@@ -186,6 +187,31 @@ def _construction_context(conn: sqlite3.Connection, security_id: int, as_of: Opt
     }
 
 
+RUN_MEMO: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("viper_run_memo", default=None)
+
+
+@contextmanager
+def run_memo() -> Iterator[dict]:
+    """One run-scoped memo of the portfolio-wide engine results (orchestrator run, holdings, sector view, composition,
+    snapshots).  A caller that evaluates many securities in one process (the monitoring cockpit) reuses them instead of
+    recomputing the same portfolio context per security; without the context manager every call behaves as before."""
+    memo: dict = {}
+    token = RUN_MEMO.set(memo)
+    try:
+        yield memo
+    finally:
+        RUN_MEMO.reset(token)
+
+
+def _memo(memo: Optional[dict], key: tuple, factory: Callable[[], Any]) -> Any:
+    """``factory()`` once per run for ``key`` (``None`` memo = always compute, i.e. the previous behaviour)."""
+    if memo is None:
+        return factory()
+    if key not in memo:
+        memo[key] = factory()
+    return memo[key]
+
+
 def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = None) -> tuple[dict, dict]:
     """``(observation, evidence catalogue)`` of one security from the existing engine; read-only."""
     import analysis_engine
@@ -195,20 +221,23 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
     import investment_decision_support
     from analysis_contracts import to_primitive
 
+    memo = RUN_MEMO.get()
     sec = conn.execute("SELECT id, symbol, name, isin, asset_type, currency FROM security WHERE id = ?", (int(security_id),)).fetchone()
     if sec is None:
         raise ValueError(f"security_id {security_id} not found")
-    snapshot = to_primitive(analysis_engine.build_analysis_snapshot(int(security_id), as_of, connection=conn))
-    orchestrator = trading_orchestrator.run_trading_orchestrator(conn, as_of=as_of).primitive()
+    snapshot = to_primitive(_memo(memo, ("snapshot", int(security_id), as_of),
+                                 lambda: analysis_engine.build_analysis_snapshot(int(security_id), as_of, connection=conn)))
+    orchestrator = _memo(memo, ("orchestrator", as_of),
+                         lambda: trading_orchestrator.run_trading_orchestrator(conn, as_of=as_of).primitive())
     record = next((r for r in (orchestrator.get("existing_position_results") or []) + (orchestrator.get("entry_candidate_results") or [])
                    if r.get("security_id") == int(security_id)), None)
     plan = orchestrator.get("portfolio_action_plan") or {}
     plan_action = next((a for a in plan.get("existing_position_actions") or [] if a.get("security_id") == int(security_id)), None)
-    holdings = portfolio_history.holdings(conn, as_of)
+    holdings = _memo(memo, ("holdings", as_of), lambda: portfolio_history.holdings(conn, as_of))
     position = next((p for p in holdings["positions"] if p["security_id"] == int(security_id)), None)
     sector = None
     try:
-        overview = sector_overview.build_sector_overview(conn, as_of=as_of)
+        overview = _memo(memo, ("sectors", as_of), lambda: sector_overview.build_sector_overview(conn, as_of=as_of))
         for group in overview.get("sectors", []):
             for p in group.get("positions", []):
                 if p.get("security_id") == int(security_id) and p.get("origin", "direct") == "direct":
@@ -216,7 +245,7 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
                               "guard_status": group.get("guard_status"), "limit_pct": group.get("limit_pct")}
     except Exception as exc:  # noqa: BLE001 - the sector view is context, not required
         sector = {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
-    construction = _construction_context(conn, int(security_id), as_of)
+    construction = _memo(memo, ("construction", as_of), lambda: _construction_context(conn, int(security_id), as_of))
     evaluation = str(snapshot.get("as_of") or as_of or date.today().isoformat())[:10]
     news = [dict(r) for r in conn.execute(
         "SELECT id, published_at, title, summary, publisher, is_material, sentiment FROM news WHERE security_id = ? AND substr(published_at, 1, 10) BETWEEN ? AND ? "
@@ -227,9 +256,9 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
     tech, fund, pos = snapshot.get("technical") or {}, snapshot.get("fundamental") or {}, snapshot.get("position") or {}
     val = snapshot.get("valuation") or {}
     decision = (record or {}).get("decision") or {}
-    decision_support = investment_decision_support.build_investment_decision_support(
-        conn, [int(security_id)], as_of=as_of
-    )["items"][0]
+    decision_support = _memo(memo, ("decision_support", int(security_id), as_of),
+                             lambda: investment_decision_support.build_investment_decision_support(
+                                 conn, [int(security_id)], as_of=as_of)["items"][0])
     observation = {
         "security": dict(sec), "as_of": evaluation, "market_data_as_of": (tech.get("quality") or {}).get("as_of"),
         "quality": {k: (snapshot.get(k) or {}).get("quality") for k in ("technical", "fundamental", "valuation", "event_risk", "risk", "position")},

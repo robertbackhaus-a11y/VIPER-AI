@@ -94,12 +94,20 @@ def intelligence_links(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def cockpit(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
             until: Optional[str] = None, reference_as_of: Optional[str] = None) -> dict[str, Any]:
-    """The seven blocks of the monitoring view, composed from the existing modules."""
-    thesis_rows = theses(conn, portfolio_id)
-    fundamental_rows = fundamentals(conn, portfolio_id)
-    exposure_block = exposure(conn, portfolio_id, reference_as_of=reference_as_of)
-    event_block = events(conn, since=since, until=until, portfolio_id=portfolio_id)
-    reval_block = revaluations(conn, portfolio_id=portfolio_id, since=since)
+    """The seven blocks of the monitoring view, composed from the existing modules.
+
+    All blocks run inside one ``viper_reasoning.run_memo`` context, so the portfolio-wide engine results (orchestrator run,
+    holdings, sector view, composition, per-security snapshot) are computed once per run and reused instead of being
+    recomputed for every security.
+    """
+    import viper_reasoning
+
+    with viper_reasoning.run_memo():
+        thesis_rows = theses(conn, portfolio_id)
+        fundamental_rows = fundamentals(conn, portfolio_id)
+        exposure_block = exposure(conn, portfolio_id, reference_as_of=reference_as_of)
+        event_block = events(conn, since=since, until=until, portfolio_id=portfolio_id)
+        reval_block = revaluations(conn, portfolio_id=portfolio_id, since=since)
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "portfolio_id": portfolio_id,

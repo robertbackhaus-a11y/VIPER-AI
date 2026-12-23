@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-23
+
+### Investment Review
+- New read-only module `tools/trading/investment_review.py` reconstructs the decisions that were actually made: transactions per security and depot, set against the `analysis_case` entries and the strategy/swing assignment that preceded them. The engine recommendation and the executed transaction stay separate fields; a thesis is only linked where a defensible time and content connection exists, otherwise the gap is reported as a data gap.
+- Thesis development (IR03) compares the original thesis, the counter-thesis and later revaluations against the original analysed stand, and marks which assumptions are confirmed, refuted or still unverifiable. It reuses the existing Intelligence history and the v1.6.0 monitoring findings; no historical analysis is invented.
+- Performance and contribution (IR04) reuses the existing performance calculation: development since the purchase or the documented decision, realised and unrealised results, dividends and currency effects kept apart where the data allows it, contributions per position, sector and strategy, long-term and swing investments treated separately. No look-ahead: a figure only uses information available at the decision time.
+- Decision quality (IR05) is reported separately from the financial outcome: whether the decision was defensible given the information available then, the deviation between analysis, recommendation and transaction, and recurring patterns with their evidence timestamps. No artificial quality score, no automatic change of the investment strategy.
+- New read-only tool `get_investment_review_cockpit` (`tools/trading/review_cockpit.py`) composes the review blocks — reconstructed decisions, thesis development, performance and contribution, closed and open investments, deviations between recommendation and transaction, findings — in one call, for a single depot and the consolidated portfolio, with links into the original `analysis_case` analyses. `get_investment_review` exposes the per-security review. No new table, no second valuation, performance, risk or reasoning engine.
+- Web page Review (`web/static/js/review.js`, endpoint `/api/views/review`) in the existing warm-paper design; the findings are also reachable through the local chat and MCP.
+
+### Performance (IR07)
+- The monitoring view no longer recomputes the same portfolio context per security: `viper_reasoning.py` gained a run-bound memo (`run_memo()`, ContextVar) for the orchestrator run, holdings, sector overview, construction context and the per-security snapshot, and `monitoring_cockpit.cockpit()` wraps all five blocks in exactly one run. Measured against a copy of the production database (7 theses): 51.0 s -> 30.8 s per cockpit run, `build_analysis_snapshot` calls 6678 -> 1234. No cache service, no background job, no new index, no new table.
+
+### Dependencies
+- No change. Updates outside security fixes stay out of this release.
+
+### Upgrade
+- No database migration and no scheduler change. Restart the local web process and any running MCP process after updating; the MCP `read` profile now has 22 tools.
+
 ## [1.6.0] - 2026-12-22
 
 ### Investment Monitoring

@@ -31,6 +31,7 @@ The financial calculations and rule-based signals come from a deterministic Pyth
 | Which candidates merit further research? | Rule-based watchlist evaluation, candidate discovery, strategy suggestions and market intelligence |
 | What is the evidence for or against my thesis? | Intelligence analyses with quantitative and qualitative evidence, thesis, counter-thesis and review |
 | What changed since my last investment decision? | Monitoring cockpit: theses, fundamentals and valuation, portfolio exposure, corporate events and open revaluations against the last analysed stand |
+| How good were my past investment decisions? | Investment review: reconstructed decisions, thesis development, performance contribution and decision quality against the information available at the time |
 
 ## Portfolio management
 
@@ -90,6 +91,20 @@ The findings are deterministic Python results; the language model interprets the
 
 ![Monitoring cockpit](docs/images/web-monitoring.png)
 
+## Investment review
+
+One read-only view answers how good the decisions were that were actually made, separated from how they turned out financially.
+
+- Reconstructed investment decisions from transactions, with the recommendation of the engine and the Intelligence case shown separately from the executed transaction.
+- Thesis development: original thesis, counter-thesis and later revaluations, with assumptions that are confirmed, refuted or still unverifiable.
+- Performance and contribution per investment since the documented decision, with realised and unrealised results, dividends and currency effects kept apart where the data allows it.
+- Decision quality against the information available at the decision time, not against the later price outcome.
+- Recurring patterns and possible systematic weaknesses as observations, without an artificial quality score and without automatic changes to the strategy.
+
+Closed and open investments are covered, individual portfolios and the consolidated portfolio consistently, with a direct link to the original Intelligence analysis. Historical gaps and missing references stay visible.
+
+![Investment review](docs/images/web-review.png)
+
 ## Intelligence and AI
 
 VIPER is useful without a language model. Its accounting, valuation, risk analysis and scenario calculations are implemented in Python.
@@ -102,13 +117,15 @@ For deeper research, the built-in Intelligence workflow uses a local model throu
 4. Develop and challenge the investment thesis.
 5. Produce a reviewed proposal with its evidence and analysis history.
 
-The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 20 read-only tools in v1.6.0.
+The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 22 read-only tools in v1.7.0.
 
 The model is configurable. VIPER does not require Qwen4 or REAPER-AI.
 
 ![Investment decision support](docs/images/web-decision-support.png)
 
 ![Investment monitoring: theses, changes since the last analysis, exposure, events](docs/images/web-monitoring.png)
+
+![Investment review: reconstructed decisions, thesis development, contribution and decision quality](docs/images/web-review.png)
 
 ![Portfolio construction](docs/images/web-construction.png)
 
@@ -173,7 +190,7 @@ Tasks are managed from VIPER's web interface or CLI. Windows uses Task Scheduler
 
 ### Windows — recommended
 
-1. Download **VIPER-AI-Setup-v1.6.0.exe** from the [v1.6.0 release](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.6.0), with its `SHA256SUMS.txt`.
+1. Download **VIPER-AI-Setup-v1.7.0.exe** from the [v1.7.0 release](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.7.0), with its `SHA256SUMS.txt`.
 2. Run the setup and select an installation folder. The default is `C:\tools\Viper-AI`. No separate Python installation or administrator rights are required by the setup.
 3. Start VIPER-AI from the Start menu or the optional desktop shortcut.
 4. Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) if your browser does not open automatically.
@@ -198,7 +215,7 @@ Requires Python 3.12 or newer, Git and a virtual environment.
 ```bash
 python3 -m venv ~/.local/share/viper-ai/.venv
 source ~/.local/share/viper-ai/.venv/bin/activate
-python -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.6.0"
+python -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.7.0"
 viper-ai paths
 viper-ai start
 ```
@@ -277,7 +294,7 @@ Run commands from an activated virtual environment, or invoke the executable fro
 
 ## Release and roadmap
 
-Current release: **v1.6.0** — Investment Monitoring, 22 December 2026.
+Current release: **v1.7.0** — Investment Review, 23 December 2026.
 
 | Milestone | Status |
 | --- | --- |
@@ -285,9 +302,9 @@ Current release: **v1.6.0** — Investment Monitoring, 22 December 2026.
 | Investment Decision Support (v1.4) | Released |
 | Portfolio Construction (v1.5) | Released |
 | Investment Monitoring (v1.6) | Released |
-| Investment Review (v1.7) | Planned |
+| Investment Review (v1.7) | Released |
 
-The next milestones focus on ongoing investment theses and evidence, followed by retrospective decision review. They are not yet shipped features.
+The next milestones focus on ongoing investment theses and evidence and on retrospective decision review. They are not yet shipped features.
 
 [Release notes](CHANGELOG.md) · [Full roadmap](ROADMAP.md) · [All releases](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
 

@@ -309,6 +309,11 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         """IM06 monitoring cockpit: the seven blocks composed from the monitoring modules (read-only, no LLM run)."""
         return as_json(await state.engine.read("get_monitoring_cockpit"))
 
+    @app.get("/api/views/review")
+    async def view_review():
+        """IR06 investment review cockpit: the review blocks composed from the existing review results (read-only, no LLM run)."""
+        return as_json(await state.engine.read("get_investment_review_cockpit"))
+
     pages.register(app, state)
     reasoning.register(app, state)
 

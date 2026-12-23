@@ -15,12 +15,15 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
   systemd-Benutzer-Timer sind nur Backends, die die Tasks ausführen (Abschnitt 4.3).
 - Unterstützt: Windows (Runtime-Root `C:\tools\Viper-AI`) und Linux (`~/.local/share/viper-ai`).
 - Reasoning auf LangGraph, Ergebnisse und Checkpoints in der Trading-Datenbank (Abschnitt 4.4). Keine Orderausführung.
-- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 20 READ-Tools (v1.6.0).
+- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 22 READ-Tools (v1.7.0).
 - Seit v1.5.0: Portfolio Construction (`tools/trading/portfolio_construction.py`, Abschnitt 4.3) und Windows-Installer mit frei wählbarem
   Installationsordner, der zugleich Runtime-Root ist (Abschnitt 4.3, Runtime-Root).
 - Seit v1.6.0: Investment Monitoring (`tools/trading/thesis_monitor.py`, `fundamental_monitor.py`, `portfolio_monitor.py`, `event_monitor.py`,
   `revaluation_trigger.py`, Aggregation `monitoring_cockpit.py`) als reine Leseschicht über bestehende Analysen; keine neue Tabelle, keine
   zweite Engine, keine Order (Abschnitt 4.3).
+- Seit v1.7.0: Investment Review (`tools/trading/investment_review.py`, Aggregation `review_cockpit.py`) als rückblickende Leseschicht über
+  vorhandene Transaktionen, `analysis_case`-Analysen und Monitoring-Befunde; keine neue Tabelle, keine zweite Engine, keine Order
+  (Abschnitt 4.3).
 
 ## 1. Architekturentscheidung
 
@@ -44,7 +47,7 @@ SQLite <root>\data\trading.db  +  private *_local.json  +  Reports (candidate-di
 Trading-Engine tools/trading/  (analysis_engine, decision_engine, trading_orchestrator, portfolio_action_planner,
   │                             sector_overview, effective_exposure, transaction_import, watchlist_admin, ...)
   ▼
-Fassade mcp-tools/trading_sqlite.py: Klasse Tools (29 Methoden; Policy tool_policy.py: Stand v1.6.0: 32, 20 READ, 12 ACTION)
+Fassade mcp-tools/trading_sqlite.py: Klasse Tools (31 Methoden; Policy tool_policy.py: Stand v1.7.0: 34, 22 READ, 12 ACTION)
   ├── MCP-Server server.py (stdio; Profile read / gui / admin)  →  MCP-Clients (LLM-Frontends)
   └── Qt-GUI gui/ (PySide6)  über einen eigenen MCP-Kindprozess (Profil gui)
         ├── View-Modelle gui/viewmodels/  (reine Formatierung, Qt-frei)
@@ -195,6 +198,13 @@ Analyse-Fingerprint (`viper_reasoning`), erkennen fachlich relevante Veränderun
 ohne zweite Bewertungs-, Risiko- oder Reasoning-Engine. `monitoring_cockpit.py` aggregiert die sieben Blöcke für den MCP-Reader
 (`get_monitoring_cockpit`, Profil `read`) und die Web-Seite Monitoring (`/api/views/monitoring`, `web/static/js/monitoring.js`). Keine
 neue Tabelle, keine Order, kein Hintergrund-LLM-Lauf.
+
+**Investment Review (v1.7.0):** `tools/trading/investment_review.py` stellt die tatsächlich getroffenen Entscheidungen je Wertpapier und Depot
+wieder (Transaktionen gegen die vorausgehenden `analysis_case`-Analysen und die Strategie-/Swing-Zuordnung), vergleicht Ursprungsthese,
+Gegenthese und spätere Neubewertungen und trennt Entscheidungsqualität vom späteren Ergebnis. Es wiederverwendet die vorhandenen
+Performance-, Monitoring- und Konstruktionsfunktionen; keine zweite Bewertungs-, Risiko- oder Reasoning-Engine, keine neue Tabelle, keine
+Order. `review_cockpit.py` aggregiert die Blöcke für den MCP-Reader (`get_investment_review_cockpit`, `get_investment_review`, Profil `read`)
+und die Web-Seite Review (`/api/views/review`, `web/static/js/review.js`). Historische Datenlücken werden als solche ausgewiesen.
 
 **Runtime-Root:** Eine Quelle für alle Startwege und Betriebssysteme: `tools/trading/runtime_paths.py` (Standard Windows `C:\tools\Viper-AI`,
 Linux `$XDG_DATA_HOME/viper-ai` bzw. `~/.local/share/viper-ai`; Override `VIPER_TRADING_ROOT`). Seit v1.5.0 gilt dazwischen der

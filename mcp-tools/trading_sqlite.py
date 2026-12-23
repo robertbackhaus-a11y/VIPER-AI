@@ -1320,6 +1320,59 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "get_monitoring_cockpit", "error": "MONITORING_COCKPIT_FAILED", "message": str(exc)}
 
+    def _get_investment_review_sync(self, portfolio_id, since, until, limit) -> dict:
+        review = self._load_runtime_trading_module("investment_review")
+        conn = self._readonly_import_connection(self.valves.database_path)
+        try:
+            return review.review(conn, portfolio_id, since=since, until=until, limit=int(limit or 500))
+        finally:
+            conn.close()
+
+    async def get_investment_review(self, portfolio_id: int | None = None, since: str | None = None,
+                                    until: str | None = None, limit: int | None = None) -> dict:
+        """IR02 investment review: the historical investment decisions per security and depot, reconstructed read-only.
+
+        Walks the stored transactions in time per security and depot (first purchase, increase, partial sale, full sale,
+        re-entry) and puts each step next to the analysis case that precedes it and the strategy facts in force that day.
+        The engine's recommendation and the decision actually taken stay separate fields; a thesis is attached only when a
+        defensible time link exists (finished analysis before the transaction, same security and depot), otherwise the
+        sequence is reported as 'nicht zuordenbar' with the reason. No new table, no new valuation or reasoning engine, no LLM run.
+        :param portfolio_id: one depot (id from database_status.portfolios); omitted = all active depots consolidated
+        :param since: start of the observation window YYYY-MM-DD
+        :param until: end of the observation window YYYY-MM-DD
+        :param limit: maximum number of stored transactions read (default 500)
+        """
+        try:
+            return await asyncio.to_thread(self._get_investment_review_sync, portfolio_id, since, until, limit)
+        except Exception as exc:
+            return {"ok": False, "operation": "get_investment_review", "error": "INVESTMENT_REVIEW_FAILED", "message": str(exc)}
+
+    def _get_investment_review_cockpit_sync(self, portfolio_id, since, until, limit) -> dict:
+        cockpit = self._load_runtime_trading_module("review_cockpit")
+        conn = self._readonly_import_connection(self.valves.database_path)
+        try:
+            return cockpit.cockpit(conn, portfolio_id, since=since, until=until, limit=int(limit or 500))
+        finally:
+            conn.close()
+
+    async def get_investment_review_cockpit(self, portfolio_id: int | None = None, since: str | None = None,
+                                            until: str | None = None, limit: int | None = None) -> dict:
+        """IR06 investment review cockpit: the review blocks in one read-only call (no web, no DB write, no LLM run).
+
+        Composes the existing review results - reconstructed decisions (IR02), thesis development (IR03), performance and
+        result contributions (IR04), decision quality and recurring observations (IR05) - plus the open/closed grouping,
+        the recommendation vs. transaction deviations and the links into the intelligence analyses that already exist.
+        The decision sequences are computed once per call and reused by the blocks; no second scoring engine is added.
+        :param portfolio_id: one depot (id from database_status.portfolios); omitted = all active depots consolidated
+        :param since: start of the observation window YYYY-MM-DD
+        :param until: end of the observation window YYYY-MM-DD
+        :param limit: maximum number of stored transactions read (default 500)
+        """
+        try:
+            return await asyncio.to_thread(self._get_investment_review_cockpit_sync, portfolio_id, since, until, limit)
+        except Exception as exc:
+            return {"ok": False, "operation": "get_investment_review_cockpit", "error": "INVESTMENT_REVIEW_COCKPIT_FAILED", "message": str(exc)}
+
     def _get_data_freshness_sync(self) -> dict:
         freshness = self._load_runtime_trading_module("data_freshness")
         discovery = self._load_runtime_trading_module("discovery_report")

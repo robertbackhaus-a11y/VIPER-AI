@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-23
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.6.0 (22.12.2026); vorher v1.5.1 (19.12.2026)
+**Erreicht:** VIPER-AI v1.7.0 (23.12.2026); vorher v1.6.0 (22.12.2026). Alle Arbeitspakete IR01–IR08 erledigt; Commit, Push, GitHub Release und PROD-Update warten auf ausdrückliche Freigabe.
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -39,8 +39,8 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.4.3** | **erreicht (17.12.2026)** | Historical Portfolio Data Completion: Backfill berücksichtigt den letzten Schlusskurs vor einer ersten Transaktion an einem Nichthandelstag, M3b abgeschlossen; keine Änderung der Performanceberechnung, keine Datenbankänderung |
 | **v1.5.0** | **erreicht (19.12.2026)** | Portfolio Construction: Zusammensetzung, Was-wäre-wenn und Variantenvergleich auf der bestehenden Planungslogik, durchgängiges Depot-Scoping; Abschluss mit Windows-Installer `VIPER-AI-Setup-v1.5.0.exe` ([Abschnitt](#v150--portfolio-construction)) |
 | **v1.5.1** | **erreicht (19.12.2026)** | Candidate-Discovery-Fix: der History-Fetcher verwendet `WATCHLIST_HISTORY_RANGE`; Regressionstest; keine Engine-, Datenbank- oder Scheduleränderung |
-| **v1.6.0** | **geplant** | Investment Monitoring: was hat sich seit der letzten Investmententscheidung verändert ([Abschnitt](#v160--investment-monitoring)) |
-| **v1.7.0** | **geplant** | Investment Review (Konkretisierung nach v1.6.0) |
+| **v1.6.0** | **erreicht (22.12.2026)** | Investment Monitoring: was hat sich seit der letzten Investmententscheidung verändert ([Abschnitt](#v160--investment-monitoring)) |
+| **v1.7.0** | **erreicht (23.12.2026)** | Investment Review: wie gut waren die bisherigen Investmententscheidungen ([Abschnitt](#v170--investment-review)) |
 
 ## Leitlinien
 
@@ -347,6 +347,126 @@ Commit, Push, annotierter Tag `v1.6.0` und GitHub-Release wurden am 23.12.2026 n
 
 Wenige gezielte Prüfungen: deterministische Vergleichsfunktionen gegen eine Kopie der Produktionsdatenbank (nur lesend), ein Browser-Durchlauf
 durch die Monitoring-Ansicht, ein dokumentierter Neubewertungsauslöser, die sechs operativen Restpunkte aus IM07 je mit Befund.
+
+## v1.7.0 – Investment Review
+
+**Status:** abgeschlossen am 23.12.2026 (Release v1.7.0); Abnahme je Arbeitspaket unten.
+
+**Ziel:** Beantworten, wie gut die bisherigen Investmententscheidungen waren und welche Erkenntnisse sich daraus für zukünftige Entscheidungen
+ergeben – je Wertpapier, je Einzeldepot und für das Gesamtportfolio. Ergebnis sind nachvollziehbare Entscheidungsabläufe, die Gegenüberstellung von
+Empfehlung und tatsächlicher Entscheidung sowie die Trennung von Entscheidungsqualität und späterem finanziellen Ergebnis. Keine zweite Engine,
+keine künstlichen Qualitätsscores, keine Gesamtbewertung, keine automatische Orderausführung.
+
+**Leitlinien für dieses Release:** vorhandene Berechnungen wiederverwenden statt neu zu bauen; keine zweite Bewertungs-, Performance-, Risiko- oder
+Reasoning-Engine; keine unnötigen Tabellen, Frameworks oder Abstraktionsschichten; keine nachträgliche Zuordnung einer Investmentthese ohne
+belastbaren zeitlichen und fachlichen Zusammenhang; keine Look-Ahead-Bewertung; keine erfundenen historischen Analysen; keine Laufzeitabhängigkeit
+von REAPER-AI; deterministische Befunde und LLM-Interpretation getrennt; wenige gezielte Prüfungen.
+
+### Bestandsaufnahme (Stand v1.6.0, Produktionsdatenbank und `tools/trading/`)
+
+Vorhandene Daten (Produktionsstand, nur lesend geprüft): `transactions` 470 (BUY 299 ab 2016-08-01, SELL 108 ab 2024-01-25, DIVIDEND 49 ab
+2023-12-14, COST 10, TRANSFERIN/TRANSFEROUT je 2), `analysis_case` 21, `analysis_step` 179, `portfolio_position` 61, `strategy_assignment` 69,
+`swing_campaign` 11, `swing_campaign_event` 22, `market_data` 66 464, `valuation_metrics` 806, `fundamentals` 863, `news` 18 234, `events` 1 273,
+`fx_rates` 9 978, `watchlist` 53, `security` 86, `portfolio` 2 (Charlotte, Robert).
+
+| Fachfunktion | vorhandenes Modul/Funktion | reicht für Investment Review aus | tatsächlich fehlend |
+|---|---|---|---|
+| Investmententscheidungen rekonstruieren (Erstkauf, Aufstockung, Teilverkauf, vollständiger Verkauf, Wiedereinstieg) | `transactions` (`transaction_type`, `transaction_date`, `shares`, `price`, `amount`, `fees`, `taxes`, `currency`, `portfolio_id`), `portfolio_history.transactions`, `portfolio_history.holdings`, `portfolio_position` | ja – die Rohdaten sind vollständig und konsistent (`portfolio_id` nie NULL, `price`/`amount` nie NULL) | keine Funktion, die aus der Transaktionsfolge einen Entscheidungsablauf je Wertpapier und Depot ableitet |
+| Engine-Empfehlung gegen tatsächliche Entscheidung stellen | `analysis_case` (`engine_action`, `action`, `status`, `as_of`, `data_as_of`, `trigger`, `supersedes_id`), `analysis_store.list_cases`/`get_case`/`latest_per_security`, `strategy_assignment`, `swing_campaign` | ja – ohne neue Tabelle, über `security_id` und Zeitfenster (`as_of` ≤ `transaction_date`) | keine Zuordnungs- und Fensterlogik; 14 von 21 Cases haben `portfolio_id` NULL und sind nur wertzugeordnet, nicht depotaussagekräftig zugeordnet |
+| Investmentthesenentwicklung (ursprüngliche These, Gegenthese, Neubewertung) | `thesis_monitor.changes`/`classify`/`compare_security`/`compare_all`, `viper_reasoning.fingerprint`/`staleness`, `analysis_store.list_cases`, `analysis_case.supersedes_id` | teilweise – Einzelvergleich „letzter Fall gegen heute“ existiert | keine Vergleichskette über mehrere Cases je Wertpapier; `supersedes_id` ist nur 4-mal von 21 gefüllt, die Kette ist also überwiegend nicht dokumentiert |
+| Unternehmensqualität und Bewertung im Zeitverlauf | `fundamental_monitor.compare_security`/`compare_all`/`classify`, `valuation_metrics` (806 Zeilen, `as_of_date` 2026-12-01 bis 2026-12-23), `fundamentals` (863 Zeilen, `period_end` 2019-12-31 bis 2026-12-03) | nein für den Bewertungszeitpunkt der Entscheidung | `valuation_metrics` hat keine Historie vor 2026-12-01 → kein Bewertungskennzahlenstand, der dem Entscheidungszeitpunkt zuzuordnen wäre; muss als Datenlücke ausgewiesen werden |
+| Performance je Position, Sektor, Strategie | `trading_analytics.performance_pct`/`drawdown_52w_pct`/`annualized_volatility_pct`/`analyze_security_as_of`, `portfolio_history.performance`/`periods`/`price_eur`/`portfolio_history`, `portfolio_scope` | ja für die Kennzahlen selbst | keine Aggregation der Beiträge je Strategie/Sektor, keine Trennung realisiert/unrealisiert je dokumentierter Entscheidung |
+| Dividenden | `transactions.transaction_type = 'DIVIDEND'` (49 Zeilen, alle mit `amount`) | ja – Dividenden sind ein eigener, getrennt erfassbarer Typ | keine Aggregation je Position/Zeitraum; keine Funktion, die Dividende von Kursentwicklung trennt |
+| Währungseffekte | `fx_resolver.resolve_fx_rate`, `fx_rates` (9 978 Zeilen, `base_currency` durchgehend EUR, Quote USD/AUD/GBP/KRW/CAD/DKK/CHF/JPY/CNY/NZD), `portfolio_history.price_eur`, `Backfill-TradingFXRatesECB.py` | ja, aber nur als Ableitung – es gibt keine separate FX-Effekt-Spalte in `transactions` | Abdeckung ist ungleichmäßig (CNY/NZD erst ab 2026-12-01, CHF ab 2025-02-11, JPY ab 2025-04-24, CAD ab 2022-10-05); alle Transaktionen sind in EUR, der FX-Effekt muss je Paar und Zeitraum nachgewiesen und als lückenhaft gekennzeichnet werden |
+| Long-Term- und Swing-Investments getrennt betrachten | `strategy_assignment` (69 Zeilen, `effective_from` 2026-09-22 bis 2026-12-16), `swing_campaign` (11), `swing_campaign_event` (22), `strategy_config` | nein für eine historische Trennung | `effective_to` ist in keinem der 69 Zuordnungen gefüllt und keine Kampagne ist `closed` → die Strategiezuordnung hat kein dokumentiertes Ende; frühere Käufe sind keiner Strategie zuzuordnen |
+| Entscheidungsqualität getrennt vom Ergebnis | `investment_decision_support.build_investment_decision_support`, `decision_engine`, `strategy_config`, `candidate_decision` | teilweise – nur als Ist-Zustand/Empfehlung | keine rückblickende Bewertung einer Entscheidung angesichts der damals verfügbaren Informationen, keine Kennzeichnung wiederkehrender Muster |
+| Cockpit, Web- und Chat/MCP-Zugang | `monitoring_cockpit.cockpit`, `web/app.py` (`/api/views/*`, `/api/read/{tool}`), `web/pages.py`, `web/static/js/`, `mcp-tools/trading_sqlite.py`, `mcp-tools/tool_policy.py` | ja als Muster | `tools/trading/review_cockpit.py`, der Endpunkt `/api/views/review`, die MCP-Methode und deren Klassifizierung als READ |
+| Depot-Scoping und Datenqualität | `portfolio_scope.scope`, `portfolio_context`, `data_freshness`, `Audit-TradingDataQuality.py` | ja | keine Sicht, die Datenlücken je Entscheidung als Befund ausweist |
+
+**Ausdrückliche Befunde zu den drei Leitfragen**
+
+1. *Zeitliche Gegenüberstellung Engine-Empfehlung gegen tatsächliche Transaktionen:* **ja, ohne neue Tabelle darstellbar.** `analysis_case` trägt
+   `engine_action`/`action` mit `as_of`/`data_as_of`, `transactions` trägt `transaction_date` und `portfolio_id`; die Zuordnung erfolgt über
+   `security_id` und das Zeitfenster „letzter vor der Transaktion liegender Case“. Grenze: die Gegenüberstellung ist nur für den Zeitraum ab
+   2026-10-24 (erster Case) bzw. ab 2026-09-22 (erste Strategiezuordnung) aussagekräftig; 14 von 21 Cases haben `portfolio_id` NULL und sind
+   damit depotscharf nicht zuordenbar.
+2. *Dividenden und Währungseffekte getrennt erfassbar:* **Dividenden ja** (eigener `transaction_type`, 49 Zeilen, vollständig mit `amount`);
+   **Währungseffekte nur als Ableitung** – es gibt keine FX-Effekt-Spalte, der Effekt muss über `fx_rates`/`fx_resolver` je Währungspaar und
+   Zeitraum berechnet und mit der tatsächlichen Abdeckung gekennzeichnet werden.
+3. *Historische Datenlücken:* **ja, und sie sind groß.** Erster `analysis_case` ist 2026-10-24, erste Transaktion 2016-08-01: **454 von 470
+   Transaktionen (96,6 %) liegen vor dem ersten Analysefall**; Transaktionen zu 44 von 56 Wertpapieren haben überhaupt keinen Analysebezug
+   (368 Transaktionen). `valuation_metrics` beginnt erst 2026-12-01, `news` 2026-07-03, `events` 2024-12-23, `strategy_assignment`/`swing_campaign`
+   2026-09-22. Nur `market_data` (ab 2016-08-01) und `fundamentals` (ab 2019-12-31) reichen über den gesamten Entscheidungszeitraum zurück.
+   Konsequenz: ein Review kann für frühe Entscheidungen allenfalls Preis- und Fundamentaldaten, keine Engine-Empfehlung und keine These gegenprüfen.
+
+Tatsächlich fehlend: die Rekonstruktion des Entscheidungsablaufs und die Gegenüberstellung Empfehlung/Entscheidung (IR02), die Thesenentwicklung
+über mehrere Cases (IR03), die Beitragsaggregation je Strategie/Sektor mit getrennter Divenden- und FX-Wirkung (IR04), die Bewertung der
+Entscheidungsqualität ohne Scores (IR05) sowie die Review-Ansicht samt MCP-Werkzeug (IR06). Alles andere ist Wiederverwendung vorhandener
+Funktionen; es ist keine neue Tabelle und keine neue Engine erforderlich.
+
+### Abgrenzung
+
+- Keine neue Datenbanktabelle und keine Migration; Review-Befunde bleiben Rechnungen im Speicher bzw. Ableitungen vorhandener Tabellen.
+- Keine künstlichen Qualitätsscores, keine Gesamtbewertung, keine automatische Rangfolge und keine automatische Änderung der Investmentstrategie.
+- Keine nachträgliche Zuordnung einer Investmentthese ohne belastbaren zeitlichen und fachlichen Zusammenhang; fehlende historische Stände werden
+  als Datenlücke ausgewiesen, nicht rekonstruiert oder erfunden.
+- Keine Look-Ahead-Bewertung: eine Kennzahl darf nur Informationen des Entscheidungszeitpunkts verwenden.
+- Keine automatische Orderausführung und keine Buchung; keine zweite Bewertungs-, Performance-, Risiko- oder Reasoning-Engine.
+- Bestehende Grenzen und Zielbänder aus `strategy_config.py` bleiben unverändert; der Review macht Abweichungen sichtbar, verhindert nichts.
+
+### Arbeitspakete (sequenziell)
+
+Reihenfolge: IR01, IR02, IR03, IR04, IR05, IR06, IR07, IR08. IR07 (Monitoring-Ladezeit) ist ein eigenständiger, messbarer Auftrag und wird nach IR06
+ausgeführt, damit die Messung den Stand mit der neuen Review-Ansicht erfasst.
+
+**IR01 – Bestandsaufnahme.** Vorhandene Daten und Module nur lesend prüfen, Befund in ROADMAP.md festhalten. *Abnahme:* erledigt. *Ergebnis:* dieser
+Abschnitt; `python -m unittest discover` bleibt unverändert bei 34 Tests OK; keine Codeänderung außer ROADMAP.md.
+
+**IR02 – Investmententscheidungen rekonstruieren.** Neues lesendes Modul `tools/trading/investment_review.py`: Entscheidungsabläufe aus
+`transactions` je Wertpapier und Depot, gegenübergestellt den zeitlich vorhergehenden `analysis_case`-Einträgen sowie `strategy_assignment`/
+`swing_campaign`; Empfehlung und getroffene Entscheidung als getrennte Felder.
+
+**IR03 – Entwicklung der Investmentthesen.** Ursprüngliche These, daraus abgeleitete Gegenthese und spätere Neubewertungen vergleichen;
+Veränderungen bei Unternehmensqualität, Bewertung und Portfolio-Eignung gegen den ursprünglichen Analysestand; fehlende historische Stände als
+Datenlücke ausweisen.
+
+**IR04 – Performance- und Beitragsanalyse.** Entwicklung seit Kauf bzw. dokumentierter Entscheidung, realisierte und unrealisierte Ergebnisse,
+Dividenden und Währungseffekte soweit belastbar getrennt, Beiträge je Position, Sektor und Strategie, getrennt für Long-Term und Swing;
+ausschließlich vorhandene Berechnungen wiederverwenden, keine Look-Ahead-Bewertung.
+
+**IR05 – Entscheidungsqualität.** Je Entscheidung die Angesichts-der-damaligen-Informationen-Betrachtung, Abweichung Analyse/Handlungsempfehlung/
+Transaktion und wiederkehrende Muster mit Belegzeitpunkten; keine Scores, keine automatische Strategieänderung.
+
+**IR06 – Investment-Review-Cockpit.** Lesendes Kompositionsmodul `tools/trading/review_cockpit.py` mit `cockpit()` nach dem Muster von
+`monitoring_cockpit.py`, MCP-Methode `get_investment_review_cockpit` (READ in `tool_policy.py`), Web-Endpunkt `/api/views/review` im
+Warm-Paper-Design, Einzeldepot und Gesamtportfolio durchgängig, Verlinkung auf die ursprünglichen `analysis_case`-Analysen. *Abnahme:* erledigt.
+*Ergebnis:* Review-Ansicht vollständig gerendert (Screenshot `docs/images/web-review.png` mit fiktiven Demodaten); MCP-READ-Werkzeug
+`get_investment_review_cockpit` für Einzeldepot und Gesamtportfolio geprüft; `python -m unittest discover` bei 56 Tests OK.
+
+**IR07 – Monitoring-Ladezeit optimieren.** Die unter v1.6.0 beobachteten ~39 Sekunden für `/api/views/monitoring` reproduzierbar messen, Ursache je
+Block benennen und ausschließlich durch Wiederverwendung vorhandener Ergebnisse innerhalb eines Laufs optimieren; Ladezeit vorher/nachher
+vergleichen. Keine neue Cache-, Datenbank- oder Hintergrunddienstarchitektur ohne nachgewiesenen Bedarf. *Abnahme:* erledigt.
+*Ergebnis:* Messung gegen eine Kopie der Produktions-DB (`data/tmp/ir07_before.db`, 28.9 MB, 7 Investmentthesen) mit Zeitmessung je Block
+(`thesis_monitor`, `fundamental_monitor`, `portfolio_monitor`, `event_monitor`, `revaluation_trigger`) über `monitoring_cockpit.cockpit()`.
+Befund: die Ursache ist keine fehlende Indexstruktur und kein Mehrfach-Verbindungsaufbau — das Cockpit öffnet bereits **eine** Verbindung —
+sondern Mehrfachberechnung desselben Portfolio-Kontexts: `viper_reasoning.gather()` wurde je Wertpapier aufgerufen und baute dabei
+`trading_orchestrator.run_trading_orchestrator`, `portfolio_history.holdings`, `sector_overview.build_sector_overview`,
+`_construction_context` und `build_investment_decision_support` **pro Wertpapier neu**; dazu ein N+1-Zugriff
+(`analysis_store.list_cases` je Wertpapier). Ein Lauf über 7 Wertpapiere rief `analysis_engine.build_analysis_snapshot` **6678** mal auf.
+Optimierung ausschließlich durch Wiederverwendung innerhalb eines Laufs: run-gebundener Memo (`viper_reasoning.run_memo()`,
+ContextVar) für Orchestrator-Lauf, Holdings, Sektorübersicht, Konstruktionskontext und je-Wertpapier-Snapshot; `monitoring_cockpit.cockpit()`
+wickelt alle fünf Blöcke in genau diesen einen Lauf. Keine neue Tabelle, kein Cache-Dienst, kein Hintergrunddienst, keine Indexänderung.
+Messwerte (Median): **vorher 51.0 s → nachher 30.8 s** je `cockpit()`-Lauf; `build_analysis_snapshot`-Aufrufe **6678 → 1234**.
+Restdauer liegt in den bestehenden Engine-Modulen (`trading_orchestrator` 488, `swing_promotion` 344, `_snapshot_for` 284 Snapshot-Aufrufe),
+die je Wertpapier bzw. je Historienstand fachlich getrennte Stände berechnen; eine weitere Reduktion würde diese Module umbauen und wäre
+Overengineering. `python -m unittest discover` bleibt bei 56 Tests OK.
+
+**IR08 – Release-Vorbereitung v1.7.0.** README, ROADMAP, CHANGELOG, ARCHITECTURE und Web-Dokumentation aktualisieren, Screenshots der neuen
+Review-Ansicht mit fiktiven Demodaten, Windows-Installer nach bestehendem Verfahren, gezielte funktionale Abnahme. Kein Commit/Push/Tag ohne
+ausdrückliche Freigabe. *Abnahme:* erledigt. *Ergebnis:* Dokumentation aktualisiert (README.md, ROADMAP.md, CHANGELOG.md, ARCHITECTURE.md,
+docs/web.de.md, docs/web.en.md, docs/trading-agent-architecture.de.md/.en.md), Screenshot `docs/images/web-review.png` mit fiktiven Demodaten,
+Windows-Installer `deploy/VIPER-AI-Setup-v1.7.0.exe` gebaut, Abnahme in `docs/evaluations/RELEASE-ABNAHME-v1.7.0.md`.
+Commit, Push, GitHub Release und PROD-Update stehen weiterhin auf ausdrückliche Freigabe.
 
 ## Etappen (abgeschlossen)
 

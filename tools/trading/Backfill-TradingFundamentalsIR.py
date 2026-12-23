@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import re
+import sys
 import html
 import json
 import sqlite3
@@ -3935,6 +3936,7 @@ def run(
 def main():
 
     conn = connect()
+    failed: list[str] = []
 
     try:
 
@@ -3959,6 +3961,18 @@ def main():
             f"Rows written: {sum(r['rows'] for r in results.values())}"
         )
 
+        failed = sorted(
+            name
+            for security_id, name, _parser in PARSERS
+            if results.get(security_id, {}).get("status") == "failed"
+        )
+        if failed:
+            # A run in which a company parser failed is a failed run: the exit code must say so,
+            # otherwise a caller (scheduler, CI) sees success although fundamentals are missing.
+            print(
+                f"FAILED: {len(failed)} of {len(PARSERS)} company parsers failed: {', '.join(failed)}"
+            )
+
         report(
             conn,
             get_source_id(
@@ -3970,6 +3984,9 @@ def main():
     finally:
 
         conn.close()
+
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

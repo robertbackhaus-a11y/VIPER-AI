@@ -1,143 +1,313 @@
 # VIPER-AI
 
-![VIPER-AI, local trading assistant](web/static/logo.png)
+![VIPER-AI](web/static/logo.png)
 
-Version: v1.5.1 — see [CHANGELOG.md](CHANGELOG.md).
+**Local Investment Decision Support Platform**
 
-VIPER-AI is a local, single-user trading and portfolio analysis platform for Windows and Linux. It keeps a portfolio, its transactions,
-market and fundamental data in one SQLite database, evaluates positions and watchlist candidates deterministically, shows everything in a
-local web front end and offers the results through an MCP server to any MCP-capable LLM client. Its own reasoning workflow lets a local
-language model weigh theses and counter-theses on top of the engine's figures. Python does every calculation, every decision and every
-write; the model only interprets. VIPER-AI analyses and simulates only: **it never places an order.**
+Research investments. Understand your portfolio. Compare alternatives. Make your own decisions.
 
-## Functions
+[![Release](https://img.shields.io/github/v/release/robertbackhaus-a11y/VIPER-AI)](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/latest)
+[![License](https://img.shields.io/github/license/robertbackhaus-a11y/VIPER-AI)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-blue)](pyproject.toml)
+![Platforms](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-slategray)
 
-- **Web front end** (the only user interface, no Qt; `viper-ai-start` / `viper-ai start`, in the browser on `http://127.0.0.1:8765/`):
-  dashboard with market value, cost basis, results, portfolio history up to MAX and allocation, portfolio and position detail with price
-  charts, transactions, planner, watchlist with its actions, master data (gaps, checked corrections, change log), sectors and effective
-  exposure, portfolio construction, Intelligence, tasks, transaction import, chat with a local Ollama model, settings.
-- **Portfolio analysis:** SELL / TRIM / HOLD / ADD for held positions, watchlist candidate status, strategy suggestion, Swing promotion,
-  the portfolio action planner, sector overview and effective exposure through ETFs, candidate discovery and market intelligence.
-- **Portfolio construction:** the composition of the total or one depot (allocation, cash, concentration by position and by company
-  including ETF holdings, sectors, correlation clusters, ETF overlap, quality and valuation per position) and up to three what-if
-  variants side by side, checked with the planner's sector, correlation and capital rules. Simulation only, no ranking, no order.
-- **Intelligence / reasoning:** per security observe, data check, quantitative and qualitative analysis, thesis and counter-thesis with
-  cited evidence, risk context and a reviewed proposal, stored with its protocol and re-evaluated when prices, news or the position change
-  (LangGraph). A proposal is never an order.
-- **Import:** canonical CSV or Parqet export, always checked as a dry run first.
-- **MCP server:** server-side tool profiles; the profile `read` offers the 19 read-only tools only.
-- **Tasks:** seven scheduled data tasks (market data, ECB FX rates, SEC events, news, fundamentals with valuation and automatic gap completion, ETF holdings). VIPER owns their
-  definitions; the Windows Task Scheduler and systemd user timers on Linux are only the backends that run them (`viper-ai tasks`).
+[Download for Windows](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/latest) · [Getting started](#getting-started) · [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md)
 
-## Release state
+VIPER-AI combines portfolio accounting, fundamental research, market analysis, portfolio construction and AI-assisted reasoning in a local, single-user application. It helps investors understand what they own, evaluate individual investments and explore changes to their portfolios before making a decision.
 
-- **Current release: v1.5.1** (Candidate Discovery Fix: the discovery history fetcher uses the constant `WATCHLIST_HISTORY_RANGE` that the market-data module exports; before, every symbol raised `AttributeError` and no symbol delivered market data). The v1.5.1 update requires no migration. Install release tags only, never the moving `main` branch.
-- Changes after a release are listed under `[Unreleased]` in the [changelog](CHANGELOG.md).
-- Plan and architecture (in German): [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md).
+The financial calculations and rule-based signals come from a deterministic Python engine. Language models interpret the evidence, discuss competing investment theses and explain trade-offs. They do not replace the calculations.
 
-## Installation
+**VIPER-AI is not an autonomous trader. It does not place or execute orders.**
 
-**Windows (standard):** `VIPER-AI-Setup-v1.5.1.exe` from the [release page](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
-(check it against `SHA256SUMS.txt`). It needs no Python and no administrator rights. The installation folder is freely chosen
-(default `C:\tools\Viper-AI`) and becomes the runtime root: database, logs, scheduler data, backups and the private files live in it.
-The installer brings its own Python runtime and a virtual environment with VIPER-AI and the web front end, creates the start menu entries
-(start, stop), optionally a desktop shortcut and the start at logon.
+## What can you do with VIPER-AI?
 
-**pip (Windows and Linux, Python 3.12 or newer):**
+| Investment question | Capability |
+| --- | --- |
+| How has my portfolio performed? | Multi-portfolio dashboard, historical market values, cash flows, dividends and time-weighted returns |
+| How healthy is a business and how is it valued? | Historical fundamentals, financial ratios, trends, current valuation and qualified point-in-time historical multiples |
+| Does an investment fit my portfolio? | Side-by-side decision support covering company quality, valuation, portfolio fit and the separate engine signal |
+| What would a portfolio change look like? | Compare up to three hypothetical variants against the current composition, with cash, allocation and risk implications |
+| Where are my concentrations? | Direct and ETF-derived company exposure, sector look-through, return-correlation clusters and ETF overlap |
+| Which candidates merit further research? | Rule-based watchlist evaluation, candidate discovery, strategy suggestions and market intelligence |
+| What is the evidence for or against my thesis? | Intelligence analyses with quantitative and qualitative evidence, thesis, counter-thesis and review |
+| What changed since my last investment decision? | Monitoring cockpit: theses, fundamentals and valuation, portfolio exposure, corporate events and open revaluations against the last analysed stand |
 
-```powershell
-py -3.12 -m venv C:\tools\Viper-AI\.venv
-C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.5.1"
+## Portfolio management
+
+Manage individual portfolios and a consolidated view in one database. Cash, strategy assignments and positions can be scoped to each portfolio.
+
+- Dashboard and position details with historical prices and transaction markers.
+- Portfolio history from one month to MAX, where the source data supports it.
+- Cost basis, realised and unrealised results, invested capital, dividend income and net flows.
+- Time-weighted return with explicit treatment of cash flows and unavailable valuations.
+- Transaction import from canonical CSV and Parqet exports, with validation before writing.
+
+![Portfolio dashboard using sanitized demo data](docs/images/web-dashboard.png)
+
+*Screenshots use an isolated, sanitized demo copy: held securities remain visible, while quantities, prices, valuations, cash flows and fundamentals are fictional.*
+
+![Portfolio overview](docs/images/web-portfolio.png)
+
+![Position detail](docs/images/web-position.png)
+
+## Investment research and decision support
+
+VIPER separates three investment perspectives rather than combining them into an opaque universal score.
+
+| Perspective | What VIPER examines |
+| --- | --- |
+| **Company quality** | Revenue and earnings history, margins, cash conversion where meaningful, net debt, ROE and share-count development |
+| **Valuation** | Available valuation multiples and historical multiples where filing dates and contemporary market prices allow a reproducible calculation |
+| **Portfolio fit** | Existing position, strategy allocation, cash, concentration and known portfolio constraints |
+
+The decision support view compares up to five user-selected securities using these perspectives. The existing position and swing-oriented engine action is displayed separately. Missing or insufficient data remains visible; it is not replaced with invented figures or a generic verdict.
+
+## Portfolio construction
+
+Evaluate your current portfolio and explore alternative allocations without committing a transaction.
+
+- View the composition of a single portfolio or the consolidated portfolio.
+- Identify concentration in individual securities and underlying companies, including ETF holdings.
+- Examine sector exposure, correlation clusters, and overlap between ETFs.
+- Add hypothetical purchases, sales, partial sales and cash changes.
+- Compare up to three alternatives with the current portfolio, including differences in allocation and breached constraints.
+
+Scenarios are evaluated in memory. They do not modify holdings, cash records or transaction history. There is no automatic ranking of scenarios.
+
+The existing portfolio action planner complements this view with sequential capital allocation: purchases are sized against remaining capital and the applicable rules rather than calculated independently. The chat defaults to available cash; external funding must be explicitly requested and enabled.
+
+## Investment monitoring
+
+One read-only view answers what changed since the last analysis instead of repeating what is already known.
+
+- Investment theses with their change against the last finished Intelligence case (fingerprint and staleness of the existing reasoning pipeline).
+- Fundamental and valuation findings: revenue, earnings, margins, cash flow, debt and share count against the last analysed stand, with data quality, publication time and comparability made visible.
+- Portfolio exposure: position weights, concentration, sectors, effective exposure and correlation clusters, scoped to a single depot or the consolidated portfolio.
+- Corporate events attributed to the affected positions, watchlist candidates and theses, without duplicate messages and without a second news pipeline.
+- Open revaluations with their concrete trigger: only a materially relevant change starts a new LLM run, not every daily price update.
+
+The findings are deterministic Python results; the language model interprets them in the existing Intelligence analysis and is reachable through the same MCP tools and the local chat.
+
+![Monitoring cockpit](docs/images/web-monitoring.png)
+
+## Intelligence and AI
+
+VIPER is useful without a language model. Its accounting, valuation, risk analysis and scenario calculations are implemented in Python.
+
+For deeper research, the built-in Intelligence workflow uses a local model through Ollama:
+
+1. Gather the security, market, fundamental and portfolio context.
+2. Check the available data and collect evidence.
+3. Examine quantitative and qualitative findings.
+4. Develop and challenge the investment thesis.
+5. Produce a reviewed proposal with its evidence and analysis history.
+
+The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 20 read-only tools in v1.6.0.
+
+The model is configurable. VIPER does not require Qwen4 or REAPER-AI.
+
+![Investment decision support](docs/images/web-decision-support.png)
+
+![Investment monitoring: theses, changes since the last analysis, exposure, events](docs/images/web-monitoring.png)
+
+![Portfolio construction](docs/images/web-construction.png)
+
+![Sector exposure and ETF look-through](docs/images/web-sectors.png)
+
+![Planner / actions](docs/images/web-planner.png)
+
+![Intelligence workflow](docs/images/web-intelligence.png)
+
+![Tasks](docs/images/web-tasks.png)
+
+*All screenshots use the sanitized demo copy described above. See the [web documentation](docs/web.en.md) for all views and workflows.*
+
+## Architecture
+
+```mermaid
+flowchart TD
+    W["Local browser · FastAPI"] --> F["VIPER domain engine / tool facade"]
+    M["External MCP client"] --> F
+    I["Intelligence · LangGraph / local Ollama"] --> F
+    F --> E["Accounting · research · valuation · risk · scenarios"]
+    E --> D[("Local SQLite database")]
+    E --> R["Discovery & market intelligence reports"]
+    S["Windows Task Scheduler / systemd user timers"] --> J["VIPER data jobs"]
+    J --> D
+    J --> R
+    P["Yahoo · ECB · SEC · company IR · ETF providers"] --> J
 ```
 
-The extra `web` brings the web front end and the reasoning workflow (`fastapi`, `langgraph`, `langgraph-checkpoint-sqlite`). On Linux create the environment with `python3 -m venv` and use `bin/` instead of `Scripts\`. Do not move a pip
-environment after it is created: the command starters contain its path.
+| Layer | Implementation |
+| --- | --- |
+| Domain engine | Python; deterministic calculations and decision rules |
+| Persistence | SQLite, local reports and configuration |
+| Web interface | FastAPI, HTML, CSS and vanilla JavaScript; ECharts and Lightweight Charts |
+| AI-assisted analysis | LangGraph and local Ollama |
+| Integration | Model Context Protocol (MCP), local HTTP API and CLI |
+| Data maintenance | VIPER-owned task definitions, executed by the operating system scheduler |
 
-## Update
+The application, portfolio records and computation run locally. Internet access is needed for external data acquisition; model and client configuration determine where AI processing runs.
 
-**Installer:** run the new `VIPER-AI-Setup-v<version>.exe`; it proposes the folder of the existing installation. It stops the running web
-front end, saves the database and `scheduler\tasks.json` to `backup\update-<version>-<time>`, replaces only the program files (`.venv`,
-`runtime`) and deploys the scheduled tasks again. It refuses to update while a scheduled task of the installation is running. An earlier pip
-installation in the same folder (`<folder>\.venv`) is taken over in place: data, private files, settings and tasks stay, nothing is rebuilt.
-Uninstalling removes the program files only; before it, `viper-ai tasks delete --all` removes the scheduled tasks if they are no longer wanted.
+Further details: [architecture overview](ARCHITECTURE.md) · [technical reference (EN)](docs/trading-agent-architecture.en.md) · [technical reference (DE)](docs/trading-agent-architecture.de.md).
 
-**pip:**
+## Data and automation
+
+VIPER maintains its local research data with seven scheduled jobs:
+
+| Job | Purpose |
+| --- | --- |
+| Market data | Historical and recent security prices |
+| FX rates | ECB reference exchange rates |
+| Events and news | Company filings and news context |
+| Fundamentals and valuation | Financial reporting, gap detection/research jobs and valuation refresh |
+| Candidate discovery | Screen the configured candidate universe |
+| Market intelligence | Collect relevant market and company events |
+| ETF refresh | Update provider holdings and sector allocations |
+
+Availability depends on the security, listing and data provider. Missing data, stale evidence and partially resolved ETF holdings are reported explicitly. A successful scheduled run is not by itself proof that every source supplied complete data.
+
+Tasks are managed from VIPER's web interface or CLI. Windows uses Task Scheduler; Linux uses systemd user timers. The web server is not a second scheduler.
+
+## Getting started
+
+### Windows — recommended
+
+1. Download **VIPER-AI-Setup-v1.6.0.exe** from the [v1.6.0 release](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.6.0), with its `SHA256SUMS.txt`.
+2. Run the setup and select an installation folder. The default is `C:\tools\Viper-AI`. No separate Python installation or administrator rights are required by the setup.
+3. Start VIPER-AI from the Start menu or the optional desktop shortcut.
+4. Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) if your browser does not open automatically.
+
+The installer includes a private Python runtime and the packaged application. It also offers optional startup at logon. To use chat and Intelligence with a local model, install and start Ollama separately and select an available model in VIPER's settings.
+
+From PowerShell in the selected installation directory (the example uses the default):
 
 ```powershell
-C:\tools\Viper-AI\.venv\Scripts\python.exe -m pip install --upgrade "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v<new version>"
+cd C:\tools\Viper-AI
+.\.venv\Scripts\viper-ai.exe --version
+.\.venv\Scripts\viper-ai.exe paths
+.\.venv\Scripts\viper-ai.exe start
 ```
 
-Then stop VIPER (`viper-ai stop`) and start it again, restart running MCP processes and run `viper-ai tasks deploy`, so the scheduled tasks
-match the installation.
+Use the **Stop** button in the web header or `.\.venv\Scripts\viper-ai.exe stop` to stop the web application. Scheduled data jobs are independent of this server.
 
-## Runtime data
+### Linux — Python package
 
-The database, logs, scheduler data, backups and the private `*_local.json` files are not part of the package. `pip install`, `--upgrade`
-and `uninstall` never change them. They live under the runtime root: the installation folder of the Windows installer (marked by `viper-ai-install.json`), otherwise
-`C:\tools\Viper-AI` on Windows and `~/.local/share/viper-ai` on Linux; the environment variable `VIPER_TRADING_ROOT` overrides both;
-the database is `<root>\data\trading.db`. The default comes from one place (`tools/trading/runtime_paths.py`), so the web front end,
-the MCP server, the scheduled tasks and the scripts use the same root and database; an explicit `--db`, `TRADING_DB_PATH` or a database
-saved in the settings wins. `viper-ai paths` shows the folders in use.
+Requires Python 3.12 or newer, Git and a virtual environment.
 
-## Entry points
-
-| Command | Purpose |
-|---|---|
-| `viper-ai` | `--version`, `list` (all commands), `paths`, `run <Script.py> [args]` |
-| `viper-ai-start` / `viper-ai start` | standard start: VIPER in the browser, no console window; a running VIPER is reused |
-| `viper-ai stop` | stop the running web front end (`--port`); the same as the Stop button in the web header |
-| `viper-ai-web` | the same with a console (`--port`, `--db`, `--no-browser`) |
-| `viper-ai-mcp` | MCP server over stdio |
-| `viper-ai-orchestrator` | portfolio-wide read-only report |
-| `viper-ai-import-transactions` / `viper-ai-import-parqet` | transaction import (dry run by default, `--write` imports) |
-| `viper-ai-refresh-etf` | ETF holdings and sector data (dry run by default) |
-| `viper-ai tasks list` / `status` / `deploy` / `edit <task>` / `delete <task>` / `restore <task>` / `run <task>` | the seven VIPER tasks: VIPER's definitions, deployed to the Windows Task Scheduler or systemd user timers ([web.en.md, section 7](docs/web.en.md#7-tasks-scheduled-tasks)) |
-| `viper-ai-task` | task launcher without a console window |
-
-`viper-ai list` lists the others. `-h` / `--help` of a command only prints its help and never starts a job.
-
-## Start
-
-```powershell
-viper-ai --version
+```bash
+python3 -m venv ~/.local/share/viper-ai/.venv
+source ~/.local/share/viper-ai/.venv/bin/activate
+python -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.6.0"
 viper-ai paths
-viper-ai tasks deploy
 viper-ai start
 ```
 
-The scheduled tasks run through the operating system's scheduler; VIPER itself never starts a job on its own. `viper-ai-start --no-browser`
-in the Windows startup folder starts the user interface at logon.
+A conventional pip installation on Windows remains supported as well. See the [installation reference](docs/trading-agent-architecture.en.md#61-installation-and-update-with-pip).
 
-![Dashboard with fictional demo data](docs/images/web-dashboard.png)
+### Prepare your portfolio
 
-More views (fictional demo data): [web.en.md, section 8](docs/web.en.md#8-views).
-An MCP client starts the server like this; the profile `read` offers the read-only tools only (profiles:
-[SECURITY.md](SECURITY.md#mcp-tool-profiles)):
+A program installation does not include your portfolio database or private market data.
+
+- Reuse an existing compatible VIPER database or initialise an empty database with `viper-ai run Initialize-TradingDatabase.py`. Check the schema and required migrations for the installed release.
+- Import transaction history using the Import page. A dry run identifies missing fields and conflicts before import.
+- Enter the current cash position and configure portfolio-specific strategies.
+- Review and deploy the required data tasks from the Tasks page; populate the relevant market and fundamental data.
+
+The [import guide](docs/trading-import.en.md) documents the CSV and Parqet formats, validation and example files. See the [technical reference](docs/trading-agent-architecture.en.md) for schema and runtime setup.
+
+## Updates and local data
+
+For Windows installer-based installations, run the new release setup and keep the existing installation folder. The installer stops the web application, backs up the database and task configuration, replaces program files and refreshes existing VIPER scheduled tasks. It can also take over an earlier pip installation in the same folder. It does not remove portfolio data during an update or uninstall.
+
+For pip installations, upgrade to the desired release tag and restart the web and MCP processes. Re-deploy the task definitions. Follow any migration instructions in the [changelog](CHANGELOG.md). Updating from v1.5.1 to v1.6.0 requires no schema migration.
+
+```text
+<runtime-root>/
+  data/               database, reports and market data
+  app/universe/       private source and mapping files
+  app/data/           private research files
+  logs/               task logs
+  scheduler/          local task configuration
+  backup/             backups
+```
+
+The installer folder is the default runtime root on an installer-based installation. Otherwise the defaults are `C:\tools\Viper-AI` on Windows and `~/.local/share/viper-ai` on Linux. An explicitly set `VIPER_TRADING_ROOT` takes precedence; explicit database paths and database settings may override the default database location.
+
+Use `viper-ai paths` to inspect the effective paths. The database and private runtime data are not distributed in the source repository or package.
+
+## MCP integration
+
+Example configuration for an external MCP client on Windows (default installation folder):
 
 ```json
-"trading": { "command": "C:\\tools\\Viper-AI\\.venv\\Scripts\\viper-ai-mcp.exe", "args": [],
-             "env": { "VIPER_TRADING_ROOT": "C:\\tools\\Viper-AI", "TRADING_TOOL_PROFILE": "read" } }
+{
+  "mcpServers": {
+    "viper": {
+      "command": "C:\\tools\\Viper-AI\\.venv\\Scripts\\viper-ai-mcp.exe",
+      "args": [],
+      "env": {
+        "VIPER_TRADING_ROOT": "C:\\tools\\Viper-AI",
+        "TRADING_TOOL_PROFILE": "read"
+      }
+    }
+  }
+}
 ```
+
+Adjust the executable and runtime root for your installation. Use your client's MCP configuration format. The read-only profile is intended for research and analysis.
+
+See [MCP query examples](docs/trading-agent-query-examples.en.md) and [tool profiles](SECURITY.md#mcp-tool-profiles).
+
+### CLI quick reference
+
+Run commands from an activated virtual environment, or invoke the executable from its full installation path.
+
+| Command | Purpose |
+| --- | --- |
+| `viper-ai --version` | Installed version |
+| `viper-ai paths` | Effective runtime and database paths |
+| `viper-ai start` / `viper-ai stop` | Start or stop the local web application |
+| `viper-ai-web` | Start the web server with a console |
+| `viper-ai-mcp` | Serve MCP tools over stdio |
+| `viper-ai-orchestrator` | Read-only portfolio report |
+| `viper-ai tasks list` / `status` | Inspect data jobs and their state |
+| `viper-ai tasks deploy` | Deploy VIPER's task definitions |
+| `viper-ai list` | List available commands and scripts |
+
+## Release and roadmap
+
+Current release: **v1.6.0** — Investment Monitoring, 22 December 2026.
+
+| Milestone | Status |
+| --- | --- |
+| Investment Research (v1.3) | Released |
+| Investment Decision Support (v1.4) | Released |
+| Portfolio Construction (v1.5) | Released |
+| Investment Monitoring (v1.6) | Released |
+| Investment Review (v1.7) | Planned |
+
+The next milestones focus on ongoing investment theses and evidence, followed by retrospective decision review. They are not yet shipped features.
+
+[Release notes](CHANGELOG.md) · [Full roadmap](ROADMAP.md) · [All releases](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
 
 ## Documentation
 
-The technical documentation exists in German and English with the same content.
-
 | Topic | English | Deutsch |
-|---|---|---|
-| Web front end (pages, API, start, calculation basis) | [web.en.md](docs/web.en.md) | [web.de.md](docs/web.de.md) |
-| Architecture reference (modules, values, MCP tools, paths, installation, production setup) | [trading-agent-architecture.en.md](docs/trading-agent-architecture.en.md) | [trading-agent-architecture.de.md](docs/trading-agent-architecture.de.md) |
-| Queries and examples for the MCP tools | [trading-agent-query-examples.en.md](docs/trading-agent-query-examples.en.md) | [trading-agent-query-examples.de.md](docs/trading-agent-query-examples.de.md) |
-| Transaction import (canonical CSV, Parqet) | [trading-import.en.md](docs/trading-import.en.md) | [trading-import.de.md](docs/trading-import.de.md) |
-| Swing entry recommendations | [trading-entry-recommendations.en.md](docs/trading-entry-recommendations.en.md) | [trading-entry-recommendations.de.md](docs/trading-entry-recommendations.de.md) |
-| Watchlist candidate decision status | [trading-candidate-decision.en.md](docs/trading-candidate-decision.en.md) | [trading-candidate-decision.de.md](docs/trading-candidate-decision.de.md) |
-| Watchlist strategy suggestion | [trading-strategy-suggestion.en.md](docs/trading-strategy-suggestion.en.md) | [trading-strategy-suggestion.de.md](docs/trading-strategy-suggestion.de.md) |
-| Watchlist-to-Swing promotion | [trading-swing-promotion.en.md](docs/trading-swing-promotion.en.md) | [trading-swing-promotion.de.md](docs/trading-swing-promotion.de.md) |
+| --- | --- | --- |
+| Web interface, calculation basis, settings and tasks | [EN](docs/web.en.md) | [DE](docs/web.de.md) |
+| Architecture and technical reference | [EN](docs/trading-agent-architecture.en.md) | [DE](docs/trading-agent-architecture.de.md) |
+| MCP query examples | [EN](docs/trading-agent-query-examples.en.md) | [DE](docs/trading-agent-query-examples.de.md) |
+| Transaction import | [EN](docs/trading-import.en.md) | [DE](docs/trading-import.de.md) |
+| Entry recommendations | [EN](docs/trading-entry-recommendations.en.md) | [DE](docs/trading-entry-recommendations.de.md) |
+| Candidate decisions | [EN](docs/trading-candidate-decision.en.md) | [DE](docs/trading-candidate-decision.de.md) |
+| Strategy suggestions | [EN](docs/trading-strategy-suggestion.en.md) | [DE](docs/trading-strategy-suggestion.de.md) |
+| Swing promotion | [EN](docs/trading-swing-promotion.en.md) | [DE](docs/trading-swing-promotion.de.md) |
 
-Configuration and runtime paths: architecture reference, section 6. Production setup, scheduled tasks, the former installation and the
-rollback: [section 6.1](docs/trading-agent-architecture.en.md#61-installation-and-update-with-pip). Development rules:
-[CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).
+[Contributing](CONTRIBUTING.md) · [Security and MCP configuration](SECURITY.md)
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE).
+VIPER-AI is open source under the [Apache License 2.0](LICENSE).
+
+Copyright © Robert Backhaus.

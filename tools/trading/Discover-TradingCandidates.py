@@ -141,8 +141,28 @@ def main(argv: Optional[list[str]] = None, *, fetch_history: Optional[Callable[[
         conn.close()
     result["warnings"] = [*warnings, *result["warnings"]]
     # A run in which not a single symbol delivered market data is a failed run: the previous report must survive.
+    # The message names the reason codes actually observed, so an implementation error or an empty
+    # universe is not reported as a network problem.
+    # The message names the reason codes actually observed instead of blaming the network for every cause.
+    counts: dict[str, int] = {}
+    for candidate in [*result["candidates"], *result["excluded_candidates"]]:
+        for code in candidate["reason_codes"]:
+            counts[code] = counts.get(code, 0) + 1
+    if not result["candidates"]:
+        detail = ", ".join(f"{code} ({count})" for code, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])))
+        print(
+            f"FAILED: no candidate reached a scored status; observed reason codes: {detail or 'none'}. "
+            "NO_MARKET_DATA means no price history was delivered (network or provider); UNSUPPORTED_CURRENCY means no FX rate for that "
+            "quote currency (run Backfill-TradingFXRatesECB.py); the pre-filter codes (ALREADY_IN_PORTFOLIO, ALREADY_ON_WATCHLIST, "
+            "UNSUPPORTED_SECURITY_TYPE) are not errors. The previous report was left untouched.",
+            file=sys.stderr,
+        )
+        return 2
     if not any(c["reason_codes"] != ["NO_MARKET_DATA"] for c in result["candidates"]):
-        print("FAILED: no symbol delivered market data (network or provider problem); the previous report was left untouched.", file=sys.stderr)
+        print(
+            "FAILED: no symbol delivered market data (network or provider problem); the previous report was left untouched.",
+            file=sys.stderr,
+        )
         return 2
     report = build_report(result, generated_at=now, fetch_stats=getattr(fetch, "stats", None), cache_dir=str(args.cache_dir) if args.cache_dir else None)
     paths = write_report(report, args.output_dir, history=not args.no_history)

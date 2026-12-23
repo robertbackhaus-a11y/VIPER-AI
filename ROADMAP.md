@@ -1,8 +1,8 @@
 # VIPER-AI – Roadmap
 
-**Stand:** 2026-12-19
+**Stand:** 2026-12-23
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.5.1 (19.12.2026)
+**Erreicht:** VIPER-AI v1.6.0 (22.12.2026); vorher v1.5.1 (19.12.2026)
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -39,7 +39,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.4.3** | **erreicht (17.12.2026)** | Historical Portfolio Data Completion: Backfill berücksichtigt den letzten Schlusskurs vor einer ersten Transaktion an einem Nichthandelstag, M3b abgeschlossen; keine Änderung der Performanceberechnung, keine Datenbankänderung |
 | **v1.5.0** | **erreicht (19.12.2026)** | Portfolio Construction: Zusammensetzung, Was-wäre-wenn und Variantenvergleich auf der bestehenden Planungslogik, durchgängiges Depot-Scoping; Abschluss mit Windows-Installer `VIPER-AI-Setup-v1.5.0.exe` ([Abschnitt](#v150--portfolio-construction)) |
 | **v1.5.1** | **erreicht (19.12.2026)** | Candidate-Discovery-Fix: der History-Fetcher verwendet `WATCHLIST_HISTORY_RANGE`; Regressionstest; keine Engine-, Datenbank- oder Scheduleränderung |
-| **v1.6.0** | **geplant** | Investment Monitoring (Konkretisierung nach v1.5.0) |
+| **v1.6.0** | **geplant** | Investment Monitoring: was hat sich seit der letzten Investmententscheidung verändert ([Abschnitt](#v160--investment-monitoring)) |
 | **v1.7.0** | **geplant** | Investment Review (Konkretisierung nach v1.6.0) |
 
 ## Leitlinien
@@ -233,6 +233,120 @@ umgehängt). Alle VIPER-Installationen eines Benutzers teilen die Task-Namen; vo
 
 Wenige gezielte Prüfungen statt einer Testkampagne: P1 gegen bestehende Seiten (echte Daten, nur lesend), ein Szenario mit Planer-Abgleich (P2),
 Depot-Konsistenz (P4), ein Browser-Durchlauf (P5), die vier Installer-Abnahmen (P7).
+
+## v1.6.0 – Investment Monitoring
+
+**Status:** abgeschlossen am 22.12.2026 (Release v1.6.0); Abnahme je Arbeitspaket unten.
+
+**Ziel:** Beantworten, was sich seit der letzten Investmententscheidung verändert und Aufmerksamkeit erfordert – je Wertpapier, je Position und
+für das Gesamtportfolio. Ergebnis sind getrennte, belegte Veränderungen mit Datum und Datenstand: keine zweite Engine, keine neuen Scores,
+keine Gesamtbewertung, keine automatische Rangfolge, keine automatische Orderausführung.
+
+**Leitlinien für dieses Release:** bestehende Funktionen wiederverwenden statt neu zu bauen; keine zweite Bewertungs-, Risiko-, Reasoning- oder
+Scheduler-Engine; keine neuen Datenbanktabellen, Frameworks oder Abstraktionsschichten; keine Laufzeitabhängigkeit von REAPER-AI; Modell- und
+Providerneutralität; deterministische Befunde und LLM-Interpretation getrennt; wenige gezielte Prüfungen.
+
+### Bestandsaufnahme (Stand v1.5.1)
+
+Vorhanden und wiederzuverwenden (keine Neuimplementierung):
+
+| Frage | vorhandene Funktionen wiederverwenden | Status |
+|---|---|---|
+| Was hat sich seit dem letzten Analysestand je Wertpapier verändert? | `viper_reasoning.fingerprint`, `viper_reasoning.staleness`, `viper_reasoning.gather`, `analysis_store.list_cases` | Bausteine vorhanden; die Gegenüberstellung „heute gegen letzten abgeschlossenen Fall“ existiert nicht als Sicht |
+| Fundamental- und Bewertungsveränderung | `valuation_metrics.calculate/latest/trailing/ttm_flows/shares_conflict/shares_jump/depositary_shares`, Tabellen `fundamentals`, `fundamentals_gap`, `valuation_metrics` | Daten und Kennzahlen vorhanden; kein Vorher/Nachher-Vergleich je Kennzahl |
+| Exposure-, Gewichts- und Konzentrationsveränderung | `portfolio_construction.build_composition`, `build_portfolio_construction`, `portfolio_scope.scope`, `portfolio_context.project_strategy_capital_use`, `portfolio_risk.RiskBook.assess`/`return_correlation`, `effective_exposure`, `single_name_exposure`, `sector_overview`, `etf_lookthrough` | Ist-Zustand und Szenarien vorhanden; kein Vergleich gegen einen Referenzstand |
+| Ereignisse und News zuordnen | `market_intelligence.news_events`, `data_freshness.events_news`, `opportunity_view.news_context`, `security_aliases`, `viper_reasoning._distinct_news`, `Backfill-TradingEventsNews.py` | Beschaffung und Zuordnung im Einzelfall vorhanden; keine wiederkehrende, deduplizierte Ereignissicht je Position/These |
+| Neubewertung auslösen | `viper_reasoning.start_case/run_case/resume`, `analysis_store` (`analysis_case.trigger`, `supersedes_id`), `Run-TradingOrchestrator.py` | Pipeline und Neubewertung über `supersedes_id` vorhanden; kein dokumentierter, fachlicher Auslöser |
+| Anzeige und Chat/MCP-Nutzung | `web/app.py` (`/api/views/*`, `/api/read/{tool}`), `web/pages.py`, `web/static/js/intelligence.js`, `dashboard.js`, `construction.js`, `mcp-tools/trading_sqlite.py`, `mcp-tools/tool_policy.py` | Muster vorhanden; keine Monitoring-Ansicht |
+| Datenqualität, Aktualität, Vergleichbarkeit | `data_freshness`, `Audit-TradingDataQuality.py`, `Refresh-TradingValuationMetrics.py` | vorhanden, wird als Befund ergänzt, nicht ersetzt |
+
+Tatsächlich fehlend: eine deterministische Vergleichsfunktion je Wertpapier (IM01/IM02), eine Vergleichssicht des Portfolios gegen einen Referenzstand
+(IM03), eine deduplizierte Ereigniszuordnung (IM04), eine Auslöserregel für Neubewertungen (IM05) und die Monitoring-Ansicht samt MCP-Werkzeug
+(IM06). Alles andere ist Wiederverwendung.
+
+### Abgrenzung
+
+- Keine neue Tabelle und keine Migration, solange kein nachgewiesener Bedarf besteht; keine neuen Scores, keine Gesamtbewertung, keine Rangfolge.
+- Keine neue Nachrichtenoquelle und keine eigene Beschaffungsarchitektur; keine zweite Scheduler- oder Reasoning-Engine, keine Hintergrund-Schleife.
+- Keine automatische Orderausführung und keine Buchung; Vergleichssichten bleiben Rechnungen im Speicher bzw. Ableitungen vorhandener Tabellen.
+- Bestehende Grenzen und Zielbänder aus `strategy_config.py` bleiben unverändert; v1.6.0 macht Verstöße sichtbar, verhindert nichts.
+
+### Arbeitspakete (sequenziell)
+
+Reihenfolge: IM01, IM02, IM03, IM04, IM05, IM06, IM07, IM08. Jedes Arbeitspaket ist abgeschlossen; Ziel, Abnahme und Ergebnis stehen je Paket.
+
+**IM01 – Thesen-Veränderungen nachvollziehbar.** Je Wertpapier der Vergleich zum letzten abgeschlossenen `analysis_case` (neu / unverändert /
+fachlich relevant) mit `fingerprint`, `staleness`, `list_cases`; keine neue Tabelle, keine Scores, keine LLM-Aufrufe.
+*Abnahme:* erledigt. *Ergebnis:* `tools/trading/thesis_monitor.py` (`changes`, `classify`) vergleicht je Wertpapier den letzten abgeschlossenen
+`analysis_case` mit dem heutigen Stand; Nachweis `tests/test_thesis_monitor.py` im `unittest discover`-Lauf (34 Tests OK).
+
+**IM02 – Fundamental- und Bewertungsbefund.** Vorher/Nachher je Kennzahl (Umsatz, Ergebnis, Marge, Cashflow, Verschuldung, Aktienanzahl,
+vorhandene Bewertungskennzahlen) auf Basis `valuation_metrics`; Vergleichbarkeit nur bei gleichem Währungs-/Periodenbezug, mit
+Veröffentlichungszeitpunkt und Datenqualität.
+*Abnahme:* erledigt. *Ergebnis:* `tools/trading/fundamental_monitor.py` liefert Vorher/Nachher je Kennzahl plus Basis-Hinweis, wann die beiden
+Stände nicht auf derselben Währungs-/Periodenbasis stehen; keine neue Bewertungsengine, kein Gesamtscore. Nachweis `tests/test_fundamental_monitor.py`.
+
+**IM03 – Portfolio-Exposure-Veränderungen.** Vergleich aktuell gegen Referenzstand (Gewichte, Konzentration, Sektoren, effektivste Firma,
+Korrelationscluster, Cash/Reserve/Strategie-Allokation) über `portfolio_construction`, `portfolio_scope`, `portfolio_risk`,
+`effective_exposure`, `sector_overview`, `etf_lookthrough`; durchgängig je Einzeldepot und gesamt.
+*Abnahme:* erledigt. *Ergebnis:* `tools/trading/portfolio_monitor.py` vergleicht gegen einen Referenzstand (`holdings_at`, `reference_as_of`)
+über die vorhandene `portfolio_scope`; Nachweis `tests/test_portfolio_monitor.py` (inkl. Scope-Test `test_portfolio_scope_limits_held_positions`).
+
+**IM04 – Ereigniszuordnung ohne Doppelmeldungen.** Vorhandene News/Events (`market_intelligence.news_events`, `data_freshness.events_news`,
+`opportunity_view.news_context`, `security_aliases`) den Positionen, Watchlist-Kandidaten und Thesen zuordnen; Deduplizierung über
+`viper_reasoning._distinct_news`. Keine neuen Quellen, keine neuen Tabellen.
+*Abnahme:* erledigt. *Ergebnis:* `tools/trading/event_monitor.py` ordnet vorhandene News/Events Positionen, Watchlist-Kandidaten und Thesen zu
+(Fenster der letzten 90 Tage, Deduplizierung über `AliasIndex`); keine neue Nachrichtenoquelle. Nachweis `tests/test_event_monitor.py`.
+
+**IM05 – Gezielte Neubewertung mit Auslöser.** Fachlich relevante Veränderungen aus IM01–IM04 kennzeichnen und den Auslöser anzeigen
+(Ereignis, Vorher-Wert, Nachher-Wert, Schwelle aus `strategy_config`); reine tägliche Kursaktualisierung löst keinen Lauf aus. Aufruf nur auf
+Nutzerwunsch oder im bestehend
+[... 402 characters omitted ...]
+
+das Monitoring-Cockpit (`monitoring_cockpit.py`) über `get_monitoring_cockpit`.
+*Abnahme:* erledigt. *Ergebnis:* `tools/trading/monitoring_cockpit.py` (`cockpit`) liefert die sieben Blöcke theses/changes/fundamentals/
+exposure/events/revaluations/links; Web-Ansicht `web/static/js/monitoring.js` mit Endpoint `/api/views/monitoring`, MCP-`read`-Profil jetzt
+20 Werkzeuge. Nachweis: Browser-Durchlauf der Ansicht (Screenshot `docs/images/web-monitoring.png`) und `mcp_cockpit_check`-Lauf aus IM06.
+
+**IM06 – Monitoring-Cockpit und MCP.** Monitoring-Ansicht im bestehenden Warm-Paper-Design (Thesen, relevante Veränderungen, Fundamental-/
+Bewertungsbefund, Exposure-Veränderung, Ereignisse, offene Neubewertungen, Verlinkung in die Intelligence-Analyse) und ein READ-Werkzeug
+für Chat/MCP; ruft die Vergleichsfunktionen aus IM01–IM05 auf, dupliziert nichts.
+*Abnahme:* erledigt am 23.12.2026. *Ergebnis:* siehe Abschnitt IM06 oben; die Ansicht ist im bestehenden Warm-Paper-Design umgesetzt, der
+Screenshot `docs\images\web-monitoring.png` zeigt bewusst fiktive Demodaten (keine Produktions- oder Depotdaten im Repository).
+
+**IM07 – Operative Restpunkte prüfen.** Sechs bekannte Punkte gezielt prüfen und nur bei nachgewiesenem Bedarf korrigieren: TSM-IR-Parser,
+ETF-Refresh-Befund `NOT_THE_FUND`, Yahoo-Quellenbefund `ROG.SW`, fehlende SEK-Unterstützung bei Candidate Discovery, unspezifische
+Installer-Prozesserkennung (`.venv`), irreführende Meldung „no symbol delivered market data“.
+*Abnahme:* offen. *Ergebnis:* geprüft am 19.12.2026 gegen die Produktionsdatenbank `C:\tools\Viper-AI\data\trading.db`
+(nur lesend) und eine Datenbankkopie in `C:\tools\Reaper-AI\data\tmp\im07`; `python -m unittest discover` → 34 Tests OK.
+
+| Punkt | Befund | Entscheidung |
+|---|---|---|
+| TSM-IR-Parser | `Backfill-TradingFundamentalsIR.py::main` fing je Firma Exceptions ab, setzte `status='failed'` und gab unabhängig davon immer 0 zurück; der TSM-Parser selbst liefert für 2025/2026 korrekte Quartalsreihen (IR-Lauf: 19 Wertpapiere, 138 Zeilen). | **korrigiert:** Exit-Code ist jetzt 1, wenn mindestens ein Wertpapier `failed` ist. Nachgewiesen: werfender Parser in `PARSERS` → `SystemExit` 1, vorher immer 0. |
+| ETF-Refresh `NOT_THE_FUND` | `etf_refresh.py` meldet `NOT_THE_FUND` bewusst als Validierungsguard (Zeilen 285, 310, 408, 433, 675), wenn die geladene Datei kein Fonds-/ETF-Format ist. | **kein Handlungsbedarf, Befund bleibt** – korrektes Daten-/Providerverhalten, keine Codeänderung. |
+| Yahoo-Quellenbefund `ROG.SW` | Production DB enthält keine `ROG%`-Zeile, kein Code referenziert `ROG.SW`; der Befund betrifft eine externe Yahoo-Quelle, keinen Codepfad. | **kein Handlungsbedarf, Befund bleibt** – keine Codeänderung. |
+| Fehlende SEK-Unterstützung | `fx_rates` enthielt nur EUR→AUD, CAD, CHF, CNY, DKK, GBP, JPY, KRW, NZD, USD; `Backfill-TradingFXRatesECB.py::DEFAULT_QUOTE_CURRENCIES` ließ SEK weg, obwohl das Universum `SAAB-B.ST` (SEK) führt → Discovery meldete `UNSUPPORTED_CURRENCY`. | **korrigiert:** SEK ist jetzt Standard-Quote-Währung. Nachgewiesen: mit ECB→SEK-Kurs in der DB-Kopie erreicht `SAAB-B.ST` `DISCOVERY_READY` (Exit 0), ohne Kurs `UNSUPPORTED_CURRENCY`. |
+| Installer-Prozesserkennung | `installer/viper-ai.iss:145` matchte `CommandLine LIKE '%<app>\.venv\%'`; jede Kommandozeile, die diesen Pfad nur nennt (Editor-Task, Build-Skript, Shell), wurde als VIPER-Prozess gewertet und beendet. | **korrigiert:** WMI-Query verlangt zusätzlich einen VIPER-Bezug (`viper_ai`/`viper-ai`/Installationspfad) in der Kommandozeile. ISCC kompiliert das Skript bis in die [Files]-Sektion (Abbruch nur noch fehlendes Staging-Verzeichnis). |
+| Fehlermeldung Candidate Discovery | `Discover-TradingCandidates.py:145` prüfte nur „kein Kandidat mit `NO_MARKET_DATA`“ und meldete pauschal ein Netzwerk-/Providerproblem – auch wenn Kandidaten aus anderen Gründen fehlen oder das Universum leer ist. | **korrigiert:** Meldung nennt die tatsächlich beobachteten Reason-Codes mit Anzahl und erklärt die Bedeutung (inkl. Hinweis auf den FX-Backfill bei `UNSUPPORTED_CURRENCY`); Exit-Code 2 bleibt. Nachgewiesen: Lauf gegen die DB-Kopie meldet `ALREADY_IN_PORTFOLIO (1), UNSUPPORTED_CURRENCY (1)` statt der pauschalen Netzwerkmeldung. |
+
+**IM08 – Release v1.6.0.** README, CHANGELOG, ROADMAP, betroffene Dokumentation, Screenshots der betroffenen Ansichten, Windows-Installer nach
+dem bestehenden Verfahren, `pyproject.toml` auf 1.6.0. Kein Commit/Push/Tag ohne ausdrückliche Freigabe.
+*Abnahme:* erledigt am 22.12.2026. *Ergebnis:* `installer\build-installer.ps1` lieferte `dist\installer\VIPER-AI-Setup-v1.6.0.exe`
+(35 123 798 Bytes); stille Installation nach `C:\tools\Reaper-AI\data\tmp\im08\app` → `viper-ai --version` meldet `VIPER-AI 1.6.0`;
+`python -m unittest discover` → 34 Tests OK; README/CHANGELOG/ROADMAP/ARCHITECTURE aktualisiert, Screenshots in `docs\images` erneuert.
+Commit, Push, annotierter Tag `v1.6.0` und GitHub-Release wurden am 23.12.2026 nach ausdrücklicher Freigabe ausgeführt.
+
+### Offene Optimierungspunkte nach v1.6.0
+
+- **Ladezeit des Monitoring-Endpunkts `/api/views/monitoring`.** Der Endpunkt composet sieben Blöcke aus `monitoring_cockpit.py` und damit
+  mehrere SQL-Abfragen über die Produktionsdatenbank je Aufruf; der Aufruf ist nicht gecacht. Beobachtet wurde eine spürbare Verzögerung beim
+  ersten Öffnen der Monitoring-Ansicht. **offen** – Kandidaten für eine spätere Etappe: Blockweises Nachladen im Frontend, ein kurzer
+  Prozess-/Ergebnis-Cache für die Vergleichsblöcke oder eine gebündelte Abfrage. Keine Umsetzung in v1.6.0 (Scope des Releases).
+
+### Prüfungsumfang v1.6.0
+
+Wenige gezielte Prüfungen: deterministische Vergleichsfunktionen gegen eine Kopie der Produktionsdatenbank (nur lesend), ein Browser-Durchlauf
+durch die Monitoring-Ansicht, ein dokumentierter Neubewertungsauslöser, die sechs operativen Restpunkte aus IM07 je mit Befund.
 
 ## Etappen (abgeschlossen)
 

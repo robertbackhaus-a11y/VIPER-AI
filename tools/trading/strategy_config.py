@@ -183,6 +183,33 @@ class RiskGuardConfig:
 
 
 @dataclass(frozen=True)
+class RevaluationConfig:
+    """IM05: Schwellwerte, ab denen eine Veränderung einen Anlass für eine Neubewertung ist.
+
+    Nur Schwellwerte für die Kennzeichnung - sie entscheiden nicht über einen Kauf oder Verkauf.
+    ``fundamental_change_pct`` (10 %) und ``valuation_change_pct`` (10 %) sind relative
+    Veränderungen einer Kennzahl gegenüber dem letzten abgeschlossenen Analysestand. 10 % sind die
+    übliche Meldeschwelle für Kennzahlenunterschiede, die ein Analyst zur Kenntnis nimmt; sie
+    liegen unter den Handelsregeln (``hard_stop_loss_pct`` 15 %, ``max_sector_weight`` 30 %).
+    ``event_min_importance`` ist die niedrigste Nachrichten-/Ereigniswichtigkeit, die einen Anlass
+    bildet (``MEDIUM``); reine Marktdaten und Kursnotierungen sind per Definition kein Ereignis.
+    ``weight_change_pp`` (2 Prozentpunkte) ist eine absolute Gewichtsbewegung einer Position.
+    """
+
+    fundamental_change_pct: float = 10.0
+    valuation_change_pct: float = 10.0
+    event_min_importance: str = "MEDIUM"
+    weight_change_pp: float = 2.0
+
+    def __post_init__(self) -> None:
+        for name in ("fundamental_change_pct", "valuation_change_pct", "weight_change_pp"):
+            if float(getattr(self, name)) < 0.0:
+                raise ValueError(f"{name} must not be negative")
+        if str(self.event_min_importance).upper() not in ("LOW", "MEDIUM", "HIGH"):
+            raise ValueError("event_min_importance must be LOW, MEDIUM or HIGH")
+
+
+@dataclass(frozen=True)
 class StrategyConfig:
     """Single entry point for all deterministic strategy parameters."""
 
@@ -196,3 +223,4 @@ class StrategyConfig:
     discovery: DiscoveryConfig = field(default_factory=DiscoveryConfig)
     market_intelligence: MarketIntelligenceConfig = field(default_factory=MarketIntelligenceConfig)
     risk: RiskGuardConfig = field(default_factory=RiskGuardConfig)
+    revaluation: RevaluationConfig = field(default_factory=RevaluationConfig)

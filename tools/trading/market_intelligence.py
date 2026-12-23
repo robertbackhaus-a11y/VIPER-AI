@@ -748,11 +748,15 @@ def load_db_context(conn: sqlite3.Connection, *, since: str, until: str) -> dict
             watchlist[symbol] = {"security_id": int(row[0]), "symbol": securities[int(row[0])]["symbol"], "name": securities[int(row[0])]["name"]}
     news = []
     for row in conn.execute("SELECT security_id, published_at, title, url, publisher FROM news WHERE substr(published_at, 1, 10) >= ? AND substr(published_at, 1, 10) <= ?", (since, until)):
+        if row["security_id"] is None:
+            continue  # no target security: not a portfolio message here (event_monitor reports it as unassigned)
         symbol = key(int(row["security_id"]))
         if symbol:
             news.append({"symbol": symbol, "security_id": int(row["security_id"]), "published_at": row["published_at"], "title": row["title"], "url": row["url"], "publisher": row["publisher"]})
     sec = []
     for row in conn.execute("SELECT security_id, event_type, event_date, title, notes FROM events WHERE event_date >= ? AND event_date <= ?", (since, until)):
+        if row["security_id"] is None:
+            continue
         symbol = key(int(row["security_id"]))
         if symbol:
             sec.append({"symbol": symbol, "security_id": int(row["security_id"]), "event_type": row["event_type"], "event_date": row["event_date"], "title": row["title"], "notes": row["notes"]})

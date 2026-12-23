@@ -304,6 +304,11 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         db = await state.engine.read("database_status")
         return as_json(jsonable(vm_portfolio.build_dashboard(envelope, db, datetime.now())))
 
+    @app.get("/api/views/monitoring")
+    async def view_monitoring():
+        """IM06 monitoring cockpit: the seven blocks composed from the monitoring modules (read-only, no LLM run)."""
+        return as_json(await state.engine.read("get_monitoring_cockpit"))
+
     pages.register(app, state)
     reasoning.register(app, state)
 

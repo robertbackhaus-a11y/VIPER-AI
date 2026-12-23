@@ -135,14 +135,16 @@ var
   I, ProcessId: Integer;
 begin
   { Processes of this installation: an executable in .venv\ or runtime\, or a base interpreter that a .venv launcher started (its command line
-    names the .venv). WebOnly: only the web front end (viper-ai-start, viper-ai-web, viper_ai.web). }
+    names the .venv *and* a VIPER component). A command line that only mentions the .venv path (for example an editor task, a build script or a
+    shell that happens to show the path) is not a VIPER process and must not be terminated. WebOnly: only the web front end. }
   Result := '';
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Service := Locator.ConnectServer('.', 'root\CIMV2');
     Venv := LikePattern(ExpandConstant('{app}\.venv\'));
     Query := 'SELECT ProcessId, CommandLine FROM Win32_Process WHERE (ExecutablePath LIKE ''' + Venv + '%'' OR ExecutablePath LIKE '''
-      + LikePattern(ExpandConstant('{app}\runtime\')) + '%'' OR CommandLine LIKE ''%' + Venv + '%'')';
+      + LikePattern(ExpandConstant('{app}\runtime\')) + '%'' OR (CommandLine LIKE ''%' + Venv + '%'') AND (CommandLine LIKE ''%viper[_]ai%'' OR CommandLine LIKE ''%viper-ai%'' OR CommandLine LIKE ''%'
+      + ExpandConstant('{app}') + '%''))';
     if WebOnly then
       Query := Query + ' AND (CommandLine LIKE ''%viper-ai-start%'' OR CommandLine LIKE ''%viper-ai-web%'' OR CommandLine LIKE ''%viper[_]ai.web%'')';
     Items := Service.ExecQuery(Query);

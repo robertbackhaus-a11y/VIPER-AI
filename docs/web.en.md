@@ -99,6 +99,7 @@ Watchlist in Gesamt applies to the default depot Main.
 | Intelligence | start an analysis; active theses with proposal, engine action, decision confidence, data stand, validity and reasons for a re-evaluation; analyses and processes with their duration (continue after an interruption); latest events |
 | Decision support | compare two to five user-selected securities without automatic sorting: company quality, valuation, portfolio fit, and the existing engine action remain separate. The page creates no composite score, new recommendation, position size, or sector/correlation projection without an existing purchase amount. |
 | Portfolio construction | composition of the chosen depot (or the total): invested value, cash and reserve, long-term/swing share with target band, findings with the exceeded limit, concentration by position and by company including ETF holdings, sectors, correlation clusters, ETF overlap, quality and valuation per position. Below it "What-if": up to three variants with up to ten changes each (buy by amount or quantity, sell by amount, quantity or the whole position, cash ±); "Compare variants" shows the metrics next to today's state and, per variant, the applied changes with the planner's checks, new and resolved findings and the sector shift. No ranking, no order; "Check purchase as scenario" in decision support and "Check own variants" in the planner lead here |
+| Monitoring | what changed since the last investment decision: active theses with the comparison to the previous analysis, fundamental and valuation findings, changes of portfolio exposure, corporate events, open re-evaluations, link into the existing analysis. |
 | Analyse | one analysis case. While it runs, the step protocol shows the active step at once ("läuft" or "Modell läuft") with its start and a running duration, the head the total running time; "Analyse abbrechen" ends the model call in progress. Finished: on top proposal, engine, decision confidence, data quality and validity with a line saying whether analysis and engine agree, below it a warning when the data quality is limited, with short readable reasons (technical codes collapsible); thesis and counter-thesis in short with collapsible evidence, a short rationale of the proposal, news with a collapsible list, assumptions, data/analysis uncertainty and data gaps apart, risk and portfolio context, metrics with readable names (technical fields collapsible), evidence catalogue, actual transactions since the analysis; at the bottom the step protocol as the technical audit view (kind, start, end, duration, result or error, for example "Ollama-Timeout nach 300 s") |
 | Einstellungen | diagnostics (paths, database, Ollama, tool classification) and the settings the web uses; the model is chosen from every model of the running Ollama (one not installed is marked) |
 
@@ -158,12 +159,15 @@ viper_ai/tasks/definitions.py   the seven tasks (name, script, arguments, schedu
 
 ## 8. Views
 
-Taken with a demo database with fictional values (sample file `examples/trading-import-example.csv`, artificial prices); no real portfolio data.
+Taken from an isolated, sanitized demo copy: held securities are retained, while all quantities, prices, valuations, cash flows and fundamentals are fictional.
 
 ![Dashboard](images/web-dashboard.png)
-![Portfolio](images/web-portfolio.png)
-![Planner / Aktionen](images/web-planner.png)
-![Watchlist](images/web-watchlist.png)
-![Sektoren](images/web-sectors.png)
+![Portfolio overview](images/web-portfolio.png)
+![Position detail](images/web-position.png)
+![Investment decision support](images/web-decision-support.png)
+![Portfolio construction](images/web-construction.png)
+![Sector exposure and ETF look-through](images/web-sectors.png)
+![Investment monitoring](images/web-monitoring.png)
+![Planner / actions](images/web-planner.png)
 ![Intelligence](images/web-intelligence.png)
-![Aufgaben](images/web-tasks.png)
+![Tasks](images/web-tasks.png)

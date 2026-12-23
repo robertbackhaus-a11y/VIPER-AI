@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-22
+
+### Investment Monitoring
+- Five new read-only modules answer "what changed since my last investment decision?": `tools/trading/thesis_monitor.py` (IM01, reuses `viper_reasoning.fingerprint()` and `staleness()`), `fundamental_monitor.py` (IM02), `portfolio_monitor.py` (IM03, reuses the portfolio-construction functions and the configured limits), `event_monitor.py` (IM04, attributes the existing news/events to positions, watchlist candidates and theses, no second news pipeline) and `revaluation_trigger.py` (IM05, marks materially relevant changes as the reason for a revaluation). Scoping for a single depot and the consolidated portfolio uses the existing `portfolio_scope`.
+- New read-only tool `get_monitoring_cockpit` (`tools/trading/monitoring_cockpit.py`) composes the seven monitoring blocks — theses, changes, fundamentals, exposure, events, revaluations, links into the existing Intelligence analysis — in one call. No new analysis, no new table, no composite score.
+- Web page Monitoring (`web/static/js/monitoring.js`, endpoint `/api/views/monitoring`) in the existing warm-paper design; the findings are also reachable through the local chat and MCP.
+- The orchestrator report (`viper-ai-orchestrator`) lists the open revaluation triggers of the run; no background loop and no scheduler task.
+
+### Operational fixes (IM07)
+- `Backfill-TradingFundamentalsIR.py`: a company parser that raises is now reported (`FAILED: n of N company parsers failed`) and the process ends with exit code 1 instead of 0. The TSM parser itself is unchanged and delivers correct quarterly series.
+- `Backfill-TradingFXRatesECB.py`: SEK is in `DEFAULT_QUOTE_CURRENCIES`, so candidate discovery can price SAAB-B.ST.
+- `Discover-TradingCandidates.py`: the failure message names the observed reason codes with their counts instead of the generic "no symbol delivered market data"; exit code 2 is unchanged.
+- `installer/viper-ai.iss`: the process lookup additionally requires a VIPER reference in the command line, so an unrelated process that only shows the `.venv` path is not terminated.
+- The `NOT_THE_FUND` finding of the ETF refresh and the Yahoo source finding for `ROG.SW` were checked: the first is an intentional validation guard, the second an external source finding. No code change.
+
+### Dependencies
+- No change. Updates outside security fixes stay out of this release.
+
+### Upgrade
+- No database migration and no scheduler change. Restart the local web process and any running MCP process after updating; the MCP `read` profile now has 20 tools.
+
 ## [1.5.1] - 2026-12-19
 
 ### Candidate Discovery Fix

@@ -99,6 +99,7 @@ auf der Watchlist in Gesamt gesetzt wird, gilt für das Standard-Depot Main.
 | Intelligence | Analyse starten; aktive Thesen mit Vorschlag, Engine-Aktion, Entscheidungskonfidenz, Datenstand, Gültigkeit und Neubewertungsgründen; Analysen und Prozesse mit Dauer (Fortsetzen nach Abbruch); letzte Ereignisse |
 | Entscheidungsunterstützung | Zwei bis fünf selbst gewählte Wertpapiere ohne automatische Sortierung vergleichen: Unternehmensqualität, Bewertung, Portfolio-Eignung und die vorhandene Engine-Aktion stehen getrennt nebeneinander. Die Seite bildet keinen Gesamtscore, keine neue Empfehlung, keine Positionsgröße und keine Sektor-/Korrelationsprojektion ohne bestehenden Kaufbetrag. |
 | Portfolio-Konstruktion | Zusammensetzung des gewählten Depots (oder der Gesamtsicht): investierter Wert, Cash und Reserve, Long-Term-/Swing-Anteil mit Zielband, Befunde mit der überschrittenen Grenze, Konzentration nach Positionen und nach Firmen inklusive ETF-Anteilen, Sektoren, Korrelationscluster, ETF-Überschneidung, Qualität und Bewertung je Position. Darunter „Was-wäre-wenn“: bis drei Varianten mit je bis zehn Änderungen (Kauf nach Betrag oder Stück, Verkauf nach Betrag, Stück oder ganzer Position, Cash ±); „Varianten vergleichen“ zeigt die Kennzahlen neben dem heutigen Stand, je Variante die angewendeten Änderungen mit den Prüfungen des Planers, neue und entfallene Befunde und die Sektorverschiebung. Keine Rangfolge, keine Order; „Kauf als Szenario prüfen“ in der Entscheidungsunterstützung und „Eigene Varianten prüfen“ im Planner führen hierher |
+| Monitoring | was sich seit der letzten Investmententscheidung verändert hat: aktive Investmentthesen mit Vergleich zum vorherigen Analysestand, Fundamental- und Bewertungsbefunde, Veränderungen des Portfolio-Exposure, Unternehmensereignisse, offene Neubewertungen, Einstieg in die bestehende Analyse. |
 | Analyse | ein Analysefall. Läuft er, zeigt das Schrittprotokoll den aktiven Schritt sofort („läuft“ bzw. „Modell läuft“) mit Beginn und mitlaufender Dauer, der Kopf die Gesamtlaufzeit; „Analyse abbrechen“ beendet den laufenden Modellaufruf. Abgeschlossen: oben Vorschlag, Engine, Entscheidungskonfidenz, Datenlage und Gültigkeit mit dem Hinweis, ob Analyse und Engine übereinstimmen, darunter eine Warnung bei eingeschränkter Datenlage mit kurzen lesbaren Gründen (technische Codes aufklappbar); These und Gegenthese kurz mit aufklappbaren Belegen, kurze Begründung des Vorschlags, Meldungslage mit aufklappbaren Meldungen, Annahmen, Daten-/Analyseunsicherheit und Datenlücken getrennt, Risiko- und Portfoliokontext, Kennzahlen mit lesbaren Namen (technische Felder aufklappbar), Belegkatalog, tatsächliche Transaktionen seit der Analyse; ganz unten das Schrittprotokoll als technische Auditansicht (Art, Beginn, Ende, Dauer, Ergebnis oder Fehler, z. B. „Ollama-Timeout nach 300 s“) |
 | Einstellungen | Diagnose (Pfade, Datenbank, Ollama, Tool-Klassifikation) und die Einstellungen, die das Web nutzt; das Modell wird aus allen Modellen des laufenden Ollama gewählt (ein nicht installiertes ist markiert) |
 
@@ -158,12 +159,15 @@ viper_ai/tasks/definitions.py   die sieben Tasks (Name, Skript, Argumente, Zeitp
 
 ## 8. Ansichten
 
-Aufgenommen mit einer Demo-Datenbank mit erfundenen Werten (Beispieldatei `examples/trading-import-example.csv`, künstliche Kurse); keine echten Depotdaten.
+Aufgenommen mit einer isolierten, bereinigten Demo-Kopie: Die gehaltenen Wertpapiere bleiben erhalten, alle Stückzahlen, Kurse, Bewertungen, Cashflows und Fundamentaldaten sind erfunden.
 
 ![Dashboard](images/web-dashboard.png)
-![Portfolio](images/web-portfolio.png)
+![Portfolioübersicht](images/web-portfolio.png)
+![Positionsdetail](images/web-position.png)
+![Investment Decision Support](images/web-decision-support.png)
+![Portfolio-Konstruktion](images/web-construction.png)
+![Sektor-Exposure und ETF-Look-through](images/web-sectors.png)
+![Investment-Monitoring](images/web-monitoring.png)
 ![Planner / Aktionen](images/web-planner.png)
-![Watchlist](images/web-watchlist.png)
-![Sektoren](images/web-sectors.png)
 ![Intelligence](images/web-intelligence.png)
 ![Aufgaben](images/web-tasks.png)

@@ -27,9 +27,10 @@ from urllib.request import Request, urlopen
 
 DB_PATH = runtime_paths.default_db_path()
 ECB_SOURCE = "ECB"
-# Quote currencies of the securities held or watched (USD, GBP via GBp, AUD, KRW) and the reporting currencies of their fundamentals that the ECB
-# publishes directly (CNY, NZD).  TWD has no ECB reference rate.
-DEFAULT_QUOTE_CURRENCIES = ("USD", "GBP", "AUD", "KRW", "CNY", "NZD")
+# Quote currencies of the securities held or watched (USD, GBP via GBp, AUD, KRW, SEK) and the reporting currencies of their fundamentals that the ECB
+# publishes directly (CNY, NZD).  TWD has no ECB reference rate.  SEK is needed by the candidate universe (SAAB-B.ST, market SE):
+# without a SEK rate the discovery pre-filter rejects every Swedish name as UNSUPPORTED_CURRENCY.
+DEFAULT_QUOTE_CURRENCIES = ("USD", "GBP", "AUD", "KRW", "CNY", "NZD", "SEK")
 ECB_API_ROOT = "https://data-api.ecb.europa.eu/service/data/EXR"
 
 

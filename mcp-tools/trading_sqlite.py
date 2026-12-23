@@ -1293,6 +1293,33 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "get_portfolio_construction", "error": "PORTFOLIO_CONSTRUCTION_FAILED", "message": str(exc)}
 
+    def _get_monitoring_cockpit_sync(self, portfolio_id, since, until, reference_as_of) -> dict:
+        cockpit = self._load_runtime_trading_module("monitoring_cockpit")
+        conn = self._readonly_import_connection(self.valves.database_path)
+        try:
+            return cockpit.cockpit(conn, portfolio_id, since=since, until=until, reference_as_of=reference_as_of)
+        finally:
+            conn.close()
+
+    async def get_monitoring_cockpit(self, portfolio_id: int | None = None, since: str | None = None,
+                                      until: str | None = None, reference_as_of: str | None = None) -> dict:
+        """IM06 monitoring cockpit: the seven monitoring blocks in one read-only call (no web, no DB write, no LLM run).
+
+        Composes the existing monitoring modules (thesis_monitor, fundamental_monitor, portfolio_monitor, event_monitor,
+        revaluation_trigger) — no new analysis. Blocks: theses (current investment theses), changes (relevant changes since the
+        last finished analysis), fundamentals (fundamental and valuation findings), exposure (portfolio exposure change),
+        events (corporate events per position), revaluations (open revaluations with their trigger) and links (into the existing
+        intelligence analysis).
+        :param portfolio_id: one depot (id from database_status.portfolios); omitted = all active depots consolidated
+        :param since: start of the observation window YYYY-MM-DD
+        :param until: end of the observation window YYYY-MM-DD
+        :param reference_as_of: reference date of the last finished analysis (YYYY-MM-DD); default per security
+        """
+        try:
+            return await asyncio.to_thread(self._get_monitoring_cockpit_sync, portfolio_id, since, until, reference_as_of)
+        except Exception as exc:
+            return {"ok": False, "operation": "get_monitoring_cockpit", "error": "MONITORING_COCKPIT_FAILED", "message": str(exc)}
+
     def _get_data_freshness_sync(self) -> dict:
         freshness = self._load_runtime_trading_module("data_freshness")
         discovery = self._load_runtime_trading_module("discovery_report")

@@ -57,3 +57,14 @@ Prüfung beim nächsten regulären Lauf (24.12.2026 17:20); ohne reproduzierbare
 ## GO/NO-GO
 
 **GO für v1.7.2**, vom Nutzer am 24.12.2026 erteilt.
+
+## Release-Durchführung (Freigabe erteilt, 24.12.2026)
+
+| Nr. | Schritt | Ergebnis |
+|---|---|---|
+| 1 | Commit und Integration | `91df3df` „Release v1.7.2: Installer Reliability Fix“, Autor/Committer Robert Backhaus, keine AI-Attribution; Fast-Forward `main`, Push `ce5287d..91df3df` |
+| 2 | Tag | annotierter Tag `v1.7.2`, gepusht |
+| 3 | Installer | `VIPER-AI-Setup-v1.7.2.exe` aus dem getaggten Stand, 33,6 MB, SHA256 `a694e57e75032c6bdbee8d9af4fff9b4c9e58782324ef23b3294ff85ee09a2a2` |
+| 4 | GitHub Release | https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.7.2 mit Installer und `SHA256SUMS.txt` |
+| 5 | PROD-Update bei laufender Weboberfläche | Port 8765 als eigene Installation erkannt, Weboberfläche per Shutdown-Anfrage beendet (kein Zwangsbeenden nötig), `.venv` und `runtime` beiseite verschoben, Datensicherung `backup\update-1.7.2-*`, Installation erfolgreich, keine Reste `*.update-old`; `viper-ai-install.json` 1.7.2 |
+| 6 | Prüfung | Weboberfläche neu gestartet, `/api/status` Version 1.7.2; Review, Monitoring und Dashboard für Gesamt, Depot 1 und Depot 2 HTTP 200; `PRAGMA integrity_check` ok, keine Fremdschlüsselverletzung, Zeilenzahlen unverändert; sieben Aufgaben `Trading-*` Ready, Definitionen unverändert, Programmpfade vorhanden |

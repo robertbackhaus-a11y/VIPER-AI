@@ -99,3 +99,16 @@ vorher/nachher identisch), Testordner entfernt.
 ## GO/NO-GO
 
 **GO für v1.8.0**, vom Nutzer am 24.12.2026 erteilt.
+
+## Release-Durchführung (Freigabe erteilt, 24.12.2026)
+
+| Nr. | Schritt | Ergebnis |
+|---|---|---|
+| 1 | Isolierte Testinstallation | siehe oben; Migration auf der Datenbankkopie erfolgreich, Handbuch und neue Funktionen aus der installierten Version geprüft, PROD-Registrierung, Startmenü, Einstellungen und Aufgaben unverändert |
+| 2 | Commit und Integration | `546d565` „Release v1.8.0: Portfolio Management & Usability“, Autor/Committer Robert Backhaus, keine AI-Attribution; Fast-Forward `main`, Push `600414a..546d565` |
+| 3 | Tag | annotierter Tag `v1.8.0` auf `546d565`, gepusht |
+| 4 | Installer | `VIPER-AI-Setup-v1.8.0.exe` aus dem getaggten Stand, 37,1 MB, SHA256 `965e6cc991aa5c76b66fc49d9b3fd1d13a3a4ed8d917d1b51ea786f0e230fb8b` |
+| 5 | GitHub Release | https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.8.0 mit Installer und `SHA256SUMS.txt` |
+| 6 | PROD-Update | Weboberfläche als eigene Installation erkannt und beendet, `.venv` beiseite verschoben, Datensicherung `backup\update-1.8.0-*`, Setup Exit 0, keine Reste `*.update-old`; `viper-ai-install.json` 1.8.0 |
+| 7 | Migration PROD | `Migrate-TradingDepotStrategy.py` Probelauf, dann `--write`: Tabelle `depot_strategy` angelegt (0 Zeilen, Feature-Version 1) |
+| 8 | Abschlussprüfung | Weboberfläche neu gestartet, `/api/status` Version 1.8.0; alle Seiten je Depot 1, Depot 2 und Gesamt ohne Fehlermeldung und ohne Konsolenfehler; Handbuch DE/EN 42 Seiten mit allen Bildern, Suche; Depotstrategie beider Einzeldepots lesbar (Standardwerte, Stand gegenüber der Strategie); manuelle Transaktionen: Auswahl, Formular einer gespeicherten Transaktion und Vorschau ohne Schreiben, keine Buchung angelegt; alle Tabellen außer `depot_strategy` (neu) und `metadata` (Feature-Version) inhaltsgleich mit der Sicherung vor dem Update, Depotwerte, Kostenbasis und Periodenkennzahlen je Bereich vor und nach dem Update identisch; `PRAGMA integrity_check` ok, keine Fremdschlüsselverletzung; sieben Aufgaben `Trading-*` Ready, Definitionen unverändert, Programmpfade vorhanden |

@@ -7,9 +7,11 @@ import { DASH, dataTable, el, eur, get, kv, loading, panel, pct, read, signed } 
 
 const MAX_VARIANTS = 3;
 const MAX_CHANGES = 10;
-const FINDINGS = {
+export const FINDINGS = {
   SECTOR_ABOVE_LIMIT: "Sektor über der Grenze",
   COMPANY_ABOVE_SINGLE_NAME_LIMIT: "Firma über der Einzelwertgrenze (inkl. ETF-Anteil)",
+  SECTOR_WEIGHT_ABOVE_LIMIT: "Sektor über der Grenze",
+  EFFECTIVE_COMPANY_ABOVE_LIMIT: "Firma über der Einzelwertgrenze (inkl. ETF-Anteil)",
   CORRELATION_CLUSTER_ABOVE_LIMIT: "Korrelationscluster über der Grenze",
   CASH_BELOW_RESERVE: "Cash unter der Mindestreserve",
   CASH_NEGATIVE: "Cash negativ",
@@ -25,7 +27,7 @@ const METRICS = [
   ["largest_sector_pct", "Größter Sektor", pct], ["largest_cluster_pct", "Größter Korrelationscluster", pct], ["finding_count", "Befunde", (v) => v ?? DASH],
 ];
 const number = (v, digits = 1) => (typeof v === "number" && Number.isFinite(v) ? v.toLocaleString("de-DE", { maximumFractionDigits: digits }) : DASH);
-const finding = (f) => `${FINDINGS[f.code] || f.code}: ${f.subject}` + (f.value_pct != null ? ` · ${pct(f.value_pct)}` : f.value_eur != null ? ` · ${eur(f.value_eur)}` : "")
+export const finding = (f) => `${FINDINGS[f.code] || f.code}${f.subject && f.subject !== "allocation" ? `: ${f.subject}` : ""}` + (f.value_pct != null ? ` · ${pct(f.value_pct)}` : f.value_eur != null ? ` · ${eur(f.value_eur)}` : "")
   + (f.limit_pct != null ? ` (Grenze ${pct(f.limit_pct)})` : f.limit_eur != null ? ` (Grenze ${eur(f.limit_eur)})` : "");
 const findingList = (items, empty) => (items && items.length ? el("ul", { class: "evidence" }, items.map((f) => el("li", {}, finding(f)))) : el("p", { class: "muted small" }, empty));
 const kpi = (label, value, sub) => el("div", { class: "kpi" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub || ""));

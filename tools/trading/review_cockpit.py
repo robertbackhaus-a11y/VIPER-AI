@@ -179,9 +179,20 @@ def cockpit(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, sin
         "positions": open_positions(sequence_rows),
         "links": intelligence_links(sequence_rows, thesis_rows),
         "data_gaps": sorted({g for row in sequence_rows for g in (row.get("data_gaps") or [])}),
+        # v1.8.0: the depot strategy the decisions are reviewed against, and how the depot stands against it today (not for a single security)
+        "strategy": _strategy(conn, portfolio_id) if security_id is None else None,
         "note": "Der Review zeigt vorhandene Befunde; Performance, Kostenbasis und Cashflows stammen aus der Depot-Historie, "
                 "Annahmen werden nicht automatisch bestätigt oder widerlegt.",
     }
+
+
+def _strategy(conn: sqlite3.Connection, portfolio_id: Optional[int]) -> dict[str, Any]:
+    import depot_strategy
+
+    try:
+        return {"strategy": depot_strategy.describe(conn, portfolio_id), "conformity": depot_strategy.conformity(conn, portfolio_id)}
+    except Exception as exc:  # noqa: BLE001 - one block must not break the review
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
 def _default_db() -> str:

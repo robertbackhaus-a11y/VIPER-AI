@@ -98,6 +98,17 @@ def intelligence_links(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return links
 
 
+def strategy(conn: sqlite3.Connection, portfolio_id: Optional[int] = None) -> dict[str, Any]:
+    """v1.8.0: the depot strategy as the standard of the monitoring - its text and values and how the depot (each depot in the total) stands
+    against it today (``depot_strategy.conformity``); an error is reported in the block, never raised."""
+    import depot_strategy
+
+    try:
+        return {"strategy": depot_strategy.describe(conn, portfolio_id), "conformity": depot_strategy.conformity(conn, portfolio_id)}
+    except Exception as exc:  # noqa: BLE001 - one block must not break the cockpit
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
 def cockpit(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
             until: Optional[str] = None, reference_as_of: Optional[str] = None) -> dict[str, Any]:
     """The seven blocks of the monitoring view, composed from the existing modules.
@@ -115,6 +126,7 @@ def cockpit(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, sin
         event_block = events(conn, since=since, until=until, portfolio_id=portfolio_id)
         reval_block = revaluations(conn, portfolio_id=portfolio_id, since=since,
                                    thesis_rows=thesis_rows, fundamental_rows=fundamental_rows)
+        strategy_block = strategy(conn, portfolio_id)
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "portfolio_id": portfolio_id,
@@ -125,6 +137,7 @@ def cockpit(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, sin
         "events": event_block,
         "revaluations": reval_block,
         "links": intelligence_links(thesis_rows),
+        "strategy": strategy_block,
     }
 
 

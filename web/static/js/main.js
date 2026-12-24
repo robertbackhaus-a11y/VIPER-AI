@@ -23,12 +23,22 @@ const ROUTES = {
   construction: "construction",
   monitoring: "monitoring",
   review: "review",
+  strategy: "strategy",
+  handbook: "handbook",
   jobs: "tasks", // the former page of the integrated scheduler (removed): old links open the tasks
 };
 
+// The chapter of the handbook that explains a page (the "?" in the header): route name -> chapter file of docs/handbook/<lang>/.
+const HELP = {
+  dashboard: "dashboard", portfolio: "portfolio", position: "portfolio", transactions: "transactions", strategy: "depot-strategy", planner: "planner",
+  watchlist: "watchlist", masterdata: "masterdata", sectors: "sectors", intelligence: "intelligence", analysis: "intelligence",
+  "decision-support": "decision-support", construction: "construction", monitoring: "monitoring", review: "review",
+  tasks: "tasks", jobs: "tasks", import: "import", chat: "chat", settings: "settings",
+};
 const page = document.getElementById("page");
+const help = document.getElementById("help");
 const nav = document.getElementById("nav");
-const gear = document.querySelector(".gear");
+const gear = document.querySelector(".gear:not(.help)");
 const NAV_KEY = "viper.nav.collapsed"; // collapsed navigation: a setting of this browser only (localStorage), nothing on the server
 const narrow = window.matchMedia("(max-width: 820px)");
 
@@ -38,6 +48,8 @@ async function route() {
   const current = { position: "portfolio", analysis: "intelligence", jobs: "tasks" }[name] || name;
   for (const link of nav.querySelectorAll("a")) link.classList.toggle("active", link.dataset.page === current);
   gear.classList.toggle("active", current === "settings");
+  help.href = HELP[name] ? `#/handbook/${HELP[name]}` : "#/handbook";
+  help.classList.toggle("active", current === "handbook");
   nav.classList.remove("open");
   disposeCharts();
   loading(page);

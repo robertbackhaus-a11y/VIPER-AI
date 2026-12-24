@@ -170,6 +170,16 @@ def _composition(conn: sqlite3.Connection, as_of: Optional[str]) -> dict:
         return {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
 
 
+def _depot_strategy(conn: sqlite3.Connection) -> dict:
+    """The strategy of the depot of the connection's portfolio context (``depot_strategy.brief``), or the reason it is unavailable."""
+    import depot_strategy
+
+    try:
+        return depot_strategy.brief(conn)
+    except Exception as exc:  # noqa: BLE001 - context, not required
+        return {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
+
+
 def _construction_context(conn: sqlite3.Connection, security_id: int, as_of: Optional[str], composition: Optional[dict] = None) -> dict:
     """The composition of the depot as far as it concerns ``security_id`` (``portfolio_construction``): company share including ETFs, correlation cluster,
     ETF overlaps and the findings that name it.  Context, not required: a failure is reported, never raised.  ``composition`` is the already
@@ -334,6 +344,8 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
         "portfolio": {k: _round(holdings["totals"].get(k)) for k in ("market_value_eur", "cash_eur", "swing_weight_pct", "long_term_weight_pct")},
         "sector": sector,
         "construction": construction,
+        # the investment strategy of the depot (goal, horizon, principles, bands and limits; the total: the depots with their goals)
+        "depot_strategy": _memo(memo, ("depot_strategy", context), lambda: _depot_strategy(conn)),
         "news": [{"id": n["id"], "date": str(n["published_at"])[:10], "title": n["title"], "publisher": n["publisher"], "material": bool(n["is_material"])} for n in news],
         "events": [{"id": e["id"], "date": str(e["event_date"])[:10], "type": e["event_type"], "title": e["title"]} for e in events],
     }
@@ -363,6 +375,11 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
                                          f"(Grenze {construction.get('cluster_limit_pct')} %)")
     if construction.get("company_effective_weight_pct") is not None:
         evidence["portfolio:company"] = f"Effektiver Firmenanteil inkl. ETFs: {construction['company_effective_weight_pct']} % (Grenze {construction.get('single_name_limit_pct')} %)"
+    strategy = observation.get("depot_strategy") or {}
+    if strategy.get("configured"):
+        goal = "; ".join(str(strategy[k]) for k in ("investment_goal", "orientation") if strategy.get(k))
+        evidence["portfolio:strategy"] = (f"Depotstrategie {strategy.get('portfolio')}: {goal or 'ohne Text'}"
+                                          + (f", Horizont {strategy['horizon_years']} Jahre" if strategy.get("horizon_years") else ""))[:400]
     for n in observation["news"]:
         evidence[f"news:{n['id']}"] = f"{n['date']} {n['publisher'] or ''}: {n['title']}"
     for e in observation["events"]:
@@ -509,6 +526,7 @@ def build_graph(llm: LLM, checkpointer=None):
         o = state["observation"]
         return {"risk": {"portfolio_context": o.get("portfolio_context"), "held": o["held"], "position": o["position"], "sector": o["sector"], "portfolio": o["portfolio"],
                          "portfolio_fit": (o.get("decision_support") or {}).get("portfolio_fit"), "construction": o.get("construction"),
+                         "depot_strategy": o.get("depot_strategy"),
                          "engine_action": o["engine"]["action"], "engine_reasons": o["engine"]["reasons"], "plan_block_reason": o["engine"]["plan_block_reason"],
                          "volatility_60d_pct": o["technical"].get("volatility_60d_annualized_pct"), "drawdown_52w_pct": o["technical"].get("drawdown_52w_pct")}}
 
@@ -519,6 +537,8 @@ def build_graph(llm: LLM, checkpointer=None):
                   f"Risiko und Portfoliokontext (deterministisch): {_dumps(state['risk'])}\nErlaubte Aktionen: {', '.join(allowed)}.\n"
                   "Wäge These und Gegenthese ab und schlage eine Aktion vor. Weiche von der Engine-Aktion nur mit Begründung ab.\n"
                   "Die Depotzusammensetzung (construction: Firmenanteil inkl. ETFs, Korrelationscluster, Befunde mit Grenze) ist eine eigene Perspektive; nenne sie getrennt.\n"
+                  "Die Depotstrategie (depot_strategy: Anlageziel, Horizont, Ausrichtung, Grundsätze, Korridore und Grenzen) ist der Maßstab des Depots; "
+                  "prüfe den Vorschlag dagegen und nenne einen Widerspruch ausdrücklich.\n"
                   'Antwort: {"action": "...", "rationale": "2-4 Sätze: warum diese Aktion, die entscheidenden Faktoren und warum die Gegenargumente '
                   'zu keiner anderen Aktion führen", "confidence": "low|medium|high", "horizon_days": 30, "review_triggers": ["höchstens 4"], '
                   '"evidence": ["die entscheidenden IDs"]}')
@@ -587,7 +607,7 @@ def _finish(db_path: str, case_id: int, state: dict) -> dict:
     dq, review = state.get("data_quality") or {}, state.get("review")
     result = {k: state.get(k) for k in ("data_quality", "quantitative", "qualitative", "hypothesis", "evidence_check", "risk", "proposal", "review", "evidence", "log")}
     result["observation"] = {k: (state.get("observation") or {}).get(k) for k in ("security", "as_of", "market_data_as_of", "held", "portfolio_context", "engine", "position",
-                                                                                    "sector", "construction", "news", "events", "decision_support")}
+                                                                                    "sector", "construction", "depot_strategy", "news", "events", "decision_support")}
     ro = readonly(db_path, state.get("portfolio_id"))
     try:
         fp = fingerprint(ro, state["security_id"], state.get("observation") or {})

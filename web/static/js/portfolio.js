@@ -4,6 +4,7 @@
 // (#/transactions). Data: /api/portfolio, /api/securities/<id>/prices, /api/transactions.
 
 import { DASH, dataTable, day, el, eur, get, kv, num, panel, pct, post, qty, signed, tone } from "./core.js";
+import { bookingForm } from "./booking.js";
 
 export async function render(target, arg, name) {
   if (name === "position") return position(target, Number(arg));
@@ -106,12 +107,26 @@ async function transactions(target) {
   };
   filter.addEventListener("input", draw);
   type.addEventListener("change", draw);
+  const formHolder = el("div", { style: "margin-bottom:16px" });
+  const open = async (existing) => {
+    try {
+      formHolder.replaceChildren(await bookingForm(existing, () => setTimeout(() => transactions(target), 1800)));
+      window.scrollTo({ top: formHolder.getBoundingClientRect().top + window.scrollY - 80, behavior: "smooth" });
+    } catch (error) {
+      formHolder.replaceChildren(el("div", { class: "note error" }, error.message));
+    }
+  };
+  edit = async (row) => open(await get(`/api/manual-transactions/${row.id}`));
   target.replaceChildren(
-    el("div", { class: "head" }, el("div", {}, el("h1", {}, "Transaktionen"), el("div", { class: "muted small" }, `${txs.length} gespeicherte Transaktionen (neueste zuerst)`)),
-      el("div", { class: "right" }, filter, type)),
+    el("div", { class: "head" }, el("div", {}, el("h1", {}, "Transaktionen"), el("div", { class: "muted small" }, `${txs.length} gespeicherte Transaktionen (neueste zuerst) · Zeile anklicken zum Korrigieren`)),
+      el("div", { class: "right" }, filter, type, el("button", { class: "primary", onclick: () => open(null) }, "Transaktion erfassen"))),
+    formHolder,
     panel(null, holder));
   draw();
 }
+
+let edit = null; // the correction form of the transaction page (set while it is shown)
+const ORIGIN = (v) => (!v ? "–" : v.startsWith("manual:") ? "manuell" : v.startsWith("parqet") ? "Parqet" : v.startsWith("canonical:") ? "CSV-Import" : "Import");
 
 function txTable(rows, withSecurity) {
   const columns = [
@@ -126,8 +141,9 @@ function txTable(rows, withSecurity) {
     { key: "currency", label: "Währung" },
     { key: "broker", label: "Broker" },
     ...(rows.some((r) => r.portfolio_name) && new Set(rows.map((r) => r.portfolio_id)).size > 1 ? [{ key: "portfolio_name", label: "Depot" }] : []),
+    ...(withSecurity ? [{ key: "external_id", label: "Herkunft", fmt: ORIGIN }] : []),
   ];
-  return dataTable(rows, columns, { sortKey: "transaction_date", empty: "Keine Transaktionen" });
+  return dataTable(rows, columns, { sortKey: "transaction_date", empty: "Keine Transaktionen", onRow: withSecurity && edit ? (r) => edit(r) : null });
 }
 
 function priceChart(node, bars, txs) {

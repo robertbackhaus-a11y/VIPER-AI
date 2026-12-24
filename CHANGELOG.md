@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-24
+
+User guide, investment strategy per depot and manual transactions. One additive table (`depot_strategy`), no new dependency, no second
+strategy, valuation or booking engine, no broker connection, no orders.
+
+### Added
+- User guide in German and English (`docs/handbook/`, one source for the repository and the web interface): one chapter per menu item with
+  purpose, screen with labelled screenshots (fictional demo data), step-by-step instructions, metrics and data sources, interpretation,
+  examples, interplay and troubleshooting; glossary and troubleshooting chapters. Menu item **Handbuch** with table of contents, search and
+  language switch; a **?** button in the header opens the chapter of the current page. Packaged as `viper_ai.handbook` and installed with
+  the setup; served locally under `/handbook`.
+- Investment strategy per depot (`tools/trading/depot_strategy.py`, page **Depotstrategie**): investment goal, horizon, orientation and
+  principles as text; long-term/swing corridors, cash reserve, external funding, single-security, initial swing, sector and correlation
+  limits and the swing rules (top-ups, stop loss, profit targets) per depot. An empty value is the standard value, so depots without own
+  values behave as before. The consolidated view composes the depots (reserve = sum, shares and limits weighted by depot value, number of
+  top-ups = minimum, external funding only if every depot allows it). Used by planner and capital allocation, decision support, portfolio
+  construction, sectors, Intelligence and chat (new READ tool `get_depot_strategy`; the MCP profile `read` now has 23 tools), monitoring
+  and review (block "Maßstab: Depotstrategie"). The strategy assignment of single securities (Long-Term/Swing) stays separate.
+- Manual transactions on the page **Transaktionen** (`tools/trading/manual_transactions.py`): record executed buys, sells, dividends and
+  depot transfers with depot, security or new ISIN, date and optional time, shares, price, trading currency, gross amount, exchange rate,
+  fees, KapESt, Soli, KiSt, withholding tax, net amount (checked against gross ± fees ± taxes), broker, reference and note. "Auswirkung
+  prüfen" shows the booking, conversion, position before and after, realised result and cash before saving; saving is possible only for
+  exactly the checked values. Correct stored transactions and cancel manual ones; holdings, cost basis and the realised results of all
+  later sales are recomputed. Optional cash adjustment as a new cash state. Every booking runs through the existing import pipeline
+  (average cost, strategy and swing campaign reconciliation, duplicate detection); details are kept in the transaction notes.
+
+### Fixed
+- Sectors page: the strategy column showed `StrategyType.LONG_TERM` instead of the value.
+- Monitoring: exposure findings are shown as readable text instead of raw codes.
+- The overview lists (`dl.kv`) no longer squeeze a value into one character per line when a label is long (sectors overview).
+
+### Upgrade
+- Run the setup as usual, then once: `viper-ai run Migrate-TradingDepotStrategy.py` (dry run) and
+  `viper-ai run Migrate-TradingDepotStrategy.py --write`. The migration only creates the empty table `depot_strategy`; existing data is not
+  changed. Without it the page Depotstrategie shows the standard values and saves nothing, and everything else works as in v1.7.2.
+
 ## [1.7.2] - 2026-12-24
 
 Installer fix release. No functional change, no migration, no dependency change.

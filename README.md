@@ -32,6 +32,7 @@ The financial calculations and rule-based signals come from a deterministic Pyth
 | What is the evidence for or against my thesis? | Intelligence analyses with quantitative and qualitative evidence, thesis, counter-thesis and review |
 | What changed since my last investment decision? | Monitoring cockpit: theses, fundamentals and valuation, portfolio exposure, corporate events and open revaluations against the last analysed stand |
 | How good were my past investment decisions? | Investment review: reconstructed decisions, thesis development, performance contribution and decision quality against the information available at the time |
+| What is each depot meant to achieve? | Investment strategy per depot: goal, horizon, principles, long-term/swing corridors, cash reserve and limits, used by planner, construction, decision support, monitoring, review, Intelligence and chat |
 
 ## Portfolio management
 
@@ -42,6 +43,8 @@ Manage individual portfolios and a consolidated view in one database. Cash, stra
 - Cost basis, realised and unrealised results, invested capital, dividend income and net flows.
 - Time-weighted return with explicit treatment of cash flows and unavailable valuations.
 - Transaction import from canonical CSV and Parqet exports, with validation before writing.
+- Manual recording, correction and cancellation of executed buys, sells, dividends and depot transfers, with fees, taxes (KapESt, Soli, KiSt, withholding tax), exchange rate and a preview of the financial effect before saving.
+- An investment strategy per depot; the consolidated view composes the strategies of the depots.
 
 ![Portfolio dashboard using sanitized demo data](docs/images/web-dashboard.png)
 
@@ -117,7 +120,7 @@ For deeper research, the built-in Intelligence workflow uses a local model throu
 4. Develop and challenge the investment thesis.
 5. Produce a reviewed proposal with its evidence and analysis history.
 
-The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 22 read-only tools in v1.7.2.
+The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 23 read-only tools in v1.8.0.
 
 The model is configurable. VIPER does not require Qwen4 or REAPER-AI.
 
@@ -190,7 +193,7 @@ Tasks are managed from VIPER's web interface or CLI. Windows uses Task Scheduler
 
 ### Windows — recommended
 
-1. Download **VIPER-AI-Setup-v1.7.2.exe** from the [v1.7.2 release](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.7.2), with its `SHA256SUMS.txt`.
+1. Download **VIPER-AI-Setup-v1.8.0.exe** from the [v1.8.0 release](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.8.0), with its `SHA256SUMS.txt`.
 2. Run the setup and select an installation folder. The default is `C:\tools\Viper-AI`. No separate Python installation or administrator rights are required by the setup.
 3. Start VIPER-AI from the Start menu or the optional desktop shortcut.
 4. Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) if your browser does not open automatically.
@@ -215,7 +218,7 @@ Requires Python 3.12 or newer, Git and a virtual environment.
 ```bash
 python3 -m venv ~/.local/share/viper-ai/.venv
 source ~/.local/share/viper-ai/.venv/bin/activate
-python -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.7.2"
+python -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.8.0"
 viper-ai paths
 viper-ai start
 ```
@@ -237,7 +240,7 @@ The [import guide](docs/trading-import.en.md) documents the CSV and Parqet forma
 
 For Windows installer-based installations, run the new release setup and keep the existing installation folder. The installer stops the web application of that installation folder only, backs up the database and task configuration, replaces program files and refreshes existing VIPER scheduled tasks. If a program of the installation is still running, a program file is locked or the process check fails, setup stops before changing anything; if an update fails midway, the previous program files are put back. It can also take over an earlier pip installation in the same folder. It does not remove portfolio data during an update or uninstall.
 
-For pip installations, upgrade to the desired release tag and restart the web and MCP processes. Re-deploy the task definitions. Follow any migration instructions in the [changelog](CHANGELOG.md). Updating from v1.5.1 to v1.6.0 requires no schema migration.
+For pip installations, upgrade to the desired release tag and restart the web and MCP processes. Re-deploy the task definitions. Follow any migration instructions in the [changelog](CHANGELOG.md). Updating to v1.8.0 requires one additive migration: `viper-ai run Migrate-TradingDepotStrategy.py --write`.
 
 ```text
 <runtime-root>/
@@ -294,7 +297,7 @@ Run commands from an activated virtual environment, or invoke the executable fro
 
 ## Release and roadmap
 
-Current release: **v1.7.2** — installer fix for updates, 24 December 2026 (v1.7.1 — Code Quality & Financial Correctness; feature release v1.7.0 — Investment Review).
+Current release: **v1.8.0** — user guide, investment strategy per depot and manual transactions, December 2026 (v1.7.2 — installer fix; v1.7.0 — Investment Review).
 
 | Milestone | Status |
 | --- | --- |
@@ -303,8 +306,7 @@ Current release: **v1.7.2** — installer fix for updates, 24 December 2026 (v1.
 | Portfolio Construction (v1.5) | Released |
 | Investment Monitoring (v1.6) | Released |
 | Investment Review (v1.7) | Released |
-
-The next milestones focus on ongoing investment theses and evidence and on retrospective decision review. They are not yet shipped features.
+| User guide, depot strategy, manual transactions (v1.8) | Released |
 
 [Release notes](CHANGELOG.md) · [Full roadmap](ROADMAP.md) · [All releases](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
 
@@ -312,6 +314,7 @@ The next milestones focus on ongoing investment theses and evidence and on retro
 
 | Topic | English | Deutsch |
 | --- | --- | --- |
+| **User guide** (every page; also in the app under Handbuch) | [EN](docs/handbook/en/README.md) | [DE](docs/handbook/de/README.md) |
 | Web interface, calculation basis, settings and tasks | [EN](docs/web.en.md) | [DE](docs/web.de.md) |
 | Architecture and technical reference | [EN](docs/trading-agent-architecture.en.md) | [DE](docs/trading-agent-architecture.de.md) |
 | MCP query examples | [EN](docs/trading-agent-query-examples.en.md) | [DE](docs/trading-agent-query-examples.de.md) |

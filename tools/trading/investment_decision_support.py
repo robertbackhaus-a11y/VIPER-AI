@@ -19,6 +19,7 @@ from analysis_contracts import to_primitive
 from analysis_engine import build_analysis_snapshot, build_portfolio_context
 from decision_engine import decide
 from strategy_config import StrategyConfig
+import depot_strategy
 import trading_orchestrator
 
 
@@ -154,7 +155,7 @@ def build_investment_decision_support(
         record = engine_records.get(security_id) or {}
         decision = record.get("decision")
         if not decision:
-            decision = to_primitive(decide(snapshots[security_id], StrategyConfig(), _portfolio_for_security(portfolio, security_id)))
+            decision = to_primitive(decide(snapshots[security_id], depot_strategy.config_for(connection), _portfolio_for_security(portfolio, security_id)))
         engine = {
             "action": decision.get("action"), "confidence": decision.get("confidence"),
             "reasons": decision.get("reasons") or [], "risks": decision.get("risks") or [],

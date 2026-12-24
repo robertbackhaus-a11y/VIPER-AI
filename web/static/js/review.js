@@ -4,6 +4,7 @@
 // Everything comes from the READ tool get_investment_review_cockpit; this page computes nothing, scores nothing and starts no analysis.
 
 import { DASH, dataTable, el, eur, get, notes, panel, pct, signed, tone } from "./core.js";
+import { strategyPanel } from "./strategy.js";
 
 const number = (v, digits = 1) => (typeof v === "number" && Number.isFinite(v) ? v.toLocaleString("de-DE", { maximumFractionDigits: digits }) : DASH);
 const money = (v) => (typeof v === "number" && Number.isFinite(v) ? eur(v) : DASH);
@@ -184,6 +185,7 @@ export async function render(target, arg) {
     target.replaceChildren(
       el("div", { class: "note small" }, `Stand ${data.generated_at || ""} · Bereich ${data.portfolio_id == null ? "Gesamtportfolio" : `Depot ${data.portfolio_id}`}${data.portfolio ? ` · ${data.portfolio}` : ""}`),
       el("div", { class: "note small" }, (data && data.note) || ""),
+      strategyPanel(data.strategy),
       decisionBlock(data.decisions || []),
       thesisBlock(data.thesis_development || []),
       performanceBlock(data.performance || {}),

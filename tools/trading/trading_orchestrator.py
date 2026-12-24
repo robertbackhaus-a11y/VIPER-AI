@@ -18,6 +18,7 @@ from portfolio_action_planner import build_portfolio_action_plan, unavailable_pl
 import portfolio_scope
 from portfolio_risk import load_risk_inputs
 from strategy_config import StrategyConfig
+import depot_strategy
 from swing_promotion import evaluate_swing_candidates
 
 
@@ -260,7 +261,7 @@ def run_trading_orchestrator(
     ``True`` follows the flag (it never switches external funding on by itself).
     """
     evaluation_as_of = as_of or date.today().isoformat()
-    strategy_config = config or StrategyConfig()
+    strategy_config = config or depot_strategy.config_for(conn)  # the strategy of the depot (or the consolidated one of the total)
     global_issues = _global_readiness_issues(conn)
     if any(issue["severity"] == "GLOBAL_BLOCKING" for issue in global_issues):
         presentation_summary, rendered_summary_de = _degenerate_presentation(evaluation_as_of, tuple(global_issues))
@@ -283,7 +284,8 @@ def run_trading_orchestrator(
             for row in position_rows
         }
         portfolio = build_portfolio_context(
-            as_of=as_of, connection=conn, position_snapshots=position_snapshots, table_exists_cache=table_exists_cache
+            as_of=as_of, connection=conn, position_snapshots=position_snapshots, table_exists_cache=table_exists_cache,
+            portfolio_target_config=strategy_config.portfolio,
         )
     except Exception as exc:
         issues = (_issue("GLOBAL", "PORTFOLIO_CONTEXT_UNAVAILABLE", "GLOBAL_BLOCKING", details=(str(exc),)),)

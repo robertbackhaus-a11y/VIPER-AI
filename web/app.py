@@ -34,6 +34,9 @@ from .engine import PORTFOLIO, Engine, ToolNotAllowed
 from .views import jsonable
 
 STATIC = Path(__file__).resolve().parent / "static"
+# The user handbook (docs/handbook of the repository; viper_ai/handbook in an installation): the same Markdown files in both places.
+HANDBOOK = next((p for p in (Path(__file__).resolve().parent.parent / "handbook", Path(__file__).resolve().parent.parent / "docs" / "handbook") if (p / "de" / "README.md").is_file()),
+                Path(__file__).resolve().parent.parent / "docs" / "handbook")
 ORCHESTRATOR_TTL_S = 60  # the orchestrator takes seconds; pages opened within this time share one result (refresh=true forces a new run)
 LOG = logging.getLogger(__name__)  # without a configured handler: stderr, i.e. the console or web.log
 OLLAMA_STATUS_TIMEOUT_S = 1.5  # the header check of Ollama must not hold back the status line; details stay on the settings page
@@ -257,6 +260,90 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         state.forget()
         return as_json({"ok": True})
 
+    # -- depot strategy (v1.8.0, engine module depot_strategy): read in the request's context, write one depot ----------------------------------
+    def strategy_read(conformity: bool) -> dict:
+        def run(conn):
+            module = state.engine.module("depot_strategy")
+            out = {"strategy": module.describe(conn), "fields": list(module.known_fields())}
+            if conformity:
+                out["conformity"] = module.conformity(conn)
+            return out
+        conn = state.engine.connect_readonly()
+        try:
+            return run(conn)
+        finally:
+            conn.close()
+
+    @app.get("/api/depot-strategy")
+    async def depot_strategy_get(conformity: bool = True):
+        return as_json(await asyncio.to_thread(strategy_read, conformity))
+
+    @app.post("/api/depot-strategy/{portfolio_id}")
+    async def depot_strategy_save(portfolio_id: int, request: Request):
+        body = await _arguments(request)
+        module = state.engine.module("depot_strategy")
+
+        def write():
+            conn = state.engine.connect_write()
+            conn.isolation_level = None  # the module opens and commits its own transaction
+            try:
+                return module.reset(conn, portfolio_id) if body.get("reset") else module.save(conn, portfolio_id, dict(body.get("values") or {}))
+            finally:
+                conn.close()
+        try:
+            saved = await asyncio.to_thread(write)
+        except module.DepotStrategyError as exc:
+            return as_json({"ok": False, "message": str(exc)}, 422)
+        state.forget()
+        return as_json({"ok": True, "strategy": saved})
+
+    # -- manual transactions (v1.8.0, engine module manual_transactions): preview = the import pipeline on an in-memory copy, save = the same path ------
+    async def manual(operation: str, *args: Any, changes: bool = False, **kwargs: Any) -> JSONResponse:
+        module = state.engine.module("manual_transactions")
+
+        def run():
+            conn = state.engine.connect_write()  # unscoped: the module names its depot explicitly
+            conn.isolation_level = None  # the import pipeline and the module run their own transactions
+            try:
+                return getattr(module, operation)(conn, *args, **kwargs)
+            finally:
+                conn.close()
+        try:
+            result = await asyncio.to_thread(run)
+        except (module.ManualTransactionError, state.engine.module("transaction_import").TransactionImportError) as exc:
+            return as_json({"ok": False, "message": str(exc)}, 422)
+        if changes:
+            state.forget()
+        return as_json({"ok": True, **result} if isinstance(result, dict) else result)
+
+    @app.get("/api/manual-transactions/choices")
+    async def manual_choices():
+        return await manual("choices")
+
+    @app.post("/api/manual-transactions/preview")
+    async def manual_preview(request: Request):
+        return await manual("preview", await _arguments(request))
+
+    @app.post("/api/manual-transactions")
+    async def manual_create(request: Request):
+        return await manual("create", await _arguments(request), changes=True)
+
+    @app.get("/api/manual-transactions/{transaction_id}")
+    async def manual_form(transaction_id: int):
+        return await manual("form_values", transaction_id)
+
+    @app.post("/api/manual-transactions/{transaction_id}")
+    async def manual_correct(transaction_id: int, request: Request):
+        body = await _arguments(request)
+        save = bool(body.pop("save", False))
+        return await manual("correct", transaction_id, body, write=save, changes=save)
+
+    @app.post("/api/manual-transactions/{transaction_id}/cancel")
+    async def manual_cancel(transaction_id: int, request: Request):
+        body = await _arguments(request)
+        save = bool(body.get("save"))
+        return await manual("cancel", transaction_id, write=save, adjust_cash=bool(body.get("adjust_cash")), changes=save)
+
     @app.get("/api/transactions")
     async def transactions(security_id: Optional[int] = None, limit: int = 2000):
         return as_json(await state.engine.history("transactions", security_id, limit))
@@ -344,6 +431,8 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         return FileResponse(STATIC / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    if HANDBOOK.is_dir():
+        app.mount("/handbook", StaticFiles(directory=HANDBOOK), name="handbook")
     return app
 
 

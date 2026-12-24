@@ -9,6 +9,7 @@
 #   mcp-tools     -> viper_ai.mcp   (MCP server)
 #   viper_ai      -> viper_ai       (CLI, viper_ai.shared: view models and services of the web, viper_ai.tasks: task definitions and OS backends)
 #   web           -> viper_ai.web   (local web front end, needs the extra "web")
+#   docs/handbook -> viper_ai.handbook (user handbook DE/EN, Markdown and screenshots; served by the web front end)
 # Runtime data (database, logs, scheduler, *_local.json, app\data) stays under the trading root (C:\tools\Viper-AI or VIPER_TRADING_ROOT)
 # and is never part of the package, so pip install / upgrade / uninstall cannot touch it.
 
@@ -79,6 +80,7 @@ packages = [
     "viper_ai.shared.viewmodels",
     "viper_ai.tasks",
     "viper_ai.web",
+    "viper_ai.handbook",
 ]
 
 [tool.setuptools.cmdclass]
@@ -89,11 +91,14 @@ build_py = "viper_ai._build.CleanBuildPy"
 "viper_ai.app" = "tools/trading"
 "viper_ai.mcp" = "mcp-tools"
 "viper_ai.web" = "web"
+"viper_ai.handbook" = "docs/handbook"
 
 [tool.setuptools.package-data]
 # versioned universe files only; *_local.json and their backups are private runtime data
 "viper_ai.app" = ["universe/*_v1.json"]
 "viper_ai.web" = ["static/*", "static/js/*", "static/vendor/*"]
+# the user handbook (Markdown and screenshots), served by the web front end under /handbook
+"viper_ai.handbook" = ["de/*.md", "en/*.md", "images/*.png"]
 
 [tool.setuptools.dynamic]
 version = { attr = "viper_ai.__version__" }

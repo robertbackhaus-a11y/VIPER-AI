@@ -34,6 +34,7 @@ from analysis_contracts import AvailabilityStatus, DataQuality, PortfolioSecurit
 from portfolio_context import derive_allocation_guardrails
 from portfolio_risk import RiskBook, load_risk_inputs, return_correlation
 from strategy_config import StrategyConfig
+import depot_strategy
 
 OPERATION = "get_portfolio_construction"
 MAX_CHANGES = 10
@@ -136,7 +137,7 @@ def build_composition(conn: sqlite3.Connection, *, as_of: Optional[str] = None, 
     import effective_exposure
     import sector_overview
 
-    cfg = config or StrategyConfig()
+    cfg = config or depot_strategy.config_for(conn)
     if context is None:
         context = analysis_engine.build_portfolio_context(as_of=as_of, connection=conn)
     evaluation = str(context.evaluation_as_of)[:10]
@@ -194,6 +195,8 @@ def build_composition(conn: sqlite3.Connection, *, as_of: Optional[str] = None, 
     elif cash is not None and reserve is not None and cash < reserve - _EPS:
         findings.append({"code": "CASH_BELOW_RESERVE", "subject": "cash", "value_eur": cash, "limit_eur": reserve})
     for code in context.allocation_guardrails or ():
+        if code == "WITHIN_TARGET_RANGE":  # the state "inside both bands" (portfolio_context) is not a finding
+            continue
         findings.append({"code": code, "subject": "allocation", "value_pct": context.swing_weight_pct if "SWING" in code else context.long_term_weight_pct})
 
     targets = cfg.portfolio
@@ -246,7 +249,7 @@ def apply_changes(conn: sqlite3.Connection, context: Any, changes: Sequence[Mapp
     import analysis_engine
     from portfolio_action_planner import _estimate_taxes
 
-    cfg = config or StrategyConfig()
+    cfg = config or depot_strategy.config_for(conn)
     if len(changes) > MAX_CHANGES:
         raise ValueError(f"at most {MAX_CHANGES} changes per scenario")
     snapshots = {} if snapshots is None else snapshots
@@ -427,7 +430,7 @@ def build_scenario(conn: sqlite3.Connection, changes: Sequence[Mapping[str, Any]
     """The composition after ``changes`` with the result of every change and the difference to the current composition ``base``."""
     import analysis_engine
 
-    cfg = config or StrategyConfig()
+    cfg = config or depot_strategy.config_for(conn)
     snapshots = {} if snapshots is None else snapshots
     if context is None:
         context = analysis_engine.build_portfolio_context(as_of=as_of, connection=conn)
@@ -456,7 +459,7 @@ def build_portfolio_construction(conn: sqlite3.Connection, *, as_of: Optional[st
 
     if len(variants) > MAX_VARIANTS:
         raise ValueError(f"at most {MAX_VARIANTS} variants")
-    cfg = config or StrategyConfig()
+    cfg = config or depot_strategy.config_for(conn)
     snapshots: dict[int, Any] = {}
     context = analysis_engine.build_portfolio_context(as_of=as_of, connection=conn)
     base = build_composition(conn, as_of=as_of, context=context, config=cfg, snapshots=snapshots, universe_dir=universe_dir)

@@ -132,6 +132,10 @@ def get_adapter(name: str) -> ImportAdapter:
         from parqet_import import PARQET_ADAPTER  # lazy: the Parqet adapter imports this module
 
         return PARQET_ADAPTER
+    if name == "manual":  # one entry of the transaction page (manual_transactions): the canonical format with its own source and notes
+        from manual_transactions import MANUAL_ADAPTER
+
+        return MANUAL_ADAPTER
     raise TransactionImportError(f"unknown import format {name!r} (supported: canonical, parqet)")
 
 

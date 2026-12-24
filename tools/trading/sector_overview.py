@@ -323,7 +323,9 @@ def build_sector_overview(
     ``context`` is a portfolio context the caller already has (the portfolio construction hands in the context of a scenario); default: the current one."""
     import analysis_engine
 
-    limit_pct = (RiskGuardConfig().max_sector_weight if max_sector_weight is None else float(max_sector_weight)) * 100.0
+    import depot_strategy  # the sector limit of the depot strategy of the connection's portfolio context
+
+    limit_pct = (depot_strategy.config_for(conn).risk.max_sector_weight if max_sector_weight is None else float(max_sector_weight)) * 100.0
     if context is None:
         context = analysis_engine.build_portfolio_context(as_of=as_of, connection=conn)
     evaluation = str(context.evaluation_as_of)[:10]
@@ -352,7 +354,7 @@ def build_sector_overview(
         resolved = sector_assignment.resolve(layers, key) if layers is not None else {"sector": None, "source": sector_assignment.SOURCE_NONE}
         row = {
             "security_id": sid, "symbol": exposure.symbol, "name": name, "asset_type": asset_type, "is_etf": str(asset_type or "").lower() == "etf", "isin": isin,
-            "strategy": exposure.strategy, "quantity": _num(exposure.quantity), "sector": resolved["sector"], "sector_source": resolved["source"],
+            "strategy": getattr(exposure.strategy, "value", exposure.strategy), "quantity": _num(exposure.quantity), "sector": resolved["sector"], "sector_source": resolved["source"],
         }
         value = _num(exposure.market_value_eur)
         if value is None or value <= 0:

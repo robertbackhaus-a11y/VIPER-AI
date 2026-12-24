@@ -43,6 +43,7 @@ from capital_state import resolve_capital_state
 from fx_resolver import resolve_fx_rate
 from portfolio_context import derive_allocation_guardrails
 from swing_lifecycle import derive_open_lifecycle
+import depot_strategy
 import portfolio_scope
 import fundamentals_completion
 import trading_analytics
@@ -1058,9 +1059,10 @@ def build_portfolio_context(
     base_currency = resolved_fx_config.portfolio_base_currency.upper()
     if base_currency != "EUR":
         raise ValueError("PortfolioContext currently supports EUR base currency only")
-    target_config = portfolio_target_config or PortfolioTargetConfig()
     owns_connection = connection is None
     conn = connection or _open_read_only_connection(DB_PATH)
+    # the allocation bands of the depot strategy of the connection's portfolio context (standard bands without one)
+    target_config = portfolio_target_config or depot_strategy.config_for(conn).portfolio
     previous_row_factory = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:

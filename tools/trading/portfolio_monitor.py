@@ -35,6 +35,7 @@ import portfolio_history
 import portfolio_scope
 import runtime_paths
 import strategy_config
+import depot_strategy
 import viper_reasoning
 
 #: transaction types that increase / reduce the quantity of a security (transaction_import.SUPPORTED_TYPES)
@@ -201,13 +202,13 @@ def _cluster_key(cluster: dict[str, Any]) -> str:
 def compare_scopes(conn: sqlite3.Connection, reference_as_of: Optional[str], portfolio_id: Optional[int] = None,
                    config: Optional[strategy_config.StrategyConfig] = None) -> dict[str, Any]:
     """Compare every scope (single portfolio and the whole book) against the reference stand."""
-    cfg = config or strategy_config.StrategyConfig()
     scopes: list[Optional[int]] = [portfolio_id] if portfolio_id is not None else [None] + [int(p["id"]) for p in portfolio_scope.list_portfolios(conn)]
     per_scope: list[dict[str, Any]] = []
     for scope in scopes:
         current = composition(conn, scope)
         reference = composition(conn, scope, reference_as_of) if reference_as_of else None
         ref_w = reference_weights(conn, reference_as_of, scope) if reference_as_of else {}
+        cfg = config or depot_strategy.config_for(conn, scope)  # each scope against its own depot strategy (the total: the consolidated one)
         per_scope.append(_compare_one(conn, scope, reference, current, cfg, ref_w))
     return {
         "reference_as_of": reference_as_of,
@@ -215,7 +216,7 @@ def compare_scopes(conn: sqlite3.Connection, reference_as_of: Optional[str], por
         "scope": portfolio_id,
         "scope_label": portfolio_scope.label(conn, portfolio_id),
         "scopes": per_scope,
-        "total": _compare_one(conn, None, None, composition(conn, None), cfg) if portfolio_id is not None else per_scope[0] if per_scope else None,
+        "total": _compare_one(conn, None, None, composition(conn, None), config or depot_strategy.config_for(conn, None)) if portfolio_id is not None else per_scope[0] if per_scope else None,
     }
 
 

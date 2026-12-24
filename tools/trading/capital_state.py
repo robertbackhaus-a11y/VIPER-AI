@@ -13,6 +13,7 @@ import sqlite3
 from datetime import date, datetime
 from typing import Any, Optional
 
+import depot_strategy
 import portfolio_scope
 from analysis_contracts import AvailabilityStatus, CapitalStateContext, DataQuality
 from strategy_config import CapitalStateConfig
@@ -135,7 +136,10 @@ def resolve_capital_state(
     """
 
     evaluation_date = _iso_date(evaluation_as_of)
-    external_funding = read_external_funding_available(conn)
+    if portfolio_id is _FROM_CONNECTION:
+        portfolio_id = portfolio_scope.current(conn)
+    # the depot strategy may allow or forbid external funding per depot; without one the standing flag applies (read_external_funding_available)
+    external_funding = depot_strategy.external_funding(conn, portfolio_id)
     expected_currency = base_currency.upper()
     if expected_currency != "EUR":
         raise ValueError("capital-state resolution currently supports EUR only")
@@ -145,8 +149,6 @@ def resolve_capital_state(
             "portfolio_capital_state migration feature version 1 is unavailable",
             external_funding,
         )
-    if portfolio_id is _FROM_CONNECTION:
-        portfolio_id = portfolio_scope.current(conn)
     rows = _latest_states(conn, evaluation_date, portfolio_id)
     if not rows:
         return _unavailable(evaluation_date, "no capital state exists at or before evaluation_as_of", external_funding)

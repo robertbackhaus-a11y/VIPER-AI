@@ -159,6 +159,7 @@ def transactions(conn: sqlite3.Connection, security_id: Optional[int] = None, li
     portfolio = (", t.portfolio_id, pf.name AS portfolio_name FROM transactions t LEFT JOIN main.portfolio pf ON pf.id = t.portfolio_id"
                  if portfolio_scope.available(conn) else " FROM transactions t")
     sql = ("SELECT t.id, t.security_id, s.symbol, s.name, t.transaction_type, t.transaction_date, t.shares, t.price, t.amount, t.fees, t.taxes, t.currency, t.broker"
+           + (", t.external_id" if "external_id" in {r[1] for r in conn.execute("PRAGMA table_info(transactions)")} else "")  # origin: manual:, parqet, canonical:
            + portfolio + " LEFT JOIN security s ON s.id = t.security_id")
     params: list[Any] = []
     if security_id is not None:

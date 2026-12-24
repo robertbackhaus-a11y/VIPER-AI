@@ -4,6 +4,8 @@
 // Everything comes from the READ tool get_monitoring_cockpit; this page computes nothing and starts no analysis.
 
 import { DASH, dataTable, el, eur, get, notes, panel, pct, read, signed, tone } from "./core.js";
+import { strategyPanel } from "./strategy.js";
+import { finding } from "./construction.js";
 
 const number = (v, digits = 1) => (typeof v === "number" && Number.isFinite(v) ? v.toLocaleString("de-DE", { maximumFractionDigits: digits }) : DASH);
 const change = (v, digits = 1) => (typeof v === "number" && Number.isFinite(v) ? `${signed(v, (x) => number(x, digits))}` : DASH);
@@ -68,7 +70,7 @@ function exposureBlock(block) {
     { key: "has_reference", label: "Vorher", fmt: (v) => (v ? "ja" : "nein") },
     { key: "findings", label: "Befunde", fmt: (v) => (v && v.length ? String(v.length) : "0") },
   ], { empty: "Kein Bereich gewählt" });
-  const findings = scopes.flatMap((s) => (s.findings || []).map((f) => `${s.scope_label}: ${f.code || f.kind || ""} ${f.subject || ""}`));
+  const findings = scopes.flatMap((s) => (s.findings || []).map((f) => `${s.scope_label}: ${finding(f)}`));
   return panel("Exposure-Veränderung", kpis, table, list(findings, "Keine Exposure-Befunde"));
 }
 
@@ -118,6 +120,7 @@ export async function render(target, arg) {
     if (!data || data.ok === false) throw new Error((data && (data.message || data.error)) || "keine Daten");
     target.replaceChildren(
       el("div", { class: "note small" }, `Stand ${data.generated_at || ""} · Bereich ${data.portfolio_id == null ? "Gesamtportfolio" : `Depot ${data.portfolio_id}`}`),
+      strategyPanel(data.strategy),
       thesisBlock(data.thesises || []),
       fundamentalBlock(data.fundamentals || []),
       exposureBlock(data.exposure || {}),

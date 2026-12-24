@@ -35,6 +35,7 @@ POLICY: dict[str, str] = {
     "evaluate_watchlist_candidates": READ,
     "get_candidate_discovery": READ,
     "get_data_freshness": READ,
+    "get_depot_strategy": READ,
     "get_effective_exposure": READ,
     "get_investment_decision_support": READ,
     "get_investment_review": READ,

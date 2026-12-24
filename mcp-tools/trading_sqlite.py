@@ -1381,6 +1381,27 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "get_investment_review_cockpit", "error": "INVESTMENT_REVIEW_COCKPIT_FAILED", "message": str(exc)}
 
+    def _get_depot_strategy_sync(self, portfolio_id) -> dict:
+        strategy = self._load_runtime_trading_module("depot_strategy")
+        conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
+        try:
+            return strategy.describe(conn)
+        finally:
+            conn.close()
+
+    async def get_depot_strategy(self, portfolio_id: int | None = None) -> dict:
+        """The investment strategy of a depot (read-only): goal, horizon in years, orientation and principles (free text) and the rule values the planner,
+        construction, monitoring and analyses use for this depot - long-term/swing target bands, cash reserve (EUR), single-security, initial-swing, sector and
+        correlation limits, external funding, swing additions, stop and take-profit levels - each with its standard value and origin (depot or standard).
+        Shares are fractions (0.25 = 25 %). The total (no portfolio_id) is consolidated from the depots: reserve = sum, shares weighted by depot market value,
+        additions = minimum; it lists every depot with its own text and values. A strategy is the frame of a depot, not a recommendation: never derive an order.
+        :param portfolio_id: one depot (id from database_status.portfolios); omitted = the consolidated total with all active depots
+        """
+        try:
+            return {"ok": True, "operation": "get_depot_strategy", "result": await asyncio.to_thread(self._get_depot_strategy_sync, portfolio_id)}
+        except Exception as exc:
+            return {"ok": False, "operation": "get_depot_strategy", "error": "DEPOT_STRATEGY_READ_FAILED", "message": str(exc)}
+
     def _get_data_freshness_sync(self) -> dict:
         freshness = self._load_runtime_trading_module("data_freshness")
         discovery = self._load_runtime_trading_module("discovery_report")

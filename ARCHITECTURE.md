@@ -1,7 +1,7 @@
 # VIPER-AI – Architektur
 
-**Stand:** 2026-12-11
-**Release:** VIPER-AI v1.2.2
+**Stand:** 2026-12-24
+**Release:** VIPER-AI v1.8.0
 
 Dieses Dokument beschreibt die Gesamtarchitektur, den tatsächlichen Ist-Stand und das Ziel der Roadmap ([ROADMAP.md](ROADMAP.md)).
 Abschnitt 2 beschreibt nur, was im Code existiert; Abschnitte 3 bis 6 beschreiben das Ziel und sagen jeweils, was davon umgesetzt ist.
@@ -15,7 +15,7 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
   systemd-Benutzer-Timer sind nur Backends, die die Tasks ausführen (Abschnitt 4.3).
 - Unterstützt: Windows (Runtime-Root `C:\tools\Viper-AI`) und Linux (`~/.local/share/viper-ai`).
 - Reasoning auf LangGraph, Ergebnisse und Checkpoints in der Trading-Datenbank (Abschnitt 4.4). Keine Orderausführung.
-- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 22 READ-Tools (v1.7.2).
+- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 23 READ-Tools (v1.8.0).
 - Seit v1.5.0: Portfolio Construction (`tools/trading/portfolio_construction.py`, Abschnitt 4.3) und Windows-Installer mit frei wählbarem
   Installationsordner, der zugleich Runtime-Root ist (Abschnitt 4.3, Runtime-Root).
 - Seit v1.6.0: Investment Monitoring (`tools/trading/thesis_monitor.py`, `fundamental_monitor.py`, `portfolio_monitor.py`, `event_monitor.py`,
@@ -24,6 +24,9 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
 - Seit v1.7.0: Investment Review (`tools/trading/investment_review.py`, Aggregation `review_cockpit.py`) als rückblickende Leseschicht über
   vorhandene Transaktionen, `analysis_case`-Analysen und Monitoring-Befunde; keine neue Tabelle, keine zweite Engine, keine Order
   (Abschnitt 4.3).
+- Seit v1.8.0: Investmentstrategie je Depot (`tools/trading/depot_strategy.py`, additive Tabelle `depot_strategy`), manuelle
+  Transaktionsverwaltung über die bestehende Import-Pipeline (`tools/trading/manual_transactions.py`) und Anwenderhandbuch DE/EN
+  (`docs/handbook/`, im Paket `viper_ai.handbook`, Web-Seite Handbuch); keine zweite Strategie-, Bewertungs- oder Buchungslogik (Abschnitt 4.3).
 
 ## 1. Architekturentscheidung
 
@@ -47,7 +50,7 @@ SQLite <root>\data\trading.db  +  private *_local.json  +  Reports (candidate-di
 Trading-Engine tools/trading/  (analysis_engine, decision_engine, trading_orchestrator, portfolio_action_planner,
   │                             sector_overview, effective_exposure, transaction_import, watchlist_admin, ...)
   ▼
-Fassade mcp-tools/trading_sqlite.py: Klasse Tools (31 Methoden; Policy tool_policy.py: Stand v1.7.2: 34, 22 READ, 12 ACTION)
+Fassade mcp-tools/trading_sqlite.py: Klasse Tools (31 Methoden; Policy tool_policy.py: Stand v1.8.0: 35, 23 READ, 12 ACTION)
   ├── MCP-Server server.py (stdio; Profile read / gui / admin)  →  MCP-Clients (LLM-Frontends)
   └── Qt-GUI gui/ (PySide6)  über einen eigenen MCP-Kindprozess (Profil gui)
         ├── View-Modelle gui/viewmodels/  (reine Formatierung, Qt-frei)
@@ -208,6 +211,24 @@ und die Web-Seite Review (`/api/views/review`, `web/static/js/review.js`). Histo
 Seit v1.7.1 ist die Positionsfolge eine vollständige Wiederholung der Historie je Depot und Wertpapier mit `apply_cost_basis` und den
 Split-Faktoren; die Positionsperformance ist `portfolio_history.portfolio_history()` für genau diese Position (Fremdwährung zum EZB-Kurs des
 Transaktionstags, Tage ohne Kurs als unbekannt benannt). Analysefälle zählen nur abgeschlossen, zum Transaktionstag verfügbar und depotpassend.
+
+**Depotstrategie (v1.8.0):** `tools/trading/depot_strategy.py` liefert je Depot die bestehende `StrategyConfig` mit den eigenen Werten der Tabelle
+`depot_strategy` (NULL = Standardwert; Migration `Migrate-TradingDepotStrategy.py`) sowie Anlageziel, Horizont, Ausrichtung und Grundsätze als Text.
+`config_for(conn)` folgt dem Depotkontext der Verbindung; die Gesamtsicht wird zusammengesetzt (Reserve = Summe, Anteile und Grenzen nach
+Depotwert gewichtet, Anzahl Nachkäufe = Minimum, externe Finanzierung nur, wenn jedes Depot sie erlaubt). Verwender: `trading_orchestrator`,
+`capital_state`, `investment_decision_support`, `portfolio_construction`, `sector_overview`, `portfolio_monitor`, `viper_reasoning`, Monitoring- und
+Review-Cockpit, READ-Werkzeug `get_depot_strategy`, Web `/api/depot-strategy`. Die Strategiezuordnung einzelner Wertpapiere (`strategy_assignment`)
+bleibt davon getrennt.
+
+**Manuelle Transaktionen (v1.8.0):** `tools/trading/manual_transactions.py` erzeugt aus einem Formular eine Buchung und schickt sie durch die
+Import-Pipeline (`transaction_import`, Adapter `manual`): Vorschau auf einer In-Memory-Kopie, Schreiben mit Durchschnittskosten, Strategie- und
+Kampagnenabgleich. Steueraufteilung, Devisenkurs, Nettobetrag, Referenz und Notiz liegen in den JSON-Notizen der Transaktion (keine
+Schemaänderung). Korrektur und Storno rechnen Bestand, Einstand und die realisierten Ergebnisse aller späteren Verkäufe neu; die Depot-Historie
+liest die geänderten Transaktionen direkt. Web `/api/manual-transactions*`, Seite Transaktionen. Keine Broker-Anbindung, keine Order.
+
+**Handbuch (v1.8.0):** Markdown in `docs/handbook/de|en` mit Bildern in `docs/handbook/images`; eine Quelle für Repository und Weboberfläche.
+Das Paket enthält es als `viper_ai.handbook`; `web/app.py` stellt es unter `/handbook` bereit, `web/static/js/handbook.js` rendert es (Inhalt,
+Suche, DE/EN, Hilfe-Knopf je Seite).
 
 **Runtime-Root:** Eine Quelle für alle Startwege und Betriebssysteme: `tools/trading/runtime_paths.py` (Standard Windows `C:\tools\Viper-AI`,
 Linux `$XDG_DATA_HOME/viper-ai` bzw. `~/.local/share/viper-ai`; Override `VIPER_TRADING_ROOT`). Seit v1.5.0 gilt dazwischen der

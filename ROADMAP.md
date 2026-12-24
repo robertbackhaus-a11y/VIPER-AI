@@ -1,8 +1,8 @@
 # VIPER-AI – Roadmap
 
-**Stand:** 2026-12-23
+**Stand:** 2026-12-24
 **Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.7.2 (24.12.2026, Installer-Korrektur); vorher v1.7.1 (23.12.2026, Code Quality & Financial Correctness), v1.7.0 (23.12.2026) und v1.6.0 (22.12.2026).
+**Erreicht:** VIPER-AI v1.8.0 (24.12.2026, Handbuch, Depotstrategie und manuelle Transaktionen); vorher v1.7.2 (24.12.2026, Installer-Korrektur), v1.7.1 (23.12.2026, Code Quality & Financial Correctness) und v1.7.0 (23.12.2026).
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -43,6 +43,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.7.0** | **erreicht (23.12.2026)** | Investment Review: wie gut waren die bisherigen Investmententscheidungen ([Abschnitt](#v170--investment-review)) |
 | **v1.7.2** | **erreicht (24.12.2026)** | Installer-Korrektur: Prozessprüfung, gesperrte Dateien, Wiederherstellung bei abgebrochenem Update ([Abschnitt](#v172--installer-korrektur)) |
 | **v1.7.1** | **erreicht (23.12.2026)** | Code Quality & Financial Correctness: Befunde F-01–F-20 des Audits v1.6.0/v1.7.0 ([Abschnitt](#v171--code-quality--financial-correctness)) |
+| **v1.8.0** | **erreicht (24.12.2026)** | Handbuch DE/EN in der Weboberfläche, Investmentstrategie je Depot, manuelle Transaktionsverwaltung ([Abschnitt](#v180--handbuch-depotstrategie-und-manuelle-transaktionen)) |
 
 ## Leitlinien
 
@@ -469,6 +470,54 @@ ausdrückliche Freigabe. *Abnahme:* erledigt. *Ergebnis:* Dokumentation aktualis
 docs/web.de.md, docs/web.en.md, docs/trading-agent-architecture.de.md/.en.md), Screenshot `docs/images/web-review.png` mit fiktiven Demodaten,
 Windows-Installer `deploy/VIPER-AI-Setup-v1.7.0.exe` gebaut, Abnahme in `docs/evaluations/RELEASE-ABNAHME-v1.7.0.md`.
 Commit, Push, GitHub Release und PROD-Update stehen weiterhin auf ausdrückliche Freigabe.
+
+## v1.8.0 – Handbuch, Depotstrategie und manuelle Transaktionen
+
+**Status:** abgeschlossen am 24.12.2026 (Release v1.8.0); fachliche und technische Abnahme in `docs/evaluations/ABNAHME-v1.8.0.md` vom Nutzer
+angenommen (GO).
+
+**Ziel:** Drei fachliche Ergänzungen auf der bestehenden Architektur: ein vollständiges Anwenderhandbuch in der Weboberfläche (DE/EN), eine
+Investmentstrategie je Depot, die alle bestehenden Funktionen tatsächlich verwenden, und die manuelle Erfassung und Korrektur tatsächlich ausgeführter
+Transaktionen. Keine zweite Strategie-, Bewertungs- oder Buchungslogik, keine Broker-Anbindung, keine Orderausführung.
+
+### Bestandsaufnahme (Stand v1.7.2)
+
+| Fachfunktion | vorhanden | fehlend |
+|---|---|---|
+| Strategieparameter | `strategy_config.StrategyConfig` (Zielbänder Long-Term/Swing, Cash-Reserve, Einzelwert-, Sektor-, Korrelationsgrenzen, Swing-Regeln), überall als `StrategyConfig()` erzeugt | Werte je Depot; Anlageziel, Horizont, Ausrichtung und Grundsätze als Text |
+| Kapitalplanung | `portfolio_capital_state` je Depot, `metadata.external_funding_available` global | externe Finanzierung je Depot |
+| Strategiezuordnung einzelner Wertpapiere | `strategy_assignment` je Depot (Long-Term/Swing) | – (bleibt getrennt von der Depotstrategie) |
+| Transaktionen | Import-Pipeline `transaction_import` (Vorschau auf In-Memory-Kopie, Durchschnittskosten, Strategie-/Kampagnen-Initialisierung, Abgleich, Audit), Seite Transaktionen nur lesend | Erfassen, Korrigieren und Stornieren einzelner Transaktionen; Steueraufteilung, Devisenkurs und Nettobetrag |
+| Dokumentation | technische Dokumente `docs/*.md`, README | Anwenderhandbuch je Menüpunkt, Hilfe in der Oberfläche |
+
+### Abgrenzung
+
+- Eine additive Tabelle `depot_strategy` (Migration `Migrate-TradingDepotStrategy.py`); NULL = Standardwert. Depots ohne eigene Werte verhalten sich
+  wie bisher. Für manuelle Transaktionen keine Schemaänderung (Details in den JSON-Notizen der Transaktion).
+- Die Depotstrategie ist die bestehende `StrategyConfig` mit ersetzten Werten; die Gesamtsicht wird aus den Depots zusammengesetzt, nie global überschrieben.
+- Manuelle Buchungen laufen durch die bestehende Import-Pipeline (Adapter `manual`); keine zweite Buchungslogik.
+- Das Handbuch ist Markdown in `docs/handbook/` (eine Quelle für Repository und Weboberfläche), ohne Dokumentationsframework.
+
+### Arbeitspakete (sequenziell)
+
+**PM01 – Anwenderhandbuch.** Kapitel je Menüpunkt mit Zweck, Oberfläche (Screenshots mit Demodaten), Schritt-für-Schritt-Anleitung, Kennzahlen und
+Datenquellen, Interpretation, Beispielen, Zusammenspiel und Fehlerbehebung; Deutsch und Englisch; Menüpunkt „Handbuch“ mit Inhaltsverzeichnis und
+Suche, Hilfe-Knopf „?“ je Seite; Teil des Pakets (`viper_ai.handbook`) und damit des Installers.
+
+**PM02 – Investmentstrategie je Depot.** `depot_strategy.py` (Lesen, Konsolidierung, Validierung, Speichern), Seite „Depotstrategie“, Verwendung in
+Planner/Kapitalallokation (`trading_orchestrator`, `capital_state`), Entscheidungsunterstützung, Portfolio-Konstruktion, Sektorübersicht,
+Intelligence/Chat (`viper_reasoning`, READ-Werkzeug `get_depot_strategy`), Monitoring und Investment-Review (Block „Maßstab: Depotstrategie“).
+
+**PM03 – Manuelle Transaktionsverwaltung.** `manual_transactions.py`: Kauf, Verkauf, Dividende, Depotübertrag; Korrektur und Storno; Steueraufteilung
+KapESt/Soli/KiSt/Quellensteuer, Devisenkurs, Nettobetrag mit Plausibilitätsprüfung; Vorschau der finanziellen Wirkung vor dem Speichern;
+realisiertes Ergebnis manueller Verkäufe nach Durchschnittskosten, bei jeder Korrektur neu gerechnet; optionale Cash-Anpassung als neuer Cash-Stand.
+
+**PM04 – Fachliche Abnahme.** Handbuch, unterschiedliche Strategien für Charlotte und Robert (auf einer Kopie der Produktionsdatenbank), Nachweis
+der Verwendung, alle Buchungsarten, Gebühren, Steuern, Fremdwährung, spätere Korrektur, Depotkontext, Browserabnahme im Warm-Paper-Design;
+Regressionstests `tests/test_depot_strategy_transactions.py`.
+
+**PM05 – Release-Vorbereitung.** Version, ROADMAP, README, CHANGELOG, ARCHITECTURE, Handbuch im Installer, Screenshots mit Demodaten,
+Windows-Installer, Abnahmebericht.
 
 ## v1.7.2 – Installer-Korrektur
 

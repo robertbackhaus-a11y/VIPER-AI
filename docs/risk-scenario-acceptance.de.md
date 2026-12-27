@@ -58,3 +58,14 @@ Schock-Spalte, doppelte Hinweise. Screenshot: `docs/images/web-risk-scenarios.pn
 - Risikobeiträge brauchen Kurshistorie und Korrelationen; Positionen ohne beides werden genannt und aus der Basis genommen.
 - Volatilität je Position in Handelswährung; das Währungsrisiko zeigen Währungsexposure und Währungsszenarien.
 - ETFs ohne Bestandsdaten reagieren nur auf den Marktschock.
+
+## 7. Release-Durchführung (Freigabe erteilt, 27.12.2026)
+
+| Nr. | Schritt | Ergebnis |
+| --- | --- | --- |
+| 1 | Commit und Integration | `0abdade` „Release v1.9.0: Risiko- und Stressszenarioanalyse“, Autor/Committer Robert Backhaus, keine AI-Attribution; Fast-Forward `main`, Push `ae5ae17..0abdade` |
+| 2 | Tag | annotierter Tag `v1.9.0` auf `0abdade`, gepusht |
+| 3 | Installer | `VIPER-AI-Setup-v1.9.0.exe` aus dem getaggten Stand, 37,4 MB, SHA256 `dd39e426d9d17938fd3e0e889ac61fc63be680ba5a91aeeffe895b78af52a893` |
+| 4 | GitHub Release | https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.9.0 mit Installer und `SHA256SUMS.txt` |
+| 5 | PROD-Update | Setup still, Exit 0, Datensicherung `backup\update-1.9.0-*`, keine Reste `*.update-old`; `viper-ai-install.json` 1.9.0; keine Migration nötig |
+| 6 | Abschlussprüfung | Weboberfläche neu gestartet, `/api/status` Version 1.9.0; Risiko & Szenarien für Gesamt und beide Depots ohne Fehler (Look-through aktiv), kompakte MCP-Antwort unter 40.000 Zeichen, Risikopanel der Intelligence-Übersicht, keine Konsolenfehler; `PRAGMA integrity_check` ok, keine Fremdschlüsselverletzung, Zeilenzahlen aller 36 Tabellen gleich der Sicherung vor dem Update; sieben Aufgaben `Trading-*` Ready |

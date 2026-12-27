@@ -1,13 +1,13 @@
 # VIPER-AI – Roadmap
 
 **Stand:** 2026-12-27
-**Ausgangspunkt:** VIPER-AI v1.9.0 (27.12.2026, Risiko- und Stressszenarioanalyse)
-**Erreicht:** VIPER-AI v1.9.0 (27.12.2026, Risiko- und Stressszenarioanalyse); vorher v1.8.0 (24.12.2026, Handbuch, Depotstrategie und manuelle Transaktionen), v1.7.2 (24.12.2026, Installer-Korrektur), v1.7.1 (23.12.2026, Code Quality & Financial Correctness) und v1.7.0 (23.12.2026).
+**Ausgangspunkt:** VIPER-AI v1.10.0 (27.12.2026, Data Management & Universal Import)
+**Erreicht:** VIPER-AI v1.10.0 (27.12.2026, Data Management & Universal Import); vorher v1.9.0 (27.12.2026, Risiko- und Stressszenarioanalyse), v1.8.0 (24.12.2026, Handbuch, Depotstrategie und manuelle Transaktionen), v1.7.2 (24.12.2026, Installer-Korrektur), v1.7.1 (23.12.2026, Code Quality & Financial Correctness) und v1.7.0 (23.12.2026).
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
-Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen, mit v1.4.3 auch M3b. Nächster Meilenstein:
-[v1.10.0 – Data Management & Universal Import](#v1100--data-management--universal-import); offene Punkte außerhalb davon stehen unter [Nach v1.0.0](#nach-v100).
+Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen, mit v1.4.3 auch M3b. Zuletzt abgeschlossen:
+[v1.10.0 – Data Management & Universal Import](#v1100--data-management--universal-import); ein nächster Meilenstein ist noch nicht festgelegt, offene Punkte stehen unter [Nach v1.0.0](#nach-v100).
 
 ## Status
 
@@ -45,7 +45,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.7.1** | **erreicht (23.12.2026)** | Code Quality & Financial Correctness: Befunde F-01–F-20 des Audits v1.6.0/v1.7.0 ([Abschnitt](#v171--code-quality--financial-correctness)) |
 | **v1.8.0** | **erreicht (24.12.2026)** | Handbuch DE/EN in der Weboberfläche, Investmentstrategie je Depot, manuelle Transaktionsverwaltung ([Abschnitt](#v180--handbuch-depotstrategie-und-manuelle-transaktionen)) |
 | **v1.9.0** | **erreicht (27.12.2026)** | Risiko- und Stressszenarioanalyse: Risikoprofil, Risikobeiträge, konfigurierbare Szenarien, historische Stressphasen, Cockpit ([Abschnitt](#v190--risiko--und-stressszenarioanalyse)) |
-| v1.10.0 | umgesetzt, Freigabe offen | Data Management & Universal Import: DM01–DM07 umgesetzt und abgenommen, Commit/Release nach Freigabe ([Abschnitt](#v1100--data-management--universal-import)) |
+| **v1.10.0** | **erreicht (27.12.2026)** | Data Management & Universal Import: Kapital-Seite, Anfangsbestand, Mehrfacherfassung, universeller CSV-Import, Broker-Abgleich ([Abschnitt](#v1100--data-management--universal-import)) |
 
 ## Leitlinien
 
@@ -609,7 +609,7 @@ Tatsächlich fehlend (Anlass für v1.9.0):
 
 ## v1.10.0 – Data Management & Universal Import
 
-**Status:** DM01–DM07 umgesetzt und fachlich abgenommen (27.12.2026); Installer v1.10.0 gebaut und geprüft. Commit, Release und PROD-Update erst nach Freigabe.
+**Status:** abgeschlossen am 27.12.2026 (Release v1.10.0). DM01–DM07 umgesetzt und fachlich abgenommen.
 
 **Ziel:** VIPER ohne Parqet nutzbar machen: alle gewöhnlichen Verwaltungsvorgänge in der Weboberfläche, Übernahme bestehender Depots ohne
 vollständige Historie und universelle CSV-Importe auf das vorhandene kanonische Schema. Keine zweite Import-, Buchungs-, Bewertungs- oder
@@ -721,6 +721,10 @@ und US-Broker-CSV (Komma, Dezimalpunkt, MM/TT/JJJJ, Devisenkurs 1.085 mit Format
 wiederverwendet, Wiederimport ohne Doppelbuchung, Parqet-Import in „Vorsorge“, Anfangsbestand übernommen, Broker-Abgleich mit Abweichung;
 Dashboard, Planner, Monitoring, Review und Risiko für beide Depots und Gesamt ohne Fehler. Handbuch DE/EN (Kapital, Mehrfacherfassung,
 universeller Import) mit drei neuen Screenshots, README, CHANGELOG, ARCHITECTURE, Web- und Import-Doku, Deploy-Manifest, Installer v1.10.0.
+
+**Durchführung (27.12.2026):** nach Freigabe durch den Nutzer Release-Commit auf `main`, annotierter Tag `v1.10.0`, Installer
+`VIPER-AI-Setup-v1.10.0.exe` mit `SHA256SUMS.txt` als GitHub Release; PROD `C:\tools\Viper-AI` mit dem Setup aktualisiert (Sicherung unter
+`backup\update-1.10.0-…`, Daten und Aufgaben unverändert), Weboberfläche danach wieder gestartet und erreichbar, Version 1.10.0.
 
 ## v1.7.2 – Installer-Korrektur
 

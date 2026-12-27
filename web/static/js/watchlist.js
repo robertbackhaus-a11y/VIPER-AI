@@ -6,7 +6,7 @@
 
 import { cell, el, get, panel, post, text } from "./core.js";
 
-const STRATEGY_COL = 2, PRIORITY_COL = 3, SECTOR_COL = 14;
+const STRATEGY_COL = 2, PRIORITY_COL = 3, SECTOR_COL = 16;
 let pending = {};
 
 export async function render(target) {

@@ -159,6 +159,8 @@ _TEXTS: dict[str, tuple[str, str]] = {
     "KEEP_WATCHING": ("Weiter beobachten", "Die Promotion-Regeln sind noch nicht erfüllt; der Kandidat bleibt auf der Watchlist."),
     "REJECT": ("Nicht geeignet", "Die Promotion-Regeln schließen den Kandidaten aus (zum Beispiel bestehende Position oder offene Kampagne)."),
     "DATA_INSUFFICIENT": ("Daten unzureichend", "Für die Promotion-Prüfung sind die Daten unvollständig oder veraltet."),
+    "MOMENTUM_WITHOUT_FUNDAMENTALS": ("Momentum ohne Fundament", "Momentum-Score mindestens 50, Fundamental-Score unter 40: der Kurs läuft, die Fundamentaldaten tragen ihn nicht. Hinweis, keine Entscheidung."),
+    "FUNDAMENTALS_WITHOUT_MOMENTUM": ("Fundament ohne Momentum", "Fundamental-Score mindestens 60, Momentum-Score unter 20: solide Fundamentaldaten, aber kein Aufwärtstrend. Hinweis, keine Entscheidung."),
     "NEWS_CLEAR": ("Keine Auffälligkeit", "Der Markt-Intelligence-Bericht enthält keine direkten Meldungen mit erhöhter Wichtigkeit zu diesem Wertpapier."),
     "NEWS_ATTENTION": ("Beachten", "Es gibt eine direkte Meldung mittlerer Wichtigkeit oder eine hohe Meldung mit nur losem Bezug."),
     "NEWS_HIGH_ATTENTION": ("Hohe Aufmerksamkeit", "Es gibt mindestens eine direkte Meldung hoher Wichtigkeit zu diesem Wertpapier."),

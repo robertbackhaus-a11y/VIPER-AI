@@ -17,8 +17,37 @@ from typing import Any, Optional
 from .portfolio import DASH, fmt_score, fmt_time
 from .reason_codes import Presented, format_reason_code
 
-HEADERS = ["Symbol", "Name", "Strategie", "Priorität", "Rang", "Score", "Status", "Einstufung", "Einstieg", "Daten", "News", "Bestand", "Bewertet am", "ISIN", "Sektor"]
-NUMERIC_COLUMNS = (3, 4, 5)  # priority, rank, score sort by value
+HEADERS = ["Symbol", "Name", "Strategie", "Priorität", "Rang", "Momentum", "Fundamental", "Widerspruch", "Status", "Einstufung", "Einstieg", "Daten", "News", "Bestand",
+           "Bewertet am", "ISIN", "Sektor", "Komponenten", "Abdeckung", "Fund.-Stand", "Hinweise"]
+SECTOR_COLUMN = 16  # the editable sector cell (web/static/js/watchlist.js SECTOR_COL)
+NUMERIC_COLUMNS = (3, 4, 5, 6, 18)  # priority, rank, momentum score, fundamental score and coverage sort by value
+COMPONENT_TEXT = {"valuation": "Bew", "cashflow": "CF", "growth": "Wachst", "balance": "Bilanz", "profitability": "EKR",
+                  "val": "Bew", "cf": "CF", "gr": "Wachst", "bal": "Bilanz", "prof": "EKR"}  # full names and the short keys of the table shape
+FUNDAMENTAL_STATUS_TEXT = {
+    "DATA_INSUFFICIENT": ("Daten unzureichend", "Weniger als 60 % der gewichteten Kennzahlen liegen vor; es wird kein Fundamental-Score ausgegeben."),
+    "NOT_APPLICABLE": ("Nicht anwendbar", "Für diesen Wertpapiertyp (z. B. ETF) gibt es keinen Fundamental-Score."),
+}
+NOTE_TEXT = {
+    "DATA_INSUFFICIENT": "Abdeckung unter 60 %: kein Score",
+    "VALUATION_ABSOLUTE": "Bewertung absolut, zu wenige Sektorvergleichswerte",
+    "BASE_EFFECT": "Basiseffekt: Rate über 100 % oder Vorjahresbasis nahe null",
+    "PRIOR_LOSS_NO_RATE": "Vorjahresgewinn null oder negativ: keine Rate",
+    "PRIOR_BASE_NOT_POSITIVE": "Vorjahresbasis nicht positiv: keine Rate",
+    "NEGATIVE_EARNINGS": "Verlust: KGV zählt nie als günstig (0 Punkte)",
+    "NEGATIVE_EBITDA": "EBITDA negativ (0 Punkte)",
+    "NET_CASH": "Nettofinanzposition (Cash über Schulden)",
+    "EV_NOT_POSITIVE": "Unternehmenswert nicht positiv: EV/EBITDA fehlt",
+    "NEGATIVE_EQUITY": "Eigenkapital negativ",
+    "FCF_CONVERSION_NOT_MEANINGFUL": "FCF/Gewinn nicht sinnvoll (Gewinn nicht positiv)",
+    "GROWTH_UNAVAILABLE": "Keine vergleichbare TTM-Basis ein Jahr zuvor",
+    "VALUATION_ROW_OUTDATED": "Bewertungszeile älter als die gespeicherten Fundamentaldaten",
+    "NO_VALUATION_ROW": "Keine berechneten Bewertungskennzahlen",
+    "FINANCIAL_MODEL": "Bank/Versicherer: ohne FCF, EV/EBITDA, Nettoverschuldung",
+    "SPECIAL_ITEM": "Bekannter Sondereffekt im Zeitraum (nicht bereinigt)",
+    "NOT_APPLICABLE": "Kein Fundamental-Score für diesen Wertpapiertyp",
+}
+FUNDAMENTAL_TIP = ("Getrennter Fundamental-Score 0–100 (Bewertung, Cashflow, Wachstum, Bilanz; Banken/Versicherer: KGV, KBV, Eigenkapitalrendite, Wachstum). "
+                   "Gewichte und Schwellen sind ungetestete Startannahmen. Ändert weder Momentum-Score, Rang noch Einstieg; es gibt keinen Gesamtscore.")
 SPIN_MIN, SPIN_MAX = -(2**31), 2**31 - 1  # the range of a Qt number field (32-bit); not a business range: the schema has none
 ALL = "Alle"
 STRATEGY_TEXT = {"swing": "Swing", "long_term": "Long-Term", "tactical": "Taktisch", "mixed": "Mixed (je Depot verschieden)"}
@@ -109,6 +138,32 @@ def _entry(row: dict) -> Presented:
     return format_reason_code(status) if status else Presented(DASH)
 
 
+def _fundamental_cells(item: dict) -> tuple[list[Any], list[Any]]:
+    """Cells and sort keys of the fundamental columns: score (or status), conflict, components, coverage, TTM date, notes.  ``get_watchlist``
+    (table shape) carries them in ``fundamental`` with short keys (status absent = scored, model absent = standard)."""
+    info = _d(item.get("fundamental"))
+    item = {**item, "fundamental_status": info.get("status") or ("SCORED" if item.get("fundamental_score") is not None else None),
+            "fundamental_model": info.get("model"), "fundamental_coverage_pct": info.get("cov"), "fundamental_components": info.get("comp"),
+            "fundamental_as_of": info.get("ttm"), "fundamental_notes": info.get("notes")} if info else item
+    score, status = _num(item.get("fundamental_score")), item.get("fundamental_status")
+    if score is not None:
+        main: Any = Presented(fmt_score(score), FUNDAMENTAL_TIP + (" Modell: Banken/Versicherer." if item.get("fundamental_model") == "financial" else ""))
+    elif status in FUNDAMENTAL_STATUS_TEXT:
+        main = Presented(*FUNDAMENTAL_STATUS_TEXT[status])
+    else:
+        main = DASH
+    conflict = format_reason_code(item.get("score_conflict")) if item.get("score_conflict") else Presented(DASH)
+    components = _d(item.get("fundamental_components"))
+    parts = [f"{COMPONENT_TEXT.get(k, k)} {DASH if v is None else fmt_score(v)}" for k, v in components.items()]
+    coverage = _num(item.get("fundamental_coverage_pct"))
+    notes = [str(n) for n in _l(item.get("fundamental_notes"))]
+    tips = [f"{NOTE_TEXT.get(n.split(':')[0], n)}" + (f" ({n.split(':', 1)[1].strip()})" if ":" in n and n.split(":", 1)[1].strip() else "") for n in notes]
+    note_cell: Any = Presented(f"{len(notes)} Hinweis" + ("e" if len(notes) != 1 else ""), "\n".join(tips)) if notes else DASH
+    cells = [main, conflict, " · ".join(parts) if parts else DASH, DASH if coverage is None else f"{fmt_score(coverage)} %", _day(item.get("fundamental_as_of")), note_cell]
+    keys = [score, str(conflict).lower() if item.get("score_conflict") else None, None, coverage, item.get("fundamental_as_of"), len(notes) or None]
+    return cells, keys
+
+
 def build_row(item: dict) -> WatchRow:
     sid = _int(item.get("security_id")) or 0
     symbol, name = _text(item.get("symbol")), _text(item.get("name"))
@@ -120,16 +175,19 @@ def build_row(item: dict) -> WatchRow:
     entry = _entry(item)
     strategy = strategy_text(item.get("strategy"))
     held = bool(item.get("held"))
-    cells = [symbol, name, strategy, DASH if priority is None else str(priority), DASH if rank is None else str(rank), fmt_score(score), status, assessment, entry, quality, news,
-             "Ja" if held else DASH, _day(item.get("as_of")), _text(item.get("isin"))]
-    sort_keys: list[Any] = [c.lower() for c in cells]
-    sort_keys[3], sort_keys[4], sort_keys[5] = priority, rank, score
+    f_cells, f_keys = _fundamental_cells(item)
+    cells = [symbol, name, strategy, DASH if priority is None else str(priority), DASH if rank is None else str(rank), fmt_score(score), f_cells[0], f_cells[1],
+             status, assessment, entry, quality, news, "Ja" if held else DASH, _day(item.get("as_of")), _text(item.get("isin"))]
+    sort_keys: list[Any] = [str(c).lower() for c in cells]
+    sort_keys[3], sort_keys[4], sort_keys[5], sort_keys[6], sort_keys[7] = priority, rank, score, f_keys[0], f_keys[1]
     needs_a_look = item.get("news_status") in ("NEWS_ATTENTION", "NEWS_HIGH_ATTENTION")
     sector = item.get("sector") if isinstance(item.get("sector"), str) else None
     source = item.get("sector_source") if item.get("sector_source") in ("public", "local") and sector else "none"
     public = item.get("sector_public") if isinstance(item.get("sector_public"), str) else None
     cells.append(sector_text(sector, source))
     sort_keys.append(None if sector is None else sector.lower())
+    cells.extend(f_cells[2:])
+    sort_keys.extend(f_keys[2:])
     return WatchRow(sid, symbol, name, held, bool(item.get("annotated")), priority, str(status), strategy, str(quality), cells, sort_keys,
                     " ".join(str(x) for x in (item.get("symbol"), item.get("name"), item.get("isin")) if x).lower(), "warning" if needs_a_look else "",
                     item.get("strategy") if isinstance(item.get("strategy"), str) else None, sector, source, public)

@@ -11,7 +11,9 @@ This module only *joins and presents* results that already exist:
 * the last finished discovery report (``DISCOVERY_READY`` candidates),
 * the last finished market-intelligence report (news context).
 
-It computes no score, no rank, no sizing and no recommendation of its own.  News are attached as context and a
+It computes no score, no rank, no sizing and no recommendation of its own.  The separate fundamental score (``fundamental_score.py``) is
+passed in and shown next to the momentum score with its conflict flag; it changes no group, rank, sizing or decision and is never
+combined with the momentum score.  News are attached as context and a
 context status (``NEWS_*``) only; they never change a discovery score, PROMOTE, ENTRY_READY, a rank, a position size or a
 SELL/TRIM/HOLD decision.  Nothing is written, nothing is fetched, no order is created, no LLM is involved.
 """
@@ -24,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 import discovery_report as dr
+import fundamental_score as fs
 import intelligence_report as ir
 from market_intelligence import MACRO_CATEGORIES, company_mentioned
 from security_aliases import TEXT_MATCHES, AliasIndex, split_symbol, symbol_key
@@ -31,6 +34,7 @@ from strategy_config import DataQualityConfig, MarketIntelligenceConfig
 
 SCHEMA_VERSION = 1
 SOURCES = ("WATCHLIST", "DISCOVERY", "BOTH")
+SORT_KEYS = ("DEFAULT", "MOMENTUM", "FUNDAMENTAL")
 GROUPS = ("ENTRY_READY", "WAIT_FOR_TRIGGER", "DISCOVERY_READY", "OTHER")
 NEWS_STATUSES = ("NEWS_CLEAR", "NEWS_ATTENTION", "NEWS_HIGH_ATTENTION", "NEWS_UNAVAILABLE")
 NEWS_FILTERS = (*NEWS_STATUSES, "RELEVANT", "NOT_HIGH")
@@ -240,8 +244,12 @@ def build_opportunity_view(
     discovery_max_age_days: Optional[int] = None,
     mi_max_age_hours: Optional[int] = None,
     alias_index: Optional[AliasIndex] = None,
+    fundamentals: Optional[Mapping[int, Mapping[str, Any]]] = None,
 ) -> dict[str, Any]:
     """Pure join of already computed results.  Inputs are never modified.
+
+    ``fundamentals`` (``security_id -> fundamental_score`` result) adds the separate fundamental score, its components, coverage, data date,
+    notes and the conflict flag against the momentum score to every row of a known security.
 
     ``alias_index`` (Security-Master view) makes the join alias consistent: the same security is found under its canonical symbol, its Yahoo
     symbol, another source alias or its ISIN, and its news are attached by ``security_id`` as well as by symbol."""
@@ -281,6 +289,10 @@ def build_opportunity_view(
 
     def finish(row: dict[str, Any], yahoo: Optional[str], news_id: Optional[int] = None) -> None:
         news_id = row.get("security_id") if row.get("security_id") is not None else news_id
+        fundamental = (fundamentals or {}).get(news_id) if news_id is not None else None
+        row.update(fs.compact(fundamental) if fundamental is not None else
+                   {"fundamental_score": None, "fundamental_status": "NOT_IN_DATABASE" if news_id is None else ("UNAVAILABLE" if fundamentals is None else None)})
+        row["score_conflict"] = fs.score_conflict(row.get("momentum_score"), fundamental)
         row["market_intelligence_summary"] = news_context(yahoo, row["name"], index, detail=True, security_id=news_id, id_index=id_index)
         row["aliases"] = _row_aliases(alias_index, news_id, row["symbol"], yahoo)
         rows.append(row)
@@ -392,6 +404,10 @@ def _methodology() -> dict[str, Any]:
         },
         "group_order": list(GROUPS), "order_within_group": "engine rank, entry_score (desc), discovery rank, watchlist priority (desc), security_id, symbol",
         "capital_fit": "informational comparison of one share's price with deployable cash; no sizing and no order",
+        "fundamental_score": "separate 0-100 score (valuation, cash flow, growth, balance sheet; banks/insurers: P/E, P/B, ROE, growth) with coverage; "
+                             "no score below 60 % coverage (DATA_INSUFFICIENT); untested starting weights; changes no group, rank or decision; no combined score",
+        "score_conflict": "MOMENTUM_WITHOUT_FUNDAMENTALS (momentum >= 50, fundamental < 40) / FUNDAMENTALS_WITHOUT_MOMENTUM (fundamental >= 60, momentum < 20); "
+                          "the momentum score keeps its own scale",
     }
 
 
@@ -485,9 +501,11 @@ def _high_attention(rows: Sequence[Mapping[str, Any]], positions: Sequence[Mappi
 # ---------------------------------------------------------------- reader-side query / compacting / rendering
 ROW_FIELDS = (
     "symbol", "name", "source", "group", "held", "discovery_rank", "discovery_score", "discovery_status", "promotion_status", "entry_status", "entry_rank", "entry_score",
-    "momentum_score", "confidence", "current_price_eur", "technical_quality", "fundamental_quality", "event_risk_quality", "plan_status", "plan_reason", "capital_fit",
+    "momentum_score", "fundamental_score", "fundamental_status", "score_conflict", "confidence", "current_price_eur", "technical_quality", "fundamental_quality",
+    "event_risk_quality", "plan_status", "plan_reason", "capital_fit",
 )
-DETAIL_EXTRA_FIELDS = ("yahoo_symbol", "security_id", "watchlist_priority", "planned_capital_eur", "planned_quantity", "proposed_capital_eur", "proposed_quantity", "reason_codes")
+DETAIL_EXTRA_FIELDS = ("yahoo_symbol", "security_id", "watchlist_priority", "planned_capital_eur", "planned_quantity", "proposed_capital_eur", "proposed_quantity", "reason_codes",
+                       "fundamental_model", "fundamental_coverage_pct", "fundamental_components", "fundamental_as_of", "fundamental_notes")
 
 
 def _symbol_wanted(row: Mapping[str, Any], wanted: Sequence[str]) -> bool:
@@ -514,8 +532,10 @@ def query_view(
     symbol: Optional[str] = None,
     limit: int = DEFAULT_LIMIT,
     detail: bool = False,
+    sort_by: str = "DEFAULT",
 ) -> dict[str, Any]:
-    """Filter / compact an already built view (pure)."""
+    """Filter / compact an already built view (pure).  ``sort_by`` MOMENTUM or FUNDAMENTAL orders the matching rows by that score (higher first,
+    rows without a score last) instead of the default group / engine-rank order; it changes no rank or decision."""
     fail = lambda error, message: {"ok": False, "operation": "get_opportunity_view", "error": error, "message": message}
     wanted_source = str(source or "ALL").strip().upper()
     if wanted_source not in ("ALL", *SOURCES):
@@ -527,13 +547,19 @@ def query_view(
     if wanted_news and wanted_news not in NEWS_FILTERS:
         return fail("INVALID_NEWS_STATUS", f"news_status must be one of {', '.join(NEWS_FILTERS)}")
     wanted_symbols = [s.strip().upper() for s in str(symbol).split(",") if s.strip()] if symbol else []
+    wanted_sort = str(sort_by or "DEFAULT").strip().upper()
+    if wanted_sort not in SORT_KEYS:
+        return fail("INVALID_SORT", f"sort_by must be one of {', '.join(SORT_KEYS)}")
 
     matching = [r for r in view["opportunities"]
                 if wanted_source in ("ALL", r["source"]) and wanted_status in ("ALL", r["group"])
                 and (wanted_news is None or _news_wanted(r["market_intelligence_summary"], wanted_news)) and (not wanted_symbols or _symbol_wanted(r, wanted_symbols))]
+    if wanted_sort != "DEFAULT":
+        key = "momentum_score" if wanted_sort == "MOMENTUM" else "fundamental_score"
+        matching.sort(key=lambda r: (_num(r.get(key)) is None, -(_num(r.get(key)) or 0.0)))  # stable: ties keep the default order
     applied = max(1, min(int(limit), MAX_LIMIT_DETAIL if detail else MAX_LIMIT_COMPACT))
     if not detail:
-        return _compact_response(view, matching, applied, limit, wanted_source, wanted_status, wanted_news, wanted_symbols)
+        return _compact_response(view, matching, applied, limit, wanted_source, wanted_status, wanted_news, wanted_symbols, wanted_sort)
     fields = ROW_FIELDS + DETAIL_EXTRA_FIELDS
     rows = []
     for row in matching[:applied]:
@@ -562,12 +588,14 @@ def query_view(
         | {"positions": [_slim_position(p, detail, 6 if wanted_symbols else 2) for p in positions]},
         "watchlist_candidates": view["watchlist_candidates"], "discovery_candidates": {**view["discovery_candidates"], "shown": shown[:8], "shown_total": len(shown)},
         "market_context": {**view["market_context"], "high_attention": view["market_context"]["high_attention"][:HIGH_ATTENTION_LIMIT], "macro_context": _slim_macro(view["market_context"]["macro_context"], detail)},
-        "filter": {"source": wanted_source, "status": wanted_status, "news_status": wanted_news, "symbol": wanted_symbols or None, "limit_requested": limit, "limit_applied": applied, "detail": bool(detail)},
+        "filter": {"source": wanted_source, "status": wanted_status, "news_status": wanted_news, "symbol": wanted_symbols or None, "sort_by": wanted_sort,
+                   "limit_requested": limit, "limit_applied": applied, "detail": bool(detail)},
         "matching": len(matching), "returned": len(rows), "truncated": len(matching) > len(rows), "opportunities": rows,
         "warnings": view["warnings"],
         "notes": [
             "Read-only join of the last orchestrator result, the last discovery report and the last market-intelligence report; no web request, no scan, no database write, no order.",
             "NEWS is context only (NEWS_* status): it changes no discovery score, PROMOTE/ENTRY_READY, rank, position size or SELL/TRIM/HOLD. There is no combined score.",
+            "fundamental_score is a separate perspective next to momentum_score (untested starting weights); it changes no group, rank or decision and is never combined with it.",
         ],
     }
     if detail:
@@ -623,9 +651,18 @@ def _compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"symbol": row["symbol"], "name": str(row["name"])[:28], "source": row["source"]}
     if row["held"]:
         out["held"] = True
-    for key in ("entry_status", "entry_rank", "entry_score", "momentum_score", "confidence", "current_price_eur", "discovery_rank", "discovery_score"):
+    for key in ("entry_status", "entry_rank", "entry_score", "momentum_score", "fundamental_score", "confidence", "current_price_eur", "discovery_rank", "discovery_score"):
         if row.get(key) is not None:
             out[key] = row[key]
+    if row.get("fundamental_status") not in (None, fs.SCORED):
+        out["fundamental_status"] = row["fundamental_status"]
+    if row.get("fundamental_coverage_pct") is not None:
+        components = "/".join(f"{name[:3]}={'-' if value is None else value}" for name, value in (row.get("fundamental_components") or {}).items())
+        out["fundamental_detail"] = f"{components} cov={row['fundamental_coverage_pct']}% ttm={row.get('fundamental_as_of') or '-'}"
+        if row.get("fundamental_notes"):
+            out["fundamental_notes"] = list(row["fundamental_notes"])[:3]
+    if row.get("score_conflict"):
+        out["score_conflict"] = row["score_conflict"]
     if row.get("discovery_status") not in (None, "DISCOVERY_READY"):
         out["discovery_status"] = row["discovery_status"]
     if row.get("promotion_status") not in (None, "PROMOTE"):
@@ -651,7 +688,7 @@ def _compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _compact_response(view: Mapping[str, Any], matching: Sequence[Mapping[str, Any]], applied: int, limit: Any, source: str, status: str,
-                      news: Optional[str], symbols: Sequence[str]) -> dict[str, Any]:
+                      news: Optional[str], symbols: Sequence[str], sort_by: str = "DEFAULT") -> dict[str, Any]:
     """The compact answer: only the requested rows, a minimal capital frame, short freshness - no side blocks, no rendered text."""
     meta, context = view["metadata"], view["portfolio_context"]
     cap, after, plan = context.get("capital") or {}, context.get("after_actions") or {}, context.get("after_plan") or {}
@@ -667,7 +704,7 @@ def _compact_response(view: Mapping[str, Any], matching: Sequence[Mapping[str, A
             "planned_entries_total_eur": plan.get("planned_entries_total_eur"), "remaining_buying_capacity_eur": plan.get("remaining_buying_capacity_eur"),
             "swing_pct": cap.get("swing_pct"), "swing_target_pct": cap.get("swing_target_pct"),
         }
-    active = {k: v for k, v in (("source", source if source != "ALL" else None), ("status", status if status != "ALL" else None), ("news_status", news), ("symbol", list(symbols) or None)) if v}
+    active = {k: v for k, v in (("source", source if source != "ALL" else None), ("status", status if status != "ALL" else None), ("news_status", news), ("symbol", list(symbols) or None), ("sort_by", sort_by if sort_by != "DEFAULT" else None)) if v}
     if active:
         response["filter"] = active
     response.update(matching=len(matching), returned=len(rows), truncated=len(matching) > len(rows), opportunities=rows)
@@ -770,9 +807,13 @@ def render_view_de(response: Mapping[str, Any]) -> str:
         lines.append("| - | - | - | - | keine geplanten Entries |")
     others = [r for r in response["opportunities"] if r["source"] in ("WATCHLIST", "BOTH") and r["entry_status"] is not None and r["plan_status"] != "PLANNED"]
     if others:
-        lines += ["", "### Weitere Watchlist-Kandidaten (nicht im Plan)", "| Symbol | Entry Status | Rank | Score | Plan | News Context |", "|---|---|---|---|---|---|"]
+        lines += ["", "### Weitere Watchlist-Kandidaten (nicht im Plan)", "| Symbol | Entry Status | Rank | Score | Momentum | Fundamental | Widerspruch | Plan | News Context |",
+                  "|---|---|---|---|---|---|---|---|---|"]
         for r in others:
-            lines.append(f"| {r['symbol']} | {r['entry_status']} | {r['entry_rank'] if r['entry_rank'] is not None else '-'} | {r['entry_score'] if r['entry_score'] is not None else '-'} | {r['plan_status']}{(' / ' + r['plan_reason']) if r['plan_reason'] else ''} | {r['market_intelligence_summary']['status']} |")
+            fundamental = r.get("fundamental_score") if r.get("fundamental_score") is not None else (r.get("fundamental_status") or "-")
+            lines.append(f"| {r['symbol']} | {r['entry_status']} | {r['entry_rank'] if r['entry_rank'] is not None else '-'} | {r['entry_score'] if r['entry_score'] is not None else '-'} | "
+                         f"{r['momentum_score'] if r.get('momentum_score') is not None else '-'} | {fundamental} | {r.get('score_conflict') or '-'} | "
+                         f"{r['plan_status']}{(' / ' + r['plan_reason']) if r['plan_reason'] else ''} | {r['market_intelligence_summary']['status']} |")
     discovery_rows = response["discovery_candidates"]["shown"]
     lines += ["", "### Neue Discovery-Chancen", "| Symbol | Discovery Rank | Score | News Context | Status | Kapital |", "|---|---|---|---|---|---|"]
     for r in discovery_rows:

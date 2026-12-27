@@ -46,11 +46,13 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.8.0** | **erreicht (24.12.2026)** | Handbuch DE/EN in der Weboberfläche, Investmentstrategie je Depot, manuelle Transaktionsverwaltung ([Abschnitt](#v180--handbuch-depotstrategie-und-manuelle-transaktionen)) |
 | **v1.9.0** | **erreicht (27.12.2026)** | Risiko- und Stressszenarioanalyse: Risikoprofil, Risikobeiträge, konfigurierbare Szenarien, historische Stressphasen, Cockpit ([Abschnitt](#v190--risiko--und-stressszenarioanalyse)) |
 | **v1.10.0** | **erreicht (27.12.2026)** | Data Management & Universal Import: Kapital-Seite, Anfangsbestand, Mehrfacherfassung, universeller CSV-Import, Broker-Abgleich ([Abschnitt](#v1100--data-management--universal-import)) |
+| Fundamental-Score | umgesetzt, noch nicht released | getrennter Fundamental-Score neben dem unveränderten Momentum-Score, Widerspruchshinweise; bewusste Ausnahme von „keine neuen Scores“, kein Gesamtscore ([Abschnitt](#fundamental-score--bewusste-ausnahme)) |
 
 ## Leitlinien
 
 - VIPER ist eine Investment Decision Support Platform, kein autonomer Trader: keine automatische Orderausführung, keine künstlichen
-  Gesamtscores, keine zweite Bewertungsengine. Deterministische Befunde und LLM-Interpretation bleiben getrennt.
+  Gesamtscores, keine zweite Bewertungsengine. Deterministische Befunde und LLM-Interpretation bleiben getrennt. Einzige, bewusste Ausnahme von
+  „keine neuen Scores“ ist der getrennte [Fundamental-Score](#fundamental-score--bewusste-ausnahme); ein Gesamtscore bleibt ausgeschlossen.
 - VIPER bleibt eigenständig; keine Laufzeitabhängigkeit von REAPER-AI. REAPER-AI dient nur als technische Referenz (Warm Paper, Installer).
 - Bestehende Trading-Engine, SQLite-Daten und bewährte Scheduler-Funktionen wiederverwenden.
 - Parqet dient als Referenz für Portfolioübersichten, nicht als Vorlage für einen vollständigen Nachbau.
@@ -1071,6 +1073,51 @@ manuell starten, unter Windows und Linux. Keine zweite Task-Wahrheit außerhalb 
   importierbar. Probelauf gegen die Produktions-Tasks: einzige Abweichung ist „Aktiviert“.
 - Screenshots der Web-Oberfläche mit einer Demo-Datenbank (erfundene Werte) in `docs/images`, eingebunden in `docs/web.*.md`.
 - **Produktion umgestellt am 24.10.2026** (Commit `708515b`, Windows-Aufgabenplanung als Backend).
+
+## Fundamental-Score – bewusste Ausnahme
+
+**Status:** umgesetzt (27.12.2026), noch nicht released.
+
+**Ziel:** neben dem Momentum-Score einen getrennten Fundamental-Score ausweisen und Widersprüche zwischen beiden sichtbar machen.
+
+**Ausnahme:** Die Leitlinie „keine neuen Scores“ gilt weiter; der Fundamental-Score ist eine einzelne, ausdrücklich freigegebene Ausnahme.
+Er ist eine eigene Perspektive: Er ändert weder `trading_analytics.momentum_score` noch `BUY_SCORE_THRESHOLD`, Einstiegslogik, Ränge oder
+Planner-Aktionen, und er wird nie mit dem Momentum-Score zu einem Gesamtscore verrechnet. Ein Gesamtscore bleibt ausgeschlossen.
+`fundamental_quality` in `swing_promotion`/`opportunity_view` ist ein Datenqualitätsstatus und bleibt davon getrennt.
+
+**Ausgangslage (geprüft an v1.10.0):** Der Momentum-Score enthält nur Trend, Performance 1/3/6 Monate, RSI und Drawdown (Summe etwa −90
+bis +70, Kaufschwelle 20). `valuation_metrics.py` liefert KGV, KUV, KBV, EV/Umsatz, EV/EBITDA, P/FCF und FCF-Rendite auf TTM-Basis. Die
+Perspektive „Unternehmensqualität“ (v1.4.0) rechnet Wachstum nur aus der letzten Periode gegen die Vorjahresperiode, bei Quartalen also aus
+einem Einzelquartal; der Fundamental-Score rechnet TTM gegen TTM.
+
+**Umsetzung:**
+
+- `tools/trading/fundamental_score.py`: reine Funktion `fundamental_score` (0–100, Komponenten, Abdeckung, Hinweise), `score_conflict`,
+  Leser `score_securities` über `valuation_metrics` und die gespeicherten Fundamentals (punktgenau zum Kursdatum der Bewertungszeile).
+  Keine neue Tabelle, keine Migration, keine neue Abhängigkeit.
+- Gewichte, Bänder und Schwellen zentral in `strategy_config.FundamentalScoreConfig`: Bewertung 35 (KGV, EV/EBITDA, relativ zum
+  Sektor-Median ab 5 Vergleichswerten, sonst absolut), Cashflow 25 (FCF-Rendite, FCF/Gewinn), Wachstum 25 (Umsatz, Gewinn; je Rate auf
+  ±30 % begrenzt, Rohwert sichtbar, BASE_EFFECT über +100 % oder bei Vorjahresbasis nahe null, keine Rate bei Vorjahresverlust),
+  Bilanz 15 (Nettoverschuldung/EBITDA). Unter 60 % Abdeckung `DATA_INSUFFICIENT`.
+- Banken und Versicherer (geprüfte Liste `universe/financial_models_v1.json`, sonst Branche Bank/Versicherung): KGV, KBV, Eigenkapitalrendite
+  und Wachstum; FCF, EV/EBITDA und Nettoverschuldung entfallen.
+- Bekannte Sondereffekte aus `universe/fundamental_special_items_v1.json` werden nur gekennzeichnet (Liste startet leer; Einträge nur mit
+  veröffentlichter Quelle).
+- Widerspruch: `MOMENTUM_WITHOUT_FUNDAMENTALS` (Momentum ≥ 50, Fundamental < 40), `FUNDAMENTALS_WITHOUT_MOMENTUM` (Fundamental ≥ 60,
+  Momentum < 20), Momentum auf seiner eigenen Skala.
+- Watchlist (Web-Tabelle und `get_watchlist`) und Opportunity View (`get_opportunity_view`, neuer Parameter `sort_by`): beide Scores in
+  getrennten, sortierbaren Spalten, dazu Komponenten, Abdeckung, TTM-Stand und Hinweise. Die Standardsortierung bleibt unverändert.
+- Regressionstests `tests/test_fundamental_score.py` (synthetische Daten).
+
+**Startannahmen:** Alle Gewichte, Bänder und Schwellen sind ungetestet. Sie werden nicht so verschoben, dass bestimmte Aktien oben landen.
+
+**Offen:**
+
+- Discovery-Kandidaten, die nicht im Datenbestand sind, haben keine Fundamentaldaten (Status `NOT_IN_DATABASE`); ein Abruf für sie ist nicht
+  Teil dieser Änderung.
+- Sektor-relative Bewertung greift nur, wo eine Sektor-Gruppe mindestens 5 Werte hat; sonst absolute Bänder (Hinweis `VALUATION_ABSOLUTE`).
+- Vorschlag Backtest: nur mit Daten, die zum jeweiligen Zeitpunkt veröffentlicht waren (Sichtbarkeit nach `filing_date` bzw. `fetched_at`, wie
+  `valuation_metrics`), Score je Monatsende gegen die Rendite der folgenden 3/6/12 Monate; erst danach Gewichte ändern. Nicht beauftragt.
 
 ## Nach v1.0.0
 

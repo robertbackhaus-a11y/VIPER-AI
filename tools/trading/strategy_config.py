@@ -210,6 +210,55 @@ class RevaluationConfig:
 
 
 @dataclass(frozen=True)
+class FundamentalScoreConfig:
+    """Getrennter Fundamental-Score (``fundamental_score.py``): Gewichte, Bänder und Schwellen.
+
+    ALLE Werte sind UNGETESTETE STARTANNAHMEN.  Sie sind weder optimiert noch durch einen Backtest belegt und
+    dürfen nicht so verschoben werden, dass bestimmte Aktien oben landen.  Der Score ändert keinen
+    ``momentum_score``, keine Einstiegsschwelle, keinen Rang und keine Planner-Aktion; es gibt keinen Gesamtscore.
+
+    Ein Band ``(gut, schlecht)`` bildet linear auf 100 (gut) bis 0 (schlecht) ab und begrenzt außerhalb.
+    Die Gewichte je Komponente werden gleichmäßig auf ihre Kennzahlen verteilt; fehlende Kennzahlen zählen nicht
+    als 0, sondern werden aus Zähler und Nenner herausgenommen (Abdeckung = vorhandenes / anwendbares Gewicht).
+    """
+
+    weights: tuple[tuple[str, float], ...] = (("valuation", 35.0), ("cashflow", 25.0), ("growth", 25.0), ("balance", 15.0))
+    # Banken und Versicherer: kein FCF, kein EV/EBITDA, keine Nettoverschuldung; eigene Kennzahlen.
+    financial_weights: tuple[tuple[str, float], ...] = (("valuation", 35.0), ("profitability", 25.0), ("growth", 25.0))
+    min_coverage_pct: float = 60.0
+    # Bewertung: relativ zum Sektor-Median (Verhältnis Wert / Median), sonst absolut.
+    sector_relative_band: tuple[float, float] = (0.6, 1.6)
+    sector_min_peers: int = 5
+    pe_band: tuple[float, float] = (10.0, 35.0)
+    ev_ebitda_band: tuple[float, float] = (6.0, 25.0)
+    pb_financial_band: tuple[float, float] = (1.0, 3.0)
+    # Cashflow und Profitabilität
+    fcf_yield_band: tuple[float, float] = (8.0, 0.0)
+    fcf_conversion_band: tuple[float, float] = (1.0, 0.5)
+    roe_financial_band: tuple[float, float] = (15.0, 5.0)
+    # Wachstum (TTM gegen TTM des Vorjahres)
+    growth_cap_pct: float = 30.0
+    base_effect_pct: float = 100.0
+    base_near_zero_margin_pct: float = 1.0  # Vorjahresgewinn unter 1 % des Vorjahresumsatzes = Basis nahe null
+    prior_ttm_min_days: int = 330
+    prior_ttm_max_days: int = 400
+    # Bilanz
+    net_debt_ebitda_band: tuple[float, float] = (0.0, 4.0)
+    # Widerspruch (Momentum auf seiner eigenen Skala, etwa -90 bis +70; 20 = BUY_SCORE_THRESHOLD)
+    conflict_momentum_high: float = 50.0
+    conflict_fundamental_low: float = 40.0
+    conflict_fundamental_high: float = 60.0
+    conflict_momentum_low: float = 20.0
+
+    def __post_init__(self) -> None:
+        for name in ("weights", "financial_weights"):
+            if any(float(w) < 0.0 for _, w in getattr(self, name)) or sum(float(w) for _, w in getattr(self, name)) <= 0.0:
+                raise ValueError(f"{name} must be non-negative and not all zero")
+        if not 0.0 <= float(self.min_coverage_pct) <= 100.0:
+            raise ValueError("min_coverage_pct must be between 0 and 100")
+
+
+@dataclass(frozen=True)
 class StrategyConfig:
     """Single entry point for all deterministic strategy parameters."""
 
@@ -224,3 +273,4 @@ class StrategyConfig:
     market_intelligence: MarketIntelligenceConfig = field(default_factory=MarketIntelligenceConfig)
     risk: RiskGuardConfig = field(default_factory=RiskGuardConfig)
     revaluation: RevaluationConfig = field(default_factory=RevaluationConfig)
+    fundamental_score: FundamentalScoreConfig = field(default_factory=FundamentalScoreConfig)

@@ -2,7 +2,7 @@
 
 ## Purpose and background
 
-The **watchlist** collects securities you are watching or considering for an entry, and held securities you follow closely. For each entry it shows the engine's technical assessment (momentum score, rank), the classification for a swing entry, the status in the entry plan, data quality and news. Here you also set strategy, priority and sector and add new securities to the database.
+The **watchlist** collects securities you are watching or considering for an entry, and held securities you follow closely. For each entry it shows the engine's technical assessment (momentum score, rank), separately a fundamental score with components and coverage, the classification for a swing entry, the status in the entry plan, data quality and news. Here you also set strategy, priority and sector and add new securities to the database.
 
 The watchlist is global: it applies to all depots. Strategies, however, are per depot; a strategy set in Gesamt applies to the default depot.
 
@@ -45,7 +45,9 @@ The watchlist is global: it applies to all depots. Strategies, however, are per 
 
 | Column | Meaning |
 |---|---|
-| Rang, Score | engine momentum score from trend (price above SMA50/SMA200, SMA50 above SMA200), performance 1/3/6 months, RSI 14 and 52-week drawdown; each component capped; rank by descending score |
+| Rang, Momentum | engine momentum score from trend (price above SMA50/SMA200, SMA50 above SMA200), performance 1/3/6 months, RSI 14 and 52-week drawdown; each component capped; the sum runs from about −90 to +70; rank by descending score |
+| Fundamental | separate fundamental score 0–100 (see below); "Daten unzureichend" (insufficient data) below 60 % coverage, "Nicht anwendbar" (not applicable) for ETFs |
+| Widerspruch (conflict) | "Momentum ohne Fundament" (momentum ≥ 50, fundamental < 40) or "Fundament ohne Momentum" (fundamental ≥ 60, momentum < 20) |
 | Status | watchlist status (for example Beobachtung = watching) |
 | Einstufung | result of the swing release: PROMOTE (released), KEEP_WATCHING, REJECT, DATA_INSUFFICIENT |
 | Einstieg (entry) | status in the [planner](planner.md)'s entry plan, for example ENTRY_READY or WAIT_FOR_TRIGGER |
@@ -53,6 +55,30 @@ The watchlist is global: it applies to all depots. Strategies, however, are per 
 | News | news situation of the market intelligence report: high attention, attention, clear, not available |
 | Bestand (held) | yes if held in an active depot |
 | Sektor | sector group; "(lokal)" = from the local mapping |
+| Komponenten | points per component: Bew(ertung) = valuation, CF = cash flow, Wachst(um) = growth, Bilanz = balance sheet; for banks and insurers EKR (return on equity) instead of CF and no balance sheet |
+| Abdeckung (coverage) | share of the weighted metrics that are available |
+| Fund.-Stand | period end of the trailing twelve months (TTM) the fundamental score is based on |
+| Hinweise (notes) | number of notes; the tooltip explains them (for example base effect, loss, outdated valuation row) |
+
+### Fundamental score
+
+The fundamental score is a perspective of its own next to the momentum score. It changes neither the momentum score nor rank, classification, entry or planner, and the two scores are never combined into an overall score. It has nothing to do with the column "Daten" or the data quality of the swing release.
+
+| Component | Weight | Metrics |
+|---|---|---|
+| Valuation | 35 | P/E and EV/EBITDA; relative to the median of the sector group when at least 5 values of the group exist, otherwise absolute bands (P/E 10 to 35, EV/EBITDA 6 to 25) |
+| Cash flow | 25 | FCF yield (8 % and more full points, 0 % and less none) and FCF relative to net income (1.0 full points, 0.5 none) |
+| Growth | 25 | revenue and net income of the trailing twelve months against the twelve months one year earlier; each rate capped at −30 % to +30 %, the raw value stays visible |
+| Balance sheet | 15 | net debt to EBITDA (0 or net cash full points, 4 and more none) |
+
+Rules:
+
+- **Missing values never count as zero.** The weights of the available metrics are normalised; below 60 % coverage there is no score.
+- **A loss is never cheap:** a negative P/E or negative EBITDA gives 0 points.
+- **Base effect:** above +100 % growth or with a prior-year net income below 1 % of prior-year revenue the note BASE_EFFECT is shown. With a prior-year net income of zero or below no rate is calculated.
+- **Banks and insurers** (reviewed list in `financial_models_v1.json` or an industry naming a bank/insurer) are rated with P/E, P/B (1 to 3), return on equity (15 % full points, 5 % none) and growth; FCF, EV/EBITDA and net debt do not apply. Exchange operators and payment companies stay in the standard model.
+- **Known special effects** (one-off payments, an extra week) from `fundamental_special_items_v1.json` are flagged, not adjusted.
+- **All weights, bands and thresholds are untested starting assumptions.** No backtest supports them; they are set centrally in `strategy_config.FundamentalScoreConfig`.
 
 Sources: prices (Yahoo), engine assessment, market intelligence report (Market Intelligence task), candidate discovery (Candidate Discovery task), sector map.
 
@@ -62,6 +88,8 @@ Sources: prices (Yahoo), engine assessment, market intelligence report (Market I
 - **Score below 20:** WAIT_FOR_TRIGGER; no swing entry is planned.
 - **"News-Bericht fehlt"** (news report missing): the market intelligence report is missing or older than 24 hours.
 - **Empty score cell:** data for the calculation is missing; the entry is sorted to the end, not removed.
+- **The fundamental score is no buy recommendation.** A conflict is a reason to take a look, not a decision; sorting by the column changes no rank.
+- **"Daten unzureichend" for the fundamental score:** usually the share count is missing (then P/E and FCF yield are missing) or the valuation row predates the stored fundamentals (note "Bewertungszeile älter …"; the next valuation task refreshes it).
 
 ## Example
 
@@ -83,3 +111,5 @@ Voltchip Semiconductor (VCHP) is rank 1 with score 60.5, status watching, data O
 | Data "insufficient" | fewer than 30 price days | fetch history ([Master data](masterdata.md)) |
 | Sector missing | symbol not in the sector map | choose a sector in the table (local mapping) |
 | Strategy change has no effect in the depot | set in Gesamt (applies to the default depot) | set it in the intended depot |
+| Fundamental "Daten unzureichend" | share count, fundamentals or prior-year base missing | check the data gaps in [Master data](masterdata.md); nothing is estimated |
+| Valuation always "absolute" | fewer than 5 values of the sector group with P/E or EV/EBITDA | note it; add more securities of the group to the database |

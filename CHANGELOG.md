@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+Separate fundamental score next to the unchanged momentum score; a deliberate, documented exception to the roadmap rule "no new scores". There is still no overall score. No new table, no migration, no new dependency, no order, no recommendation.
+
+### Added
+- `tools/trading/fundamental_score.py`: fundamental score 0–100 with components (valuation 35: P/E and EV/EBITDA relative to the sector median from 5 peers, otherwise absolute; cash flow 25: FCF yield, FCF / net income; growth 25: revenue and net income TTM against the prior-year TTM, capped at ±30 % with the raw rate kept; balance sheet 15: net debt / EBITDA), coverage and notes. Missing values are never counted as zero; below 60 % coverage the result is `DATA_INSUFFICIENT`. A loss or a negative EBITDA scores 0. Notes `BASE_EFFECT` (above +100 % or a prior-year base near zero), no growth rate after a prior-year loss. Banks and insurers (`universe/financial_models_v1.json`) use P/E, P/B, return on equity and growth. Known special effects (`universe/fundamental_special_items_v1.json`, empty for now) are flagged, never adjusted.
+- Weights, bands and thresholds in `strategy_config.FundamentalScoreConfig`; all of them are untested starting assumptions.
+- Conflict flags `MOMENTUM_WITHOUT_FUNDAMENTALS` (momentum ≥ 50, fundamental < 40) and `FUNDAMENTALS_WITHOUT_MOMENTUM` (fundamental ≥ 60, momentum < 20).
+- Watchlist (web table and `get_watchlist`): separate sortable columns Momentum, Fundamental, Widerspruch, Komponenten, Abdeckung, Fund.-Stand and Hinweise. `get_opportunity_view`: fundamental score, components, coverage, TTM date, notes and conflict per row, new parameter `sort_by` (DEFAULT, MOMENTUM, FUNDAMENTAL).
+- Tests `tests/test_fundamental_score.py` (synthetic data).
+
+### Unchanged
+- `momentum_score`, `BUY_SCORE_THRESHOLD`, entry logic, ranks, the default order of both views and all planner actions.
+
 ## [1.10.0] - 2026-12-27
 
 Data management and universal import: VIPER-AI can be kept without Parqet, by entries in the web interface and by CSV files of any layout. No schema change, no new dependency, no second import, booking, valuation or performance engine, no broker API, no PDF or LLM document recognition.

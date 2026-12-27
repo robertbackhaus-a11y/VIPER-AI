@@ -7,7 +7,8 @@
 
 This module only *joins and presents* results that already exist (the same ones ``rank_watchlist``, ``evaluate_watchlist_candidates``, the
 orchestrator and ``get_opportunity_view`` deliver); it computes no score, no rank (beyond the position in the existing score ordering), no
-recommendation and writes nothing.  Missing sources degrade to ``None`` / ``NEWS_UNAVAILABLE`` and a warning, never to an exception.
+recommendation and writes nothing.  The separate fundamental score (``fundamental_score.py``) is passed in and shown next to the momentum
+score; it changes neither the order nor any decision, and the two are never combined.  Missing sources degrade to ``None`` / ``NEWS_UNAVAILABLE`` and a warning, never to an exception.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import portfolio_scope
 import json
 from typing import Any, Mapping, Optional, Sequence
 
+import fundamental_score as fs
 import opportunity_view as ov
 import sector_assignment
 from security_aliases import AliasIndex, split_symbol, symbol_key
@@ -28,8 +30,11 @@ STRATEGY_NONE = "NONE"  # filter value: entries without an active strategy assig
 NO_MARKET_DATA = "MARKET_DATA_MISSING"
 NOTE_FIELDS = ("entry_reason", "thesis", "target_entry", "notes")  # free-text / target fields of a watchlist row
 _TABLE_KEYS = ("security_id", "symbol", "name", "isin", "strategy", "held", "priority", "status", "rank", "score", "quality", "as_of",
-               "assessment", "entry_status", "promotion", "news_status", "annotated", "added_at", "sector", "sector_source", "sector_public")  # the desktop GUI's table rows (``table=true``)
-_COMPACT_KEYS = ("symbol", "name", "strategy", "held", "priority", "status", "rank", "score", "quality", "assessment", "entry_status", "news_status")  # chat / LLM rows
+               "assessment", "entry_status", "promotion", "news_status", "annotated", "added_at", "sector", "sector_source", "sector_public",
+               "fundamental_score", "score_conflict")  # the other fundamental fields go into one small ``fundamental`` object (see ``_table``)  # the desktop GUI's table rows (``table=true``)
+_COMPONENT_KEYS = {"valuation": "val", "cashflow": "cf", "growth": "gr", "balance": "bal", "profitability": "prof"}  # short keys of the table shape
+_COMPACT_KEYS = ("symbol", "name", "strategy", "held", "priority", "status", "rank", "score", "fundamental_score", "fundamental_status", "score_conflict",
+                 "quality", "assessment", "entry_status", "news_status")  # chat / LLM rows
 
 
 def _strategy(kinds: list[str], per_portfolio: bool) -> Optional[str]:
@@ -86,8 +91,10 @@ def build_watchlist(
     symbol_map: Optional[Mapping[int, str]] = None,
     alias_index: Optional[AliasIndex] = None,
     sector_layers: Optional[sector_assignment.Layers] = None,
+    fundamentals: Optional[Mapping[int, Mapping[str, Any]]] = None,
 ) -> dict[str, Any]:
-    """Pure join; the inputs are never modified.  ``sector_layers`` (the two sector-map layers) adds the sector of each entry and where it comes from."""
+    """Pure join; the inputs are never modified.  ``sector_layers`` (the two sector-map layers) adds the sector of each entry and where it comes from;
+    ``fundamentals`` (``security_id -> fundamental_score`` result) adds the separate fundamental score and the score conflict."""
     warnings: list[dict[str, str]] = []
     if ranking is None:
         warnings.append({"code": "RANKING_UNAVAILABLE", "message": "the analytics ranking could not be computed"})
@@ -97,6 +104,8 @@ def build_watchlist(
         warnings.append({"code": "ENGINE_UNAVAILABLE", "message": "the orchestrator result is not available (no entry status)"})
     if mi is None:
         warnings.append({"code": "MARKET_INTELLIGENCE_REPORT_UNAVAILABLE", "message": "no valid market-intelligence report (news status unavailable)"})
+    if fundamentals is None:
+        warnings.append({"code": "FUNDAMENTAL_SCORE_UNAVAILABLE", "message": "the separate fundamental score could not be computed"})
     rank_of: dict[int, tuple[int, Mapping[str, Any]]] = {}
     scored = 0
     for item in ranking or []:
@@ -121,10 +130,13 @@ def build_watchlist(
         news = ov.news_context(yahoo, str(row.get("name") or ""), event_index, detail=True, security_id=sid, id_index=id_index)
         points = (analytics or {}).get("data_points")
         quality = None if analytics is None else (NO_MARKET_DATA if not points else analytics.get("quality"))
+        momentum = None if analytics is None or analytics.get("score") is None else round(float(analytics["score"]), 2)
+        fundamental = (fundamentals or {}).get(sid)
         result_rows.append({
             "security_id": sid, "symbol": row.get("symbol"), "name": row.get("name") or "", "isin": row.get("isin"), "strategy": row.get("strategy"), "held": bool(row.get("held")),
             "priority": row.get("priority"), "status": row.get("status"), "rank": rank or None,
-            "score": None if analytics is None or analytics.get("score") is None else round(float(analytics["score"]), 2),
+            "score": momentum, **(fs.compact(fundamental) if fundamentals is not None else {}),
+            "score_conflict": fs.score_conflict(momentum, fundamental),
             "quality": quality, "as_of": (analytics or {}).get("as_of"),
             "assessment": (decision or {}).get("decision_status"), "entry_status": (entry or {}).get("entry_status"),
             "promotion": (promotion or {}).get("recommendation"), "news_status": news["status"], "added_at": row.get("added_at"),
@@ -136,6 +148,7 @@ def build_watchlist(
             "assessment_reasons": list((decision or {}).get("decision_reasons") or []), "portfolio_constraints": list((decision or {}).get("portfolio_constraints") or []),
             "entry_rank": (entry or {}).get("rank"), "entry_score": (entry or {}).get("entry_score"), "news": {"counts": news["counts"], "events": news["events"][:2]},
             "aliases": alias_index.aliases_of(sid) if alias_index is not None else [],
+            "fundamental": fundamental,
         })
     result_rows.sort(key=lambda r: (r["rank"] is None, r["rank"] or 0, -(r["priority"] if isinstance(r["priority"], (int, float)) else -1), str(r["symbol"] or ""), r["security_id"]))
     return {
@@ -144,7 +157,7 @@ def build_watchlist(
                    "by_status": _count(r["status"] for r in result_rows),
                    "by_strategy": _count(r["strategy"] or STRATEGY_NONE for r in result_rows),
                    "held": sum(1 for r in result_rows if r["held"])},
-        "order": "rank (scored entries first, by the analytics score), then priority (higher first), symbol",
+        "order": "rank (scored entries first, by the analytics (momentum) score), then priority (higher first), symbol; the fundamental score does not change the order",
         "rows": result_rows,
         "sector_groups": list(sector_layers.groups) if sector_layers is not None else [],  # the existing groups a sector may be chosen from
         "warnings": warnings,
@@ -173,7 +186,14 @@ def _wanted(row: Mapping[str, Any], wanted: Sequence[str]) -> bool:
 
 
 def _table(row: Mapping[str, Any]) -> dict[str, Any]:
-    return {k: row[k] for k in _TABLE_KEYS if row.get(k) is not None}  # absent = no value; keeps the answer small
+    out = {k: row[k] for k in _TABLE_KEYS if row.get(k) is not None}  # absent = no value; keeps the answer small
+    info = {"status": row.get("fundamental_status") if row.get("fundamental_status") != fs.SCORED else None,
+            "model": row.get("fundamental_model") if row.get("fundamental_model") != fs.STANDARD else None, "cov": row.get("fundamental_coverage_pct"),
+            "comp": {_COMPONENT_KEYS.get(k, k): v for k, v in (row.get("fundamental_components") or {}).items()} or None, "ttm": row.get("fundamental_as_of"), "notes": row.get("fundamental_notes") or None}
+    info = {k: v for k, v in info.items() if v is not None}
+    if info:
+        out["fundamental"] = info  # status (absent = SCORED), model (absent = standard), coverage %, component scores, TTM end, note codes
+    return out
 
 
 _UNIFORM_KEYS = ("status", "news_status")  # stated once in the summary when every matching entry has the same value

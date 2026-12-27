@@ -68,6 +68,7 @@
         "etf_refresh.py",
         "event_monitor.py",
         "fundamental_monitor.py",
+        "fundamental_score.py",
         "fundamentals_completion.py",
         "fx_resolver.py",
         "historical_stress_phases.py",
@@ -124,6 +125,8 @@
         "adr_ratios_v1.json",
         "etf_listing_symbols_v1.json",
         "etf_sector_mapping_v1.json",
+        "financial_models_v1.json",
+        "fundamental_special_items_v1.json",
         "news_feeds_v1.json",
         "sector_map_v1.json",
         "swing_large_cap_v1.json"

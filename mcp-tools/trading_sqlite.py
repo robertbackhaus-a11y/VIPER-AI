@@ -1089,11 +1089,11 @@ class Tools:
     # ============================================================
 
     def _get_opportunity_view_sync(self, source: str, status: str, news_status: str | None, symbol: str | None, limit: int, detail: bool, table: bool = False,
-                                   portfolio_id: Any = None) -> dict:
+                                   portfolio_id: Any = None, sort_by: str = "DEFAULT") -> dict:
         view_module = self._load_runtime_trading_module("opportunity_view")
         discovery_module = self._load_runtime_trading_module("discovery_report")
         intelligence_module = self._load_runtime_trading_module("intelligence_report")
-        engine, engine_error, symbol_map, alias_index = None, None, {}, None
+        engine, engine_error, symbol_map, alias_index, fundamentals = None, None, {}, None, None
         try:
             orchestrator = self._load_runtime_trading_module("trading_orchestrator")
             conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
@@ -1101,6 +1101,8 @@ class Tools:
                 engine = orchestrator.run_trading_orchestrator(conn).primitive()
                 symbol_map = view_module.load_symbol_map(conn)
                 alias_index = view_module.load_alias_index(conn)
+                layers = self._optional(lambda: self._load_runtime_trading_module("sector_assignment").read_layers())
+                fundamentals = self._optional(lambda: self._load_runtime_trading_module("fundamental_score").score_securities(conn, list(symbol_map), layers=layers))
             finally:
                 conn.close()
         except Exception as exc:
@@ -1112,11 +1114,11 @@ class Tools:
             intelligence = intelligence_module.for_portfolio(intelligence, portfolio[1])
         view = view_module.build_opportunity_view(
             engine=engine, symbol_map=symbol_map, discovery=discovery, discovery_reason=discovery_reason,
-            mi=intelligence, mi_reason=intelligence_reason, engine_error=engine_error, alias_index=alias_index,
+            mi=intelligence, mi_reason=intelligence_reason, engine_error=engine_error, alias_index=alias_index, fundamentals=fundamentals,
         )
         if view["metadata"]["status"] == "UNAVAILABLE":
             return view_module.unavailable({"engine": engine_error, "discovery": discovery_reason, "market_intelligence": intelligence_reason})
-        result = view_module.query_view(view, source=source, status=status, news_status=news_status, symbol=symbol, limit=limit, detail=detail)
+        result = view_module.query_view(view, source=source, status=status, news_status=news_status, symbol=symbol, limit=limit, detail=detail, sort_by=sort_by)
         if portfolio is not None and isinstance(result, dict):
             result["portfolio"] = portfolio[0]
         return result
@@ -1130,9 +1132,11 @@ class Tools:
         limit: int = 30,
         detail: bool = False,
         portfolio_id: int | None = None,
+        sort_by: str = "DEFAULT",
     ) -> dict:
-        """Opportunities = engine/planner candidates + last discovery report, each with a news-context status
-        (read-only: no web, no scan, no DB write, no order). Joins existing results; news never changes a score, rank, size or decision.
+        """Opportunities = engine/planner candidates + last discovery report, each with a news-context status and, next to the momentum score,
+        the separate fundamental score with components, coverage, data date, notes and a score_conflict flag
+        (read-only: no web, no scan, no DB write, no order). Joins existing results; news and the fundamental score never change a score, rank, size or decision.
         One filtered call is normally enough; detail only when explicitly needed.
 
         :param source: ALL, WATCHLIST, DISCOVERY or BOTH
@@ -1142,10 +1146,11 @@ class Tools:
         :param limit: rows (default 30; max 40, detail 10)
         :param detail: true = all fields incl. macro, positions, methodology
         :param portfolio_id: one depot (id from database_status.portfolios): its positions, cash, strategies and campaigns; omitted = all active depots consolidated
+        :param sort_by: DEFAULT (group and engine rank), MOMENTUM or FUNDAMENTAL (higher score first; changes no rank)
         Returns rows with entry rank/score, plan status and capital, news status and top event; PARTIAL if a report is missing.
         """
         try:
-            return await asyncio.to_thread(self._get_opportunity_view_sync, source, status, news_status, symbol, int(limit), bool(detail), False, portfolio_id)
+            return await asyncio.to_thread(self._get_opportunity_view_sync, source, status, news_status, symbol, int(limit), bool(detail), False, portfolio_id, sort_by)
         except Exception as exc:
             return {"ok": False, "operation": "get_opportunity_view", "error": "OPPORTUNITY_VIEW_FAILED", "message": str(exc)}
 
@@ -1168,6 +1173,8 @@ class Tools:
         analytics = self._load_runtime_trading_module("trading_analytics")
         decisions_module = self._load_runtime_trading_module("candidate_decision")
         intelligence_module = self._load_runtime_trading_module("intelligence_report")
+        fundamental_module = self._load_runtime_trading_module("fundamental_score")
+        sector_layers = self._optional(lambda: self._load_runtime_trading_module("sector_assignment").read_layers())  # a missing or broken map only leaves the sectors empty
         conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
         try:
             rows = view_module.load_rows(conn, date.today().isoformat())
@@ -1175,12 +1182,12 @@ class Tools:
             decisions = self._optional(lambda: [item.primitive() for item in decisions_module.evaluate_watchlist_candidates(conn)])
             engine = self._optional(lambda: self._load_runtime_trading_module("trading_orchestrator").run_trading_orchestrator(conn).primitive())
             symbol_map, alias_index = opportunity.load_symbol_map(conn), opportunity.load_alias_index(conn)
+            fundamentals = self._optional(lambda: fundamental_module.score_securities(conn, [r["security_id"] for r in rows], layers=sector_layers))
         finally:
             conn.close()
         intelligence, _reason, _ = intelligence_module.read_latest_report(self._market_intelligence_report_directory())
-        sector_layers = self._optional(lambda: self._load_runtime_trading_module("sector_assignment").read_layers())  # a missing or broken map only leaves the sectors empty
         view = view_module.build_watchlist(rows=rows, ranking=ranking, decisions=decisions, engine=engine, mi=intelligence, symbol_map=symbol_map, alias_index=alias_index,
-                                           sector_layers=sector_layers)
+                                           sector_layers=sector_layers, fundamentals=fundamentals)
         return view_module.query_watchlist(view, status=status, strategy=strategy, symbol=symbol, limit=limit, detail=detail, table=table)
 
     async def get_watchlist(

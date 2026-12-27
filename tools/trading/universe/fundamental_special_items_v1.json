@@ -1,0 +1,5 @@
+{
+  "description": "Known special effects in reported figures (one-off payments, an extra week in a fiscal year, ...). fundamental_score.py only flags them (SPECIAL_ITEM) when their period falls into the current or the prior-year TTM; it never adjusts or estimates a figure. Each entry: listing key (as in sector_map_v1.json), period_end (YYYY-MM-DD), kind (ONE_OFF, EXTRA_WEEK, ...), note with the source. Reviewed list; add an entry only with a published source.",
+  "version": 1,
+  "items": []
+}

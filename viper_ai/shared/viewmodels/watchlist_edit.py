@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional
 
 from .reason_codes import format_reason_code
-from .watchlist import ActionMessage, WatchRow, sector_text, strategy_text
+from .watchlist import SECTOR_COLUMN, ActionMessage, WatchRow, sector_text, strategy_text
 
 # the strategies that exist and may be chosen: (shown text, backend value); None = no strategy
 STRATEGY_OPTIONS: list[tuple[str, Optional[str]]] = [("Keine", None), ("Swing", "swing"), ("Long-Term", "long_term")]
@@ -167,7 +167,7 @@ def sector_tooltip(row: WatchRow, editable_hint: str = "") -> str:
 def display_sector(row: WatchRow, edits: Optional[Mapping[str, Any]]) -> str:
     """The sector cell including a pending change (a pending local choice is shown as local, ``None`` as "Nicht zugeordnet" or the public value)."""
     if not edits or "sector" not in edits:
-        return row.cells[-1]
+        return row.cells[SECTOR_COLUMN]
     value = edits["sector"]
     if value is None:
         return sector_text(row.sector_public, "public") if row.sector_source == "local" else sector_text(None, "none")

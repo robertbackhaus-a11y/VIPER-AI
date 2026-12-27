@@ -1,0 +1,5 @@
+{
+  "description": "Banks and insurers (listing keys as in sector_map_v1.json) that fundamental_score.py rates with its financial model: P/E, P/B and return on equity instead of free cash flow, EV/EBITDA and net debt. Exchanges, payment networks and conglomerates of the FINANCIALS sector group (DB1.DE, V, MA, ADYEN.AS, BRK-B) keep the standard model on purpose. A security whose industry names a bank or an insurer is treated the same way. Reviewed list; changed only by hand.",
+  "version": 1,
+  "bank_insurance": ["JPM", "BAC", "GS", "MS", "ALV.DE", "MUV2.DE", "DBK.DE", "INGA.AS", "BNP.PA", "ISP.MI", "UCG.MI", "SAN.MC", "HSBA.L", "CBA.AX"]
+}

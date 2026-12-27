@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-27
+
+Risk and stress scenario analysis. No new dependency, no Monte-Carlo engine, no VaR model, no second risk or valuation engine, no broker connection, no orders.
+
+### Added
+- Risk profile (`tools/trading/portfolio_risk_profile.py`): annualised volatility from the daily returns of the depot value on trading days, with purchases, sales and dividends taken out; maximum drawdown and recovery duration on the flow-adjusted value index; concentration by position, company and sector; currency exposure by quote currency. Reuses `portfolio_history`, `portfolio_risk`, `effective_exposure`, `depot_strategy`.
+- Risk contribution per position (`portfolio_risk_profile.risk_contributions`): capital weight, volatility in the trading currency, available correlations, share of the portfolio variance and marginal contribution, aggregated by sector and strategy, kept apart from the capital weight; positions without price history or correlations are named and left out of the basis. No overall risk score.
+- Stress scenarios (`tools/trading/portfolio_stress.py`): shocks on the whole equity market, a sector, a single security and currencies against EUR, freely combined; sector and single-security shocks reach ETFs through their constituents (look-through), each constituent once. Projected value of the invested assets without cash, absolute and relative change, effect per position, resulting allocation and new findings against the depot strategy. Simulations only.
+- Historical stress phases (`tools/trading/historical_stress_phases.py`): 2008, 2020, 2022 and a free date range; the actual depot development (time-weighted return, largest decline) is kept apart from the historical returns applied to today's holdings. Only series that cover the whole window are used; missing history is named, never replaced.
+- `tools/trading/risk_cockpit.py` composes the three modules for one depot or the total. MCP READ tool `get_risk_scenarios` (compact by default, own scenarios and a free window as parameters; profile `read` now has 24 tools).
+- Menu item **Risiko & Szenarien** (page `web/static/js/risk.js`, view `viper_ai/shared/viewmodels/risk.py`, endpoint `GET /api/views/risk`) with own scenarios, a scenario comparison and a free historical window, for a single depot and for the consolidated portfolio. The Intelligence analysis receives the risk context of the analysed position.
+- Handbook chapter **Risiko & Szenarien** in German and English with screenshot, calculation basis and practical examples.
+
+### Changed
+- Version 1.9.0; deploy manifest with the new modules (`portfolio_risk_profile`, `portfolio_stress`, `historical_stress_phases`, `risk_cockpit`), README, ROADMAP, ARCHITECTURE and the architecture documents updated.
+
 ## [1.8.0] - 2026-12-24
 
 User guide, investment strategy per depot and manual transactions. One additive table (`depot_strategy`), no new dependency, no second

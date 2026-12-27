@@ -36,6 +36,24 @@ export async function render(target, arg, name) {
   return overview(target);
 }
 
+// -- risk context (compact, read-only) -------------------------------------------------------------------------------------------------
+// The risk cockpit itself lives on its own page (#/risk); the overview only carries its headline figures so a thesis discussion has the
+// portfolio risk context at hand. Nothing is recomputed here: every value comes from /api/views/risk.
+function riskPanel(risk) {
+  if (!risk || !risk.available) return panel("Risiko & Szenarien", el("p", { class: "muted" }, "Risikokontext nicht verfügbar."));
+  const kpis = (risk.kpis || []).slice(0, 6);
+  const contributions = risk.risk_contributions || { headers: [], rows: [] };
+  const rows = contributions.rows || [];
+  return panel("Risiko & Szenarien", el("div", {},
+    el("div", { class: "muted small" }, `${risk.scope} · Stand ${risk.as_of} · Simulation, keine Prognose`),
+    kpis.length ? el("div", { class: "grid cols-3", style: "margin-top:8px" }, kpis.map((k) => el("div", { class: "note" },
+      el("div", { class: "small muted" }, k.label), el("div", {}, k.value), k.sub ? el("div", { class: "small muted" }, k.sub) : ""))) : "",
+    rows.length ? el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", {},
+      el("thead", {}, el("tr", {}, (contributions.headers || []).slice(0, 4).map((h) => el("th", {}, h)))),
+      el("tbody", {}, rows.slice(0, 5).map((r) => el("tr", {}, r.slice(0, 4).map((c) => el("td", {}, c))))))) : "",
+    el("p", { class: "small" }, el("a", { href: "#/risk" }, "Risiko & Szenarien öffnen"))));
+}
+
 // -- time ------------------------------------------------------------------------------------------------------------------------------
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 export function duration(millis) {
@@ -72,7 +90,7 @@ const caseDuration = (c) => (c.status === "RUNNING" ? (c.interrupted ? DASH : si
 
 // -- overview --------------------------------------------------------------------------------------------------------------------------
 async function overview(target) {
-  const [data, securities, events] = await Promise.all([get("/api/intelligence"), get("/api/intelligence/securities"), read("get_market_intelligence", { limit: 12 }).catch(() => null)]);
+  const [data, securities, events, risk] = await Promise.all([get("/api/intelligence"), get("/api/intelligence/securities"), read("get_market_intelligence", { limit: 12 }).catch(() => null), get("/api/views/risk").catch(() => null)]);
   const head = el("div", { class: "head" }, el("div", {}, el("h1", {}, "Intelligence"),
     el("div", { class: "muted small" }, "Investmentthesen der VIPER-Analyse (LangGraph): Zahlen aus der Engine, Abwägung durch das lokale Modell. Ein Vorschlag ist keine Order."),
     data.portfolio ? el("div", { class: "muted small" }, `Depot-Kontext: ${data.portfolio.name} – Position und Risiko einer neuen Analyse beziehen sich darauf; die Thesen unten sind die dieses Kontexts.`) : ""));
@@ -131,6 +149,7 @@ async function overview(target) {
 
   fill(data);
   target.replaceChildren(head, message,
+    riskPanel(risk),
     panel("Analyse starten", el("div", { class: "head" }, select, question, el("button", { class: "primary", onclick: () => start({ security_id: Number(select.value), question: question.value }) }, "Analyse starten")),
       el("p", { class: "muted small" }, "Die Analyse läuft im Hintergrund (Beobachten → Analyse → These/Gegenthese → Belegprüfung → Risiko → Vorschlag → Prüfung) und wird gespeichert.")),
     el("div", { class: "grid cols-3", style: "margin-top:16px" },

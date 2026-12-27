@@ -33,6 +33,7 @@ The financial calculations and rule-based signals come from a deterministic Pyth
 | What changed since my last investment decision? | Monitoring cockpit: theses, fundamentals and valuation, portfolio exposure, corporate events and open revaluations against the last analysed stand |
 | How good were my past investment decisions? | Investment review: reconstructed decisions, thesis development, performance contribution and decision quality against the information available at the time |
 | What is each depot meant to achieve? | Investment strategy per depot: goal, horizon, principles, long-term/swing corridors, cash reserve and limits, used by planner, construction, decision support, monitoring, review, Intelligence and chat |
+| How much risk does my portfolio carry and what happens under stress? | Risk & scenarios: annualised volatility, maximum drawdown, risk contribution per position, currency exposure, freely configurable price/sector/FX stress scenarios, historical stress phases and deviations from the depot strategy |
 
 ## Portfolio management
 
@@ -108,6 +109,20 @@ Closed and open investments are covered, individual portfolios and the consolida
 
 ![Investment review](docs/images/web-review.png)
 
+## Risk & scenarios
+
+One read-only view shows how much risk the selected portfolio carries and what a defined shock would do to it.
+
+- Risk profile: annualised volatility of the portfolio and of each position, maximum drawdown and recovery duration, concentration by position, company and sector, currency exposure from the data actually available.
+- Risk contribution per position (its share of the portfolio variance from weight, volatility and the available correlations), aggregated by sector and strategy, kept apart from the capital weight.
+- Freely configurable stress scenarios: whole equity market, single sector, single security, a currency against EUR, and combinations; sector and single-security shocks reach ETFs through their constituents. Each scenario shows the projected value of the invested assets, the absolute and relative change, the effect per position, the resulting allocation and new findings against the depot strategy.
+- Historical stress phases (2008, 2020, 2022 and a free date range) from the stored price and FX history, with the actual depot development kept apart from the returns of that time applied to today's holdings; missing history is named, never replaced.
+- Deviations from the individual depot strategy, for a single depot and for the consolidated portfolio.
+
+Scenarios are simulations, not forecasts. They do not change holdings, transactions or cash values. There is no Monte-Carlo engine, no VaR model and no second risk engine: the calculations reuse `portfolio_history`, `portfolio_risk`, `effective_exposure`, `portfolio_construction` and `depot_strategy`.
+
+![Risk & scenarios](docs/images/web-risk-scenarios.png)
+
 ## Intelligence and AI
 
 VIPER is useful without a language model. Its accounting, valuation, risk analysis and scenario calculations are implemented in Python.
@@ -120,7 +135,7 @@ For deeper research, the built-in Intelligence workflow uses a local model throu
 4. Develop and challenge the investment thesis.
 5. Produce a reviewed proposal with its evidence and analysis history.
 
-The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 23 read-only tools in v1.8.0.
+The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 24 read-only tools in v1.9.0.
 
 The model is configurable. VIPER does not require Qwen4 or REAPER-AI.
 
@@ -297,7 +312,7 @@ Run commands from an activated virtual environment, or invoke the executable fro
 
 ## Release and roadmap
 
-Current release: **v1.8.0** — user guide, investment strategy per depot and manual transactions, December 2026 (v1.7.2 — installer fix; v1.7.0 — Investment Review).
+Current release: **v1.9.0** — risk and stress scenario analysis, December 2026 (v1.8.0 — user guide, depot strategy, manual transactions; v1.7.0 — Investment Review).
 
 | Milestone | Status |
 | --- | --- |
@@ -307,6 +322,7 @@ Current release: **v1.8.0** — user guide, investment strategy per depot and ma
 | Investment Monitoring (v1.6) | Released |
 | Investment Review (v1.7) | Released |
 | User guide, depot strategy, manual transactions (v1.8) | Released |
+| Risk and stress scenario analysis (v1.9) | Released |
 
 [Release notes](CHANGELOG.md) · [Full roadmap](ROADMAP.md) · [All releases](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
 

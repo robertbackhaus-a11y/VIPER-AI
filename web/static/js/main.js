@@ -23,6 +23,7 @@ const ROUTES = {
   construction: "construction",
   monitoring: "monitoring",
   review: "review",
+  risk: "risk",
   strategy: "strategy",
   handbook: "handbook",
   jobs: "tasks", // the former page of the integrated scheduler (removed): old links open the tasks
@@ -32,7 +33,7 @@ const ROUTES = {
 const HELP = {
   dashboard: "dashboard", portfolio: "portfolio", position: "portfolio", transactions: "transactions", strategy: "depot-strategy", planner: "planner",
   watchlist: "watchlist", masterdata: "masterdata", sectors: "sectors", intelligence: "intelligence", analysis: "intelligence",
-  "decision-support": "decision-support", construction: "construction", monitoring: "monitoring", review: "review",
+  "decision-support": "decision-support", construction: "construction", monitoring: "monitoring", review: "review", risk: "risk-scenarios",
   tasks: "tasks", jobs: "tasks", import: "import", chat: "chat", settings: "settings",
 };
 const page = document.getElementById("page");

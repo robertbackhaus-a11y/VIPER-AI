@@ -1320,6 +1320,42 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "get_monitoring_cockpit", "error": "MONITORING_COCKPIT_FAILED", "message": str(exc)}
 
+    def _get_risk_scenarios_sync(self, portfolio_id, scenario_names, scenarios, phase_start, phase_end, as_of, detail) -> dict:
+        cockpit = self._load_runtime_trading_module("risk_cockpit")
+        scope = self._load_runtime_trading_module("portfolio_scope")
+        conn = self._readonly_import_connection(self.valves.database_path)
+        try:
+            pid = scope.scope(conn, scope.parse_portfolio_id(portfolio_id))
+            names = [n.strip() for n in str(scenario_names or "").split(",") if n.strip()]
+            return cockpit.build(conn, pid, preset_names=names, scenarios=scenarios, phase_start=phase_start or None,
+                                 phase_end=phase_end or None, as_of=as_of or None, detail=bool(detail))
+        finally:
+            conn.close()
+
+    async def get_risk_scenarios(self, portfolio_id: int | None = None, scenario_names: str | None = None,
+                                  scenarios: str | None = None, phase_start: str | None = None, phase_end: str | None = None,
+                                  as_of: str | None = None, detail: bool = False) -> dict:
+        """Risk and stress scenarios of one depot or the total in one read-only call: annualized volatility, flow-adjusted max drawdown,
+        concentration, risk contribution per position (share of the portfolio variance, separate from the capital weight), currency
+        exposure by quote currency, deviations from the depot strategy, stress scenarios and historical stress phases.
+
+        Scenarios are simulations, not forecasts: they change no holdings, transactions or cash values; the value is the invested
+        market value without cash. Historical phases keep the actual depot development apart from today's holdings under the
+        returns of that time and name missing history. No database write, no LLM run. The answer is compact by default.
+        :param portfolio_id: one depot (id from database_status.portfolios); omitted = all active depots consolidated
+        :param scenario_names: comma separated preset keys (MARKET_EQUITY_-20, TECH_SECTOR_-30, SINGLE_NAME_-40, USD_-10, COMBINED); omitted = all presets
+        :param scenarios: own scenarios as JSON list, e.g. [{"name": "Tech -25 %", "sector_pct": {"Information Technology": -25}, "fx_pct": {"USD": -5}}]; keys market_pct, sector_pct, symbol_pct, fx_pct
+        :param phase_start: start of a free historical window YYYY-MM-DD (with phase_end)
+        :param phase_end: end of a free historical window YYYY-MM-DD
+        :param as_of: valuation date YYYY-MM-DD; default the newest stored price date
+        :param detail: true returns every row (all positions per scenario, correlation pairs, coverage per position)
+        """
+        try:
+            return await asyncio.to_thread(self._get_risk_scenarios_sync, portfolio_id, scenario_names, scenarios,
+                                           phase_start, phase_end, as_of, detail)
+        except Exception as exc:
+            return {"ok": False, "operation": "get_risk_scenarios", "error": "RISK_SCENARIOS_FAILED", "message": str(exc)}
+
     def _get_investment_review_sync(self, portfolio_id, since, until, limit, security_id) -> dict:
         review = self._load_runtime_trading_module("investment_review")
         conn = self._readonly_import_connection(self.valves.database_path)

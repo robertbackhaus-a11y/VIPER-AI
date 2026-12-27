@@ -21,13 +21,14 @@ The user interface is in German. This guide quotes each German label in **bold**
 11. [Decision support](decision-support.md)
 12. [Portfolio construction](construction.md)
 13. [Monitoring](monitoring.md)
-14. [Investment review](review.md)
-15. [Tasks](tasks.md)
-16. [Import](import.md)
-17. [Chat](chat.md)
-18. [Settings](settings.md)
-19. [Glossary](glossary.md)
-20. [Troubleshooting](troubleshooting.md)
+14. [Risk & Scenarios](risk-scenarios.md)
+15. [Investment review](review.md)
+16. [Tasks](tasks.md)
+17. [Import](import.md)
+18. [Chat](chat.md)
+19. [Settings](settings.md)
+20. [Glossary](glossary.md)
+21. [Troubleshooting](troubleshooting.md)
 
 ## Using this guide
 

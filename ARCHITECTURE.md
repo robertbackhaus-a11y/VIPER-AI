@@ -126,6 +126,7 @@ Dies ist eine logische Darstellung; es werden keine getrennten Prozesse oder Die
 - **Watchlist:** beobachtete Titel, Kurs-/Bewertungsdaten und Beobachtungsstatus.
 - **Analysen:** bestehende Trading-Engine-Ergebnisse.
 - **Intelligence:** Investmentthesen, Annahmen, Evidenz, Empfehlungen und Analysehistorie (umgesetzt in M5).
+- **Risiko & Szenarien:** Risikoprofil, Drawdown, Risikobeiträge, Währungsexposure, konfigurierbare Stressszenarien, historische Stressphasen und Abweichungen von der Depotstrategie (v1.9.0, nur lesend, Simulation).
 - **Prozesse:** laufende Aufgaben, Status, Ereignisse und bei Bedarf Diagnosedetails.
 - **Einstellungen:** bereits vorhandene Konfiguration und Betriebsfunktionen.
 

@@ -180,6 +180,33 @@ def _depot_strategy(conn: sqlite3.Connection) -> dict:
         return {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
 
 
+def _risk_profile(conn: sqlite3.Connection, as_of: Optional[str]) -> dict:
+    """The risk profile of the depot of the connection's portfolio context (``portfolio_risk_profile``), or the reason it is unavailable."""
+    import portfolio_risk_profile
+
+    try:
+        return portfolio_risk_profile.build_risk_profile(conn, portfolio_scope.current(conn), as_of=as_of)
+    except Exception as exc:  # noqa: BLE001 - context, not required
+        return {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
+
+
+def _portfolio_risk(profile: dict, security_id: int) -> dict:
+    """The compact risk context of one analysis: the depot's volatility and drawdown, the security's weight against its risk contribution,
+    the largest risk contributors and the non-EUR share -- figures of the risk profile, nothing recomputed."""
+    if profile.get("unavailable"):
+        return profile
+    contributions = profile.get("risk_contributions") or {}
+    rows = contributions.get("positions") or []
+    pick = ("symbol", "weight_pct", "volatility_pct", "risk_contribution_pct", "weight_vs_risk")
+    own = next((r for r in rows if r.get("security_id") == int(security_id)), None)
+    return {"depot_volatility_pct": _round((profile.get("volatility") or {}).get("annualized_pct")),
+            "depot_max_drawdown_pct": _round((profile.get("drawdown") or {}).get("depth_pct")),
+            "position": None if own is None else {k: _round(own.get(k)) for k in pick},
+            "largest_risk_contributors": [{k: _round(r.get(k)) for k in pick} for r in rows[:3] if r.get("risk_contribution_pct") is not None],
+            "non_eur_weight_pct": _round((profile.get("currency") or {}).get("non_eur_weight_pct")),
+            "basis": "Risikoprofil (Tagesrenditen an Handelstagen, flussbereinigter Drawdown, Risikobeitrag = Anteil an der Portfoliovarianz)"}
+
+
 def _construction_context(conn: sqlite3.Connection, security_id: int, as_of: Optional[str], composition: Optional[dict] = None) -> dict:
     """The composition of the depot as far as it concerns ``security_id`` (``portfolio_construction``): company share including ETFs, correlation cluster,
     ETF overlaps and the findings that name it.  Context, not required: a failure is reported, never raised.  ``composition`` is the already
@@ -346,6 +373,8 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
         "construction": construction,
         # the investment strategy of the depot (goal, horizon, principles, bands and limits; the total: the depots with their goals)
         "depot_strategy": _memo(memo, ("depot_strategy", context), lambda: _depot_strategy(conn)),
+        # the risk profile of the depot (v1.9.0): volatility, drawdown, this security's weight against its risk contribution
+        "portfolio_risk": _portfolio_risk(_memo(memo, ("risk_profile", as_of, context), lambda: _risk_profile(conn, as_of)), int(security_id)),
         "news": [{"id": n["id"], "date": str(n["published_at"])[:10], "title": n["title"], "publisher": n["publisher"], "material": bool(n["is_material"])} for n in news],
         "events": [{"id": e["id"], "date": str(e["event_date"])[:10], "type": e["event_type"], "title": e["title"]} for e in events],
     }
@@ -526,7 +555,7 @@ def build_graph(llm: LLM, checkpointer=None):
         o = state["observation"]
         return {"risk": {"portfolio_context": o.get("portfolio_context"), "held": o["held"], "position": o["position"], "sector": o["sector"], "portfolio": o["portfolio"],
                          "portfolio_fit": (o.get("decision_support") or {}).get("portfolio_fit"), "construction": o.get("construction"),
-                         "depot_strategy": o.get("depot_strategy"),
+                         "depot_strategy": o.get("depot_strategy"), "portfolio_risk": o.get("portfolio_risk"),
                          "engine_action": o["engine"]["action"], "engine_reasons": o["engine"]["reasons"], "plan_block_reason": o["engine"]["plan_block_reason"],
                          "volatility_60d_pct": o["technical"].get("volatility_60d_annualized_pct"), "drawdown_52w_pct": o["technical"].get("drawdown_52w_pct")}}
 

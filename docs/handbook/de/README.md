@@ -19,13 +19,14 @@ Dieses Handbuch beschreibt jeden Menüpunkt mit Zweck, Oberfläche, Bedienung, K
 11. [Entscheidungsunterstützung](decision-support.md)
 12. [Portfolio-Konstruktion](construction.md)
 13. [Monitoring](monitoring.md)
-14. [Investment-Review](review.md)
-15. [Aufgaben](tasks.md)
-16. [Import](import.md)
-17. [Chat](chat.md)
-18. [Einstellungen](settings.md)
-19. [Glossar](glossary.md)
-20. [Fehlerbehebung](troubleshooting.md)
+14. [Risiko & Szenarien](risk-scenarios.md)
+15. [Investment-Review](review.md)
+16. [Aufgaben](tasks.md)
+17. [Import](import.md)
+18. [Chat](chat.md)
+19. [Einstellungen](settings.md)
+20. [Glossar](glossary.md)
+21. [Fehlerbehebung](troubleshooting.md)
 
 ## So arbeiten Sie mit dem Handbuch
 

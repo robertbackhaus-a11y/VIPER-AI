@@ -44,6 +44,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.7.2** | **erreicht (24.12.2026)** | Installer-Korrektur: Prozessprüfung, gesperrte Dateien, Wiederherstellung bei abgebrochenem Update ([Abschnitt](#v172--installer-korrektur)) |
 | **v1.7.1** | **erreicht (23.12.2026)** | Code Quality & Financial Correctness: Befunde F-01–F-20 des Audits v1.6.0/v1.7.0 ([Abschnitt](#v171--code-quality--financial-correctness)) |
 | **v1.8.0** | **erreicht (24.12.2026)** | Handbuch DE/EN in der Weboberfläche, Investmentstrategie je Depot, manuelle Transaktionsverwaltung ([Abschnitt](#v180--handbuch-depotstrategie-und-manuelle-transaktionen)) |
+| **v1.9.0** | **erreicht (27.12.2026)** | Risiko- und Stressszenarioanalyse: Risikoprofil, Risikobeiträge, konfigurierbare Szenarien, historische Stressphasen, Cockpit ([Abschnitt](#v190--risiko--und-stressszenarioanalyse)) |
 
 ## Leitlinien
 
@@ -518,6 +519,92 @@ Regressionstests `tests/test_depot_strategy_transactions.py`.
 
 **PM05 – Release-Vorbereitung.** Version, ROADMAP, README, CHANGELOG, ARCHITECTURE, Handbuch im Installer, Screenshots mit Demodaten,
 Windows-Installer, Abnahmebericht.
+
+## v1.9.0 – Risiko- und Stressszenarioanalyse
+
+**Status:** abgeschlossen am 27.12.2026 (Release v1.9.0); RS01–RS06 umgesetzt, Review-Befunde eingearbeitet, fachliche Abnahme und
+ Freigabe durch Robert Backhaus am 27.12.2026.
+
+**Ziel:** Ein Depot (oder das Gesamtportfolio) in seiner Risikostruktur nachvollziehbar machen: historische Volatilität, Drawdown mit
+ Erholungsdauer, Konzentration, Währungsexposure, Abgleich gegen die individuelle Depotstrategie, Risikobeiträge je Position, frei
+ konfigurierbare Stressszenarien und die Frage, wie sich historische Stressphasen auf die heutigen Bestände ausgewirkt hätten. Szenarien sind
+ Simulationen, keine Prognosen; sie verändern keine Bestände, Transaktionen oder Cash-Werte.
+
+### Bestandsaufnahme (24.12.2026, Stand v1.8.0)
+
+Vorhanden und wiederzuverwenden (keine Neuimplementierung):
+
+| Fachfunktion | Modul (`tools/trading/`) | Stand und Grenze für die Risikoanalyse |
+|---|---|---|
+| Depotwert-Historie, zeitgewichtete Rendite, Zeiträume | `portfolio_history.py` (`price_history`, `holdings`, `portfolio_history`, `performance`, `periods`) | vollständig; liefert die Kurs- und Bewertungsreihe, aus der Volatilität und Drawdown berechnet werden |
+| Sektor-/Korrelationsgrenzen, Korrelationspaare | `portfolio_risk.py` (`RiskBook.assess`, `load_risk_inputs`, `return_correlation`, `pearson`) | nur als Guard je Kauf im Kapitalplaner; keine Sicht auf die Korrelation der gehaltenen Positionen untereinander, keine Risikobeiträge |
+| Effektiv exposure je Unternehmen inkl. ETF-Anteilen | `effective_exposure.py`, `etf_lookthrough.py`, `etf_holdings.py`, `single_name_exposure.py` | vollständig für den Ist-Zustand; keine Doppelzählung über zwei ETFs hinweg, keine Szenario-Anwendung |
+| Sektoren mit ETF-Durchschau | `sector_overview.py` | vollständig für den Ist-Zustand; keine Projektion |
+| Zusammensetzung, Was-wäre-wenn, Variantenvergleich | `portfolio_construction.py` (`build_composition`, `metrics`, `_correlation`) | vollständig für geplante Umschichtungen; keine Kurs-/Währungs-Schocks |
+| Kapitalzustand, Cash, Reserve | `capital_state.py`, `SizingPolicyConfig` | vollständig, je Depot und gesamt |
+| Individuelle Depotstrategie | `depot_strategy.py` (`config_for`, `conformity`, `brief`, `validate`) | vollständig seit v1.8.0; `conformity` liefert Zielbänder, findings und `within_strategy` |
+| Bewertungskennzahlen, Datenqualität | `trading_analytics.py` (`annualized_volatility_pct`, `drawdown_52w_pct`, `quality_status`) | vollständig; Fenster sind auf 52 Wochen ausgelegt, nicht auf ein freies Datumfenster |
+| FX-Auflösung | `fx_resolver.py` (`resolve_fx_rate`, `FXRateResolution`) | vollständig; liefert Kurs, Quelle, Vertrauensstufe und Alternativen |
+| Depot-Scoping | `portfolio_scope.py` (`scope`, `unscope`, `current`, `scoped`) | Web durchgängig; Einzeldepot und Gesamt über dieselben Funktionen |
+
+Tatsächlich fehlend (Anlass für v1.9.0):
+
+1. Ein **Risikoprofil** je Depot und gesamt: historische annualisierte Volatilität des Portfoliowerts, maximaler Drawdown mit Erholungsdauer,
+   Konzentration nach Position/Unternehmen/Sektor, Währungsexposure aus tatsächlich vorhandenen Kurs- und FX-Daten, Abgleich gegen die
+   individuelle Depotstrategie.
+2. **Risikobeiträge** je Position auf Basis der vorhandenen Kovarianz-Paare (RS02), getrennt von der Kapitalgewichtung.
+3. **Konfigurierbare Stressszenarien** (RS03) und ihre Auswirkung auf Strategie- und Risikogrenzen.
+4. **Historische Stressphasen** mit transparent gekennzeichneter Datenlage (RS04), getrennt in tatsächliche Depotentwicklung und
+   hypothetische Anwendung historischer Renditen auf heutige Bestände.
+5. **Cockpit und MCP-READ-Bereitstellung** (RS05).
+
+### Abgrenzung
+
+- Keine Monte-Carlo-Engine, kein VaR-Modell, keine neue mathematische Infrastruktur ohne nachgewiesenen Bedarf; keine zweite Risiko- oder
+  Bewertungsengine, keine neue Datenbanktabelle, keine neue externe Abhängigkeit.
+- Nur tatsächlich vorhandene Kurs- und FX-Daten; fehlende Historien werden transparent gekennzeichnet, nicht rekonstruiert.
+- Szenarien verändern keine Bestände, Transaktionen oder Cash-Werte; keine automatische Orderausführung.
+- Einzeldepot und Gesamtportfolio laufen über `portfolio_scope.py`, nie über eine eigene Scoping-Logik.
+
+### Arbeitspakete (sequenziell)
+
+**RS01 – Risikoprofil.** `tools/trading/portfolio_risk_profile.py`: annualisierte Volatilität aus den Tagesrenditen des Depotwerts
+ an Handelstagen (Tage mit gespeicherten Kursen; Fenster 60 Renditetage, Faktor √252), Käufe, Verkäufe und Dividenden herausgerechnet,
+ ein Tag mit unbekanntem Fluss ergibt keine Rendite. Maximaler Drawdown mit Erholungsdauer auf dem flussbereinigten Wertindex (ein Verkauf
+ ist kein Drawdown). Konzentration nach Position, Unternehmen (inkl. ETF-Anteilen) und Sektor; Währungsexposure nach Notierungswährung mit
+ dem verwendeten EZB-Kurs; Abgleich gegen `depot_strategy.conformity`. Einzeldepot und Gesamt über `portfolio_scope`.
+ Regressionstests `tests/test_portfolio_risk_profile.py`.
+
+**RS02 – Risikobeiträge je Position.** `portfolio_risk_profile.risk_contributions`: Kapitalgewicht, Volatilität je Position (in ihrer
+ Handelswährung), vorhandene Korrelationen (`portfolio_risk.return_correlation`), Anteil an der Portfoliovarianz
+ (w_i·(Σw)_i / σ²) und marginaler Beitrag in Prozentpunkten je Prozentpunkt Gewicht, Aggregation nach Sektor und Strategie, getrennt vom
+ Kapitalgewicht. Positionen ohne Kurshistorie oder mit fehlenden Korrelationspaaren werden aus der Basis genommen und benannt; `basis` nennt
+ den abgedeckten Anteil. Kein Gesamtrisiko-Score, kein VaR. Regressionstests `tests/test_portfolio_risk_contributions.py`
+ (handnachgerechnetes Drei-Positionen-Beispiel).
+
+**RS03 – Konfigurierbare Stressszenarien.** `tools/trading/portfolio_stress.py`: Schocks auf den Gesamtmarkt, einen Sektor, einen
+ Einzelwert und Währungen gegenüber EUR, frei kombinierbar (Kursfaktoren multiplikativ, dann Währungsfaktor). Sektor- und Einzelwertschocks
+ erreichen ETFs über ihre Bestandteile (Look-through aus `effective_exposure`): ETF-Faktor = 1 + Σ Anteil × (Faktor des Bestandteils − 1),
+ jeder Bestandteil einmal; ohne Look-through-Daten wirkt nur der Marktschock auf den ETF, die Methode steht je Position. Je Szenario
+ projizierter Wert des investierten Vermögens (ohne Cash), absolute und relative Änderung, Wirkung je Position, veränderte Allokation und
+ neue Befunde gegen die Depotstrategie. Reine Simulation, keine Persistenz. Regressionstests `tests/test_portfolio_stress.py`.
+
+**RS04 – Historische Stressphasen.** `tools/trading/historical_stress_phases.py`: Finanzkrise 2008, Corona-Crash 2020, Zinswende 2022 und
+ ein freier Zeitraum. Zwei getrennte Sichten: (a) die tatsächliche Entwicklung des damaligen Depots aus Transaktionen und gespeicherten
+ Kursen (zeitgewichtete Rendite, größter Rückgang auf dem flussbereinigten Index) und (b) die damaligen Kursänderungen auf die heutigen
+ Bestände. Eine Position zählt für (b) nur, wenn ihre Kursreihe den Beginn des Zeitraums erreicht und ein EZB-Kurs vorliegt; eine Reihe, die
+ erst im Zeitraum beginnt, wird als Teilfenster benannt und nicht verwendet. Keine Ersatzkurse, keine neue Datenquelle. Beschreibung:
+ `docs/historical-stress-phases.de.md`; Regressionstests `tests/test_historical_stress_phases.py`.
+
+**RS05 – Risiko-Cockpit und Integration.** Menüpunkt „Risiko & Szenarien“ (`web/static/js/risk.js`, Viewmodel
+ `viper_ai/shared/viewmodels/risk.py`, `GET /api/views/risk` mit eigenen Szenarien und freiem Zeitraum als Parameter). Die Nutzlast setzt
+ `tools/trading/risk_cockpit.py` aus den drei Modulen zusammen; das MCP-READ-Tool `get_risk_scenarios` liefert sie kompakt (Kennzahlen, Risikobeitrag
+ je Position, größte Wirkungen je Szenario, Abdeckung je Phase), `detail=true` vollständig. Die Intelligence-Analyse erhält den Risikokontext
+ der analysierten Position (Depotvolatilität, Drawdown, Gewicht und Risikobeitrag der Position, größte Risikotreiber, Nicht-EUR-Anteil).
+
+**RS06 – Fachliche Abnahme, Handbuch und Release.** Berechnungsbeispiele, Depotstrategien, kombinierte Schocks, Browserprüfung,
+ Handbuchkapitel DE/EN mit Screenshot aus Demodaten, README/ROADMAP/CHANGELOG/ARCHITECTURE, Deploy-Manifest, Windows-Installer v1.9.0.
+ Abnahmebericht `docs/risk-scenario-acceptance.de.md` (ohne Depotwerte).
 
 ## v1.7.2 – Installer-Korrektur
 

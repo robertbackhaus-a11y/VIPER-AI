@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 from .deps import portfolio as vm_portfolio
+from .deps import risk as vm_risk
 from .deps import settings as settings_mod
 from . import pages, reasoning
 from .chat import ChatSession
@@ -400,6 +401,14 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
     async def view_review():
         """IR06 investment review cockpit: the review blocks composed from the existing review results (read-only, no LLM run)."""
         return as_json(await state.engine.read("get_investment_review_cockpit"))
+
+    @app.get("/api/views/risk")
+    async def view_risk(scenarios: str = "", presets: str = "", phase_start: str = "", phase_end: str = ""):
+        """Risk cockpit: risk profile, stress scenarios (presets and own shocks as JSON) and historical stress phases (presets and one
+        free window).  Read-only, simulation only."""
+        payload = await state.engine.read("get_risk_scenarios", scenario_names=presets or None, scenarios=scenarios or None,
+                                          phase_start=phase_start or None, phase_end=phase_end or None, detail=True)
+        return as_json(jsonable(vm_risk.build_risk_view(payload).as_dict()))
 
     pages.register(app, state)
     reasoning.register(app, state)

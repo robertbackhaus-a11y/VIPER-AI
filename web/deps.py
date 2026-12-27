@@ -9,9 +9,9 @@ Imported absolutely in both layouts: pip installation (``viper_ai.web``) and rep
 from __future__ import annotations
 
 from viper_ai.shared.services import ollama_client, settings, task_model, tool_loop, tool_policy
-from viper_ai.shared.viewmodels import effective, onboarding, portfolio, reason_codes, sectors, tasks, transaction_import, watchlist, watchlist_edit
+from viper_ai.shared.viewmodels import effective, onboarding, portfolio, reason_codes, risk, sectors, tasks, transaction_import, watchlist, watchlist_edit
 from viper_ai.tasks import definitions as task_definitions
 from viper_ai.tasks import manager as task_manager
 
 __all__ = ["settings", "task_model", "task_manager", "task_definitions", "tool_policy", "ollama_client", "tool_loop", "effective", "onboarding", "portfolio",
-           "reason_codes", "sectors", "tasks", "transaction_import", "watchlist", "watchlist_edit"]
+           "reason_codes", "risk", "sectors", "tasks", "transaction_import", "watchlist", "watchlist_edit"]

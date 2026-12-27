@@ -24,6 +24,7 @@ source file -> adapter -> canonical transaction -> validation -> security resolu
 |---|---|---|
 | Kanonisches Trading-CSV | `--format canonical` | UTF-8, Komma oder Semikolon getrennt, Dezimalpunkt, ISO-8601-Daten |
 | Parqet-Export | `--format parqet` | Semikolon-CSV mit Dezimalkomma (siehe Abschnitt 21) |
+| Universelles CSV | nur Weboberfläche (Import, Feldzuordnung) | beliebige Spalten, Kodierung, Trennzeichen, Zahlen- und Datumsformate; wird zu einer kanonischen Datei und dann wie diese geprüft und importiert (Handbuch, Kapitel Import) |
 
 `Import-ParqetTransactions.py` gibt es weiterhin und verhält sich wie `Import-TradingTransactions.py --format parqet`.
 

@@ -190,6 +190,56 @@ def set_capital_state(
     return {"dry_run": False, "inserted": _payload(row)}
 
 
+def record_cash(
+    conn: sqlite3.Connection,
+    *,
+    as_of: str,
+    portfolio_id: int,
+    cash_available: Optional[float] = None,
+    buying_power: Optional[float] = None,
+    change: Optional[float] = None,
+    notes: Optional[str] = None,
+    write: bool = False,
+) -> dict:
+    """The cash of one portfolio at ``as_of``: a new balance (``cash_available``) or a deposit / withdrawal (``change`` > 0 / < 0) on the latest state
+    at or before ``as_of``.  Either way one new state is recorded with :func:`set_capital_state` -- a balance, never a transaction.
+
+    Refused when the portfolio already has a younger state (the new one would not be the current one and the cash would look unchanged), when a
+    change finds no state to start from, and when a withdrawal exceeds the cash."""
+    _require_feature(conn)
+    if not portfolio_scope.cash_available(conn):
+        raise CapitalStateValidationError("the capital state is global; apply Migrate-TradingPortfolioCash.py --write first")
+    portfolio_id = _require_portfolio(conn, portfolio_id)
+    day = _iso_date(as_of, "as_of")
+    younger = conn.execute("SELECT MAX(as_of) FROM portfolio_capital_state WHERE portfolio_id = ? AND as_of > ?", (portfolio_id, day)).fetchone()[0]
+    if younger:
+        raise CapitalStateValidationError(f"Es gibt bereits einen jüngeren Cash-Stand vom {str(younger)[:10]}: der neue Stand muss mindestens von diesem Tag sein")
+    before = resolve_capital_state(conn, day, portfolio_id=portfolio_id)
+    if change is not None:
+        if cash_available is not None:
+            raise CapitalStateValidationError("Entweder einen neuen Cash-Stand oder eine Ein-/Auszahlung angeben, nicht beides")
+        if not change:
+            raise CapitalStateValidationError("Der Betrag der Ein-/Auszahlung muss größer als 0 sein")
+        if before.cash_available is None:
+            raise CapitalStateValidationError("Für das Depot ist noch kein Cash-Stand erfasst: zuerst den Cash-Bestand setzen")
+        cash_available = round(before.cash_available + change, 2)
+        if cash_available < 0:
+            raise CapitalStateValidationError(f"Die Auszahlung übersteigt den Cash von {before.cash_available:.2f} EUR")
+        buying_power = round(before.buying_power + change, 2) if before.buying_power is not None else None
+        source = "Einzahlung" if change > 0 else "Auszahlung"
+    else:
+        if cash_available is None:
+            raise CapitalStateValidationError("Cash-Stand fehlt")
+        if cash_available < 0:
+            raise CapitalStateValidationError("Der Cash-Stand darf nicht negativ sein")
+        source = "manuell"
+    result = set_capital_state(conn, as_of=day, currency="EUR", cash_available=cash_available, buying_power=buying_power, source=source,
+                               notes=notes, portfolio_id=portfolio_id, write=write)
+    return {**result, "portfolio_id": portfolio_id, "as_of": day, "change": change,
+            "before": {"cash_available": before.cash_available, "buying_power": before.buying_power, "as_of": before.as_of},
+            "after": {"cash_available": cash_available, "buying_power": buying_power, "as_of": day}}
+
+
 def show_capital_state(
     conn: sqlite3.Connection,
     *,

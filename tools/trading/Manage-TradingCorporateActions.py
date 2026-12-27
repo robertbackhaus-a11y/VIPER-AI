@@ -150,6 +150,66 @@ def add_stock_split(
     return {"dry_run": False, "ok": True, "errors": [], "inserted_id": action_id}
 
 
+def depot_positions(conn: sqlite3.Connection, security_id: int) -> list[dict]:
+    """The holding of the security in every portfolio (one row without the portfolio schema)."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'portfolio_position'").fetchone():
+        rows = conn.execute("SELECT p.portfolio_id, pf.name AS portfolio, p.shares, p.avg_cost, p.remaining_cost_basis, p.currency FROM portfolio_position p "
+                            "LEFT JOIN portfolio pf ON pf.id = p.portfolio_id WHERE p.security_id = ? ORDER BY p.portfolio_id", (security_id,)).fetchall()
+    else:
+        rows = conn.execute("SELECT NULL AS portfolio_id, NULL AS portfolio, shares, avg_cost, remaining_cost_basis, currency FROM positions "
+                            "WHERE security_id = ?", (security_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def split_and_rebuild(
+    conn: sqlite3.Connection,
+    *,
+    security_id: int,
+    effective_date: str,
+    ratio_numerator: float,
+    ratio_denominator: float,
+    source: str,
+    source_reference: Optional[str] = None,
+    notes: Optional[str] = None,
+    write: bool = False,
+) -> dict:
+    """Add a stock split and rebuild every position of the security in ONE transaction (nothing stays half done).  Without ``write`` the same
+    happens on an in-memory copy of the database, so the preview shows exactly the positions saving produces."""
+    if not corporate_action_schema_available(conn):
+        raise CorporateActionError("Die Tabelle corporate_action fehlt: bitte zuerst Migrate-TradingCorporateActions.py --write anwenden")
+    problems = validate_new_split(conn, security_id=security_id, effective_date=effective_date, ratio_numerator=ratio_numerator,
+                                  ratio_denominator=ratio_denominator)
+    if problems:
+        raise CorporateActionError("; ".join(problems))
+    before = depot_positions(conn, security_id)
+
+    def work(target: sqlite3.Connection) -> tuple[int, list[dict]]:
+        action_id = insert_stock_split(target, security_id=security_id, effective_date=effective_date, ratio_numerator=ratio_numerator,
+                                       ratio_denominator=ratio_denominator, source=source, source_reference=source_reference, notes=notes)
+        rebuild_position(target, security_id)
+        return action_id, depot_positions(target, security_id)
+
+    if not write:
+        copy = sqlite3.connect(":memory:", isolation_level=None)
+        copy.row_factory = sqlite3.Row
+        try:
+            conn.backup(copy)
+            copy.execute("BEGIN")
+            _, after = work(copy)
+            copy.execute("ROLLBACK")
+        finally:
+            copy.close()
+        return {"dry_run": True, "written": False, "before": before, "after": after}
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        action_id, after = work(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {"dry_run": False, "written": True, "action_id": action_id, "before": before, "after": after}
+
+
 def _position_snapshot(conn: sqlite3.Connection, security_id: int) -> Optional[dict]:
     row = conn.execute(
         """SELECT security_id, shares, avg_cost, remaining_cost_basis, invested_amount,

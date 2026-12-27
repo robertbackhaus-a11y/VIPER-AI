@@ -14,7 +14,10 @@ Nothing is computed a second way:
   basis) and ``fx_resolver.resolve_fx_rate`` at that day, with the age limits of ``DataQualityConfig`` / ``FXConfig``.  A day on which one held
   position has no price or no FX rate gets no market value (``None``) -- never a partial sum;
 * a transaction amount in another currency is converted at the ECB rate of the transaction day (historical rate, never today's).  Without a rate
-  the flow of that day, the dividends of that day or the cost basis of that position are unknown (``None``) and named, never added unconverted.
+  the flow of that day, the dividends of that day or the cost basis of that position are unknown (``None``) and named, never added unconverted;
+* an opening holding (a takeover without the earlier history: TRANSFERIN with ``opening_takeover`` in its notes) flows in at its market value of
+  the takeover day, so the gain made before the takeover is no return of that day; its cost basis stays the stated one.  Without a price that
+  day the flow is unknown.
 
 Only SELECTs; no write, no network.
 """
@@ -22,6 +25,7 @@ Only SELECTs; no write, no network.
 from __future__ import annotations
 
 import bisect
+import json
 import sqlite3
 from datetime import date, timedelta
 from typing import Any, Optional
@@ -35,6 +39,23 @@ from transaction_import import apply_cost_basis
 
 BASE = "EUR"
 TRANSACTION_LIMIT = 2000
+OPENING_FLAG = "opening_takeover"  # notes key of an opening holding (manual_transactions.OPENING_FLAG)
+
+
+def _notes_column(conn: sqlite3.Connection, prefix: str = "") -> str:
+    """``notes`` of the transactions, or NULL where the table has no such column (old or minimal databases)."""
+    return f"{prefix}notes" if "notes" in {r[1] for r in conn.execute("PRAGMA table_info(transactions)")} else "NULL AS notes"
+
+
+def _opening(notes: Any) -> Optional[dict[str, Any]]:
+    """The origin of an opening holding from a row's notes (``None`` for every other row)."""
+    try:
+        value = json.loads(notes or "{}")
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(value, dict) or not value.get(OPENING_FLAG):
+        return None
+    return {"takeover_date": value.get("takeover_date"), "original_purchase_date": value.get("original_purchase_date")}
 
 
 def _num(value: Any) -> Optional[float]:
@@ -158,7 +179,7 @@ def transactions(conn: sqlite3.Connection, security_id: Optional[int] = None, li
     ``limit=None`` reads all of them (a position is always rebuilt from its complete history, never from the newest rows only)."""
     portfolio = (", t.portfolio_id, pf.name AS portfolio_name FROM transactions t LEFT JOIN main.portfolio pf ON pf.id = t.portfolio_id"
                  if portfolio_scope.available(conn) else " FROM transactions t")
-    sql = ("SELECT t.id, t.security_id, s.symbol, s.name, t.transaction_type, t.transaction_date, t.shares, t.price, t.amount, t.fees, t.taxes, t.currency, t.broker"
+    sql = ("SELECT t.id, t.security_id, s.symbol, s.name, t.transaction_type, t.transaction_date, t.shares, t.price, t.amount, t.fees, t.taxes, t.currency, t.broker, " + _notes_column(conn, "t.")
            + (", t.external_id" if "external_id" in {r[1] for r in conn.execute("PRAGMA table_info(transactions)")} else "")  # origin: manual:, parqet, canonical:
            + portfolio + " LEFT JOIN security s ON s.id = t.security_id")
     params: list[Any] = []
@@ -169,7 +190,15 @@ def transactions(conn: sqlite3.Connection, security_id: Optional[int] = None, li
     if limit is not None:
         sql += " LIMIT ?"
         params.append(max(1, int(limit)))
-    return [dict(r) for r in conn.execute(sql, params)]
+    out = []
+    for r in conn.execute(sql, params):
+        row = dict(r)
+        opening = _opening(row.pop("notes"))
+        if opening:  # an opening holding is told apart from a transfer between depots (limited history before it)
+            row["opening_takeover"] = True
+            row["original_purchase_date"] = opening["original_purchase_date"]
+        out.append(row)
+    return out
 
 
 def price_history(conn: sqlite3.Connection, security_id: int, start: Optional[str] = None) -> dict[str, Any]:
@@ -221,7 +250,7 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
     if portfolio_id is not None and has_portfolio:
         where.append("portfolio_id = ?")
         params.append(int(portfolio_id))
-    rows = conn.execute(f"SELECT security_id, {portfolio} AS portfolio_id, transaction_type, transaction_date, shares, amount, fees, taxes, currency FROM transactions "
+    rows = conn.execute(f"SELECT security_id, {portfolio} AS portfolio_id, transaction_type, transaction_date, shares, amount, fees, taxes, currency, {_notes_column(conn)} FROM transactions "
                         + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY transaction_date, id", params).fetchall()
     last_day = date.fromisoformat(str(end)[:10]) if end else date.today()
     if not rows:
@@ -254,6 +283,7 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
         flow: Optional[float] = 0.0
         dividends: Optional[float] = 0.0
         fx_missing: list[str] = []
+        opening_unvalued: list[str] = []  # opening holdings without a price on their takeover day: the flow of the day is unknown
         while index < len(rows) and str(rows[index]["transaction_date"])[:10] <= text:
             r = rows[index]
             index += 1
@@ -278,10 +308,16 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
                 factor = 0.0  # the share quantity still moves; the unknown amount is carried by the flags above
             eur = {"transaction_type": kind, "amount": float(r["amount"] or 0.0) * factor, "fees": float(r["fees"] or 0.0) * factor,
                    "taxes": float(r["taxes"] or 0.0) * factor}
-            cash_flow, cash_dividends = _cash(eur, 0.0, 0.0)
-            flow = None if flow is None else flow + cash_flow
-            dividends = None if dividends is None else dividends + cash_dividends
             quantity = float(r["shares"] or 0.0) * corporate_actions.cumulative_split_factor(actions[sid], str(r["transaction_date"]), None)
+            cash_flow, cash_dividends = _cash(eur, 0.0, 0.0)
+            if kind == "TRANSFERIN" and _opening(r["notes"]):
+                # an opening holding enters at its market value of the takeover day: no return out of the gain made before
+                takeover_price = price_eur(sid, text)
+                cash_flow = None if takeover_price is None else quantity * takeover_price
+                if takeover_price is None:
+                    opening_unvalued.append(str(securities[sid]["symbol"] if sid in securities and securities[sid]["symbol"] else sid))
+            flow = None if flow is None or cash_flow is None else flow + cash_flow
+            dividends = None if dividends is None else dividends + cash_dividends
             s = state.setdefault(key, [0.0, 0.0, 0.0])
             s[0], s[1], s[2] = apply_cost_basis(s[0], s[1], s[2], kind, quantity, eur["amount"], eur["fees"], eur["taxes"])
             if abs(s[0]) < 1e-9:
@@ -309,6 +345,8 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
             point["missing"] = missing
         if fx_missing:
             point["fx_missing"] = fx_missing
+        if opening_unvalued:
+            point["opening_unvalued"] = opening_unvalued
         points.append(point)
         day += timedelta(days=1)
     first_valued = next((p["date"] for p in points if p["market_value_eur"] is not None and p["positions"]), None)
@@ -322,6 +360,7 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
             "fx_from": {r[0]: r[1] for r in conn.execute("SELECT quote_currency, MIN(rate_date) FROM fx_rates WHERE base_currency = ? GROUP BY quote_currency", (BASE,))},
             "basis": "invested = cost basis of the holdings (average cost); market value = daily close x ECB rate of that day; "
                      "a day with one unvalued holding has no market value; flow = buys (amount + fees + taxes) minus sells (amount - fees - taxes), "
+                     "an opening holding (takeover) at its market value of the takeover day, "
                      "amounts in another currency at the ECB rate of the transaction day (without one the flow is unknown); "
                      "performance = time-weighted return of the valued days, chained only over days without a gap"}
 
@@ -366,7 +405,7 @@ def performance(points: list[dict[str, Any]], start: str, end: str) -> dict[str,
     out: dict[str, Any] = {"start": first["date"], "end": last["date"], "value_start_eur": first["market_value_eur"], "value_end_eur": last["market_value_eur"]}
     unknown_cash = [p["date"] for p in span[1:] if p.get("flow_eur") is None or p.get("dividends_eur") is None]
     if unknown_cash:
-        return {**out, "available": False, "reason": f"{len(unknown_cash)} Tage mit Zahlungen ohne EUR-Kurs (erster {unknown_cash[0]})"}
+        return {**out, "available": False, "reason": f"{len(unknown_cash)} Tage mit Zahlungen ohne EUR-Kurs oder Übernahme ohne Kurs am Stichtag (erster {unknown_cash[0]})"}
     flows = sum(p["flow_eur"] for p in span[1:])
     dividends = sum(p["dividends_eur"] for p in span[1:])
     out.update({"net_flows_eur": round(flows, 2), "dividends_eur": round(dividends, 2)})

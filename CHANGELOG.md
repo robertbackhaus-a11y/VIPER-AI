@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-27
+
+Data management and universal import: VIPER-AI can be kept without Parqet, by entries in the web interface and by CSV files of any layout. No schema change, no new dependency, no second import, booking, valuation or performance engine, no broker API, no PDF or LLM document recognition.
+
+### Added
+- Page **Kapital** (`web/static/js/capital.js`): cash of the depot as a new balance, deposit or withdrawal (`Manage-TradingCapitalState.record_cash`); stock split with a preview of the positions of every depot (`Manage-TradingCorporateActions.split_and_rebuild`, split and rebuild in one transaction). Endpoints `GET/POST /api/capital-state`, `GET /api/corporate-actions/{id}`, `POST /api/corporate-actions/split`.
+- Opening holding (takeover of an existing depot without its full history): kind **Anfangsbestand (Übernahme)** in the transaction form with takeover date, shares, cost basis or average price, original purchase date, currency, strategy and cash on that date. Stored as `TRANSFERIN` with the origin `opening_takeover`; no invented purchase. Depot history counts it with its market value on the takeover date, Investment Review shows the limited history.
+- Several transactions at once (Transaktionen → **Mehrere erfassen**, `manual_transactions.batch`, `POST /api/manual-transactions/batch`): rows added, edited, removed or pasted from the clipboard; depot, broker and currency for all rows; one check of all rows on a copy of the database with errors per row; booking all or nothing through the path of a single entry; a table sent twice books nothing twice.
+- Universal CSV import (`tools/trading/universal_import.py`, format **Universelles CSV (Feldzuordnung)** on the page Import): detection of encoding and delimiter, sample rows, proposed and editable column mapping (date, kind, ISIN, WKN, symbol, name, shares, price, amount, fees, taxes, exchange rate, net amount, currency, broker, reference, target depot, note), date and number format per column (an ambiguous value such as 1.085 needs a choice), mapping of transaction labels, reusable import profiles, downloadable VIPER CSV template with fictional data. The valid rows become a canonical file for the existing check, duplicate detection, plan, confirmation and booking; incremental, a missing row is never a deletion. Deposits, splits, bonus shares, interest and reversals are never imported. A row the depot already holds by any input way is skipped. Endpoints `/api/import/universal/analyse`, `/normalize`, `/api/import/profiles`, `/api/import/template`.
+- Reconciliation with the broker (`tools/trading/broker_reconciliation.py`, page Kapital, `POST /api/reconciliation`): shares and cost basis per position and the cash of the broker statement against VIPER-AI, positions known to one side only, transactions that look like the same booking entered twice. Read only, no automatic correction.
+- Handbook chapter **Kapital** and sections on several transactions, the opening holding and the universal CSV import, German and English.
+
+### Changed
+- Version 1.10.0; the import page asks for the target depot explicitly; row errors of the universal import in German; the result of an import shows the number of rows of the file (was "None"). Deploy manifest with `universal_import` and `broker_reconciliation`; README, ROADMAP, ARCHITECTURE and web documentation updated.
+
 ## [1.9.0] - 2026-12-27
 
 Risk and stress scenario analysis. No new dependency, no Monte-Carlo engine, no VaR model, no second risk or valuation engine, no broker connection, no orders.

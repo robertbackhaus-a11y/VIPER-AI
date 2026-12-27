@@ -329,6 +329,13 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
     async def manual_create(request: Request):
         return await manual("create", await _arguments(request), changes=True)
 
+    @app.post("/api/manual-transactions/batch")
+    async def manual_batch(request: Request):
+        """Several entries of the table (v1.10.0 DM04): checked together on a copy; ``save`` books all of them or none."""
+        body = await _arguments(request)
+        save = body.get("save") is True
+        return await manual("batch", list(body.get("rows") or []), dict(body.get("common") or {}), write=save, changes=save)
+
     @app.get("/api/manual-transactions/{transaction_id}")
     async def manual_form(transaction_id: int):
         return await manual("form_values", transaction_id)

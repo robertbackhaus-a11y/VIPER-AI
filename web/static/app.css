@@ -79,6 +79,7 @@ details.ref { display: inline-block; position: relative; margin: 0 1px; } detail
 /* Forms of the transaction page (manual entries) and the depot strategy */
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--space-3) var(--space-4); margin: var(--space-3) 0; }.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }.field[hidden], .check[hidden] { display: none; }.field .lbl { color: var(--color-text-secondary); font-size: .8125rem; font-weight: 600; }.field input, .field select, .field textarea { width: 100%; }
 .check { display: inline-flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }.check input { min-height: auto; }.actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-3) 0; }.booking { border-color: var(--color-accent); }
+.batch td { padding: 3px 4px; } .batch input { min-height: auto; padding: 3px 5px; } .booking > textarea { width: 100%; }
 .gear.help { font-weight: 700; }
 /* Handbuch */
 .handbook { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: var(--space-4); align-items: start; }.handbook-toc { position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow-y: auto; }.handbook-toc ol { padding-left: 20px; margin: var(--space-3) 0 0; }.handbook-toc li { margin: 3px 0; }.handbook-toc a.active { font-weight: 700; color: var(--color-text-primary); }

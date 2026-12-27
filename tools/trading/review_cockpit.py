@@ -80,7 +80,7 @@ def open_positions(sequence_rows: list[dict[str, Any]]) -> dict[str, Any]:
         state = row.get("state")
         entry = {"security_id": row.get("security_id"), "symbol": row.get("symbol"), "name": row.get("name"),
                  "portfolio": row.get("portfolio"), "portfolio_id": row.get("portfolio_id"), "state": state,
-                 "shares": row.get("shares"), "first_decision": row.get("first_decision"),
+                 "shares": row.get("shares"), "first_decision": row.get("first_decision"), "opening_takeover": row.get("opening_takeover"),
                  "case_id": (row.get("thesis") or {}).get("case_id"), "data_gaps": row.get("data_gaps") or []}
         if state == "offen":
             open_rows.append(entry)

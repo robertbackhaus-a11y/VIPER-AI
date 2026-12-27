@@ -5,6 +5,7 @@
 
 import { DASH, dataTable, day, el, eur, get, kv, num, panel, pct, post, qty, signed, tone } from "./core.js";
 import { bookingForm } from "./booking.js";
+import { batchForm } from "./batch.js";
 
 export async function render(target, arg, name) {
   if (name === "position") return position(target, Number(arg));
@@ -116,15 +117,24 @@ async function transactions(target) {
       formHolder.replaceChildren(el("div", { class: "note error" }, error.message));
     }
   };
+  const openBatch = async () => {
+    try {
+      formHolder.replaceChildren(await batchForm(() => setTimeout(() => transactions(target), 1800)));
+    } catch (error) {
+      formHolder.replaceChildren(el("div", { class: "note error" }, error.message));
+    }
+  };
   edit = async (row) => open(await get(`/api/manual-transactions/${row.id}`));
   target.replaceChildren(
     el("div", { class: "head" }, el("div", {}, el("h1", {}, "Transaktionen"), el("div", { class: "muted small" }, `${txs.length} gespeicherte Transaktionen (neueste zuerst) · Zeile anklicken zum Korrigieren`)),
-      el("div", { class: "right" }, filter, type, el("button", { class: "primary", onclick: () => open(null) }, "Transaktion erfassen"))),
+      el("div", { class: "right" }, filter, type, el("button", { onclick: () => openBatch() }, "Mehrere erfassen"), el("button", { class: "primary", onclick: () => open(null) }, "Transaktion erfassen"))),
     formHolder,
     panel(null, holder));
   draw();
 }
 
+// an opening holding (takeover) is stored as TRANSFERIN but is no delivery from another depot
+const typeText = (r) => (r.opening_takeover ? "Anfangsbestand" : TYPE_TEXT[r.transaction_type] || r.transaction_type);
 let edit = null; // the correction form of the transaction page (set while it is shown)
 const ORIGIN = (v) => (!v ? "–" : v.startsWith("manual:") ? "manuell" : v.startsWith("parqet") ? "Parqet" : v.startsWith("canonical:") ? "CSV-Import" : "Import");
 
@@ -132,7 +142,7 @@ function txTable(rows, withSecurity) {
   const columns = [
     { key: "transaction_date", label: "Datum", fmt: day },
     ...(withSecurity ? [{ key: "symbol", label: "Symbol", fmt: (v, r) => el("a", { href: `#/position/${r.security_id}` }, v || String(r.security_id)) }, { key: "name", label: "Name" }] : []),
-    { key: "transaction_type", label: "Art", fmt: (v) => TYPE_TEXT[v] || v },
+    { key: "transaction_type", label: "Art", fmt: (v, r) => typeText(r) },
     { key: "shares", label: "Stück", num: true, fmt: qty },
     { key: "price", label: "Preis", num: true, fmt: (v) => num(v) },
     { key: "amount", label: "Betrag", num: true, fmt: (v) => num(v) },
@@ -163,7 +173,7 @@ function priceChart(node, bars, txs) {
   const markers = txs.filter((x) => ["BUY", "SELL", "TRANSFERIN", "TRANSFEROUT"].includes(x.transaction_type) && x.transaction_date.slice(0, 10) >= first)
     .map((x) => {
       const buy = x.transaction_type === "BUY" || x.transaction_type === "TRANSFERIN";
-      return { time: x.transaction_date.slice(0, 10), position: buy ? "belowBar" : "aboveBar", color: buy ? "#426582" : "#91601c", shape: buy ? "arrowUp" : "arrowDown", text: `${TYPE_TEXT[x.transaction_type]} ${qty(x.shares)}` };
+      return { time: x.transaction_date.slice(0, 10), position: buy ? "belowBar" : "aboveBar", color: buy ? "#426582" : "#91601c", shape: buy ? "arrowUp" : "arrowDown", text: `${typeText(x)} ${qty(x.shares)}` };
     })
     .sort((a, b) => (a.time < b.time ? -1 : 1));
   if (markers.length) series.setMarkers(markers);

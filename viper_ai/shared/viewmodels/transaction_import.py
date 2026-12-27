@@ -131,13 +131,18 @@ def build(res_ok: bool, data: Any, message: str = "") -> ImportView:
         view.headline = f"Import abgeschlossen: {new_tx['count']} neue Transaktionen, {len(created)} neue Wertpapiere, {len(changes)} geänderte Positionen."
     elif nothing and not would_write and gone:
         view.headline = f"Nichts Neues in der Datei, aber {len(gone)} früher importierte Buchung(en) fehlen im Export. Bitte unten entscheiden."
+    elif nothing and not would_write and diff.get("historical_skipped"):
+        view.headline = (f"Keine Änderungen: {diff['historical_skipped']} Zeile(n) liegen vor der letzten Buchung des Depots und wurden übersprungen. "
+                         "Zum Übernehmen „historische Zeilen einbeziehen“ wählen und erneut prüfen.")
     elif nothing and not would_write:
         view.headline = "Keine Änderungen: Alles aus der Datei ist bereits in der Datenbank."
     else:
         view.headline = f"{prefix}: {new_tx['count']} neue Transaktionen, {len(created)} neue Wertpapiere, {len(updates)} ergänzte Stammdaten, {len(changes)} geänderte Positionen. Es wurde nichts geschrieben."
     problems = diff["problem_row_count"]
+    summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+    rows = next((v for v in (data.get("source_row_count"), data.get("records_total"), summary.get("records_total")) if v is not None), DASH)  # a run reports records_total
     view.lines = [
-        f"Datei: {data.get('source_row_count', DASH)} Zeilen, {counts.get('duplicate', diff['existing_transactions'])} davon bereits in der Datenbank",
+        f"Datei: {rows} Zeilen, {counts.get('duplicate', diff['existing_transactions'])} davon bereits in der Datenbank",
         f"Neue Transaktionen: {new_tx['count']}" + (f" ({_types(new_tx['by_type'])})" if new_tx["by_type"] else ""),
         f"Neue Wertpapiere: {len(created)}; ergänzte Stammdaten: {len(updates)}; Stammdaten-Konflikte: {len(conflicts)}",
         f"Historische Zeilen übersprungen: {diff['historical_skipped']}; Zeilen mit Problem: {problems}",

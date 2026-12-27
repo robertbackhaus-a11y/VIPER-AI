@@ -286,6 +286,7 @@ def _sequence(conn: sqlite3.Connection, depot: Optional[int], sid: int, txns: li
     shares_at_start: Optional[float] = None
     first_decision: Optional[dict[str, Any]] = None
     first_opening: Optional[str] = None
+    opening: Optional[dict[str, Any]] = None  # the takeover of an opening holding (limited history)
     currencies: set[str] = set()
     counts: dict[str, int] = {}
     events: list[dict[str, Any]] = []
@@ -306,6 +307,13 @@ def _sequence(conn: sqlite3.Connection, depot: Optional[int], sid: int, txns: li
         if ttype in OPENING_TYPES | {"SELL", "TRANSFEROUT"} and row.get("currency"):
             currencies.add(str(row["currency"]).strip())
         kind = _kind(ttype, before, shares, ever_held)
+        if ttype == "TRANSFERIN" and row.get("opening_takeover"):
+            # an opening holding taken over without its earlier history: neither a purchase nor a transfer between depots
+            kind = "anfangsbestand"
+            if opening is None:
+                opening = {"takeover_date": day, "original_purchase_date": row.get("original_purchase_date")}
+                bought = f"ursprünglich gekauft am {opening['original_purchase_date']}" if opening["original_purchase_date"] else "ursprüngliches Kaufdatum unbekannt"
+                gaps.append(f"Anfangsbestand zum {day} übernommen ({bought}): Historie davor nicht erfasst, Ergebnis ab dem Übernahmestichtag")
         if kind == "verkauf_ohne_bestand":
             gaps.append("Verkauf ohne rekonstruierbaren Bestand (Historie unvollständig)")
         elif ttype in ("SELL", "TRANSFEROUT") and quantity > before + EPSILON:
@@ -357,6 +365,7 @@ def _sequence(conn: sqlite3.Connection, depot: Optional[int], sid: int, txns: li
         "counts": counts,
         "first_decision": first_decision or {"date": None, "kind": None},
         "first_position_date": first_opening,
+        "opening_takeover": opening,
         "strategy_at_first_position": _strategy_at(strategies, first_opening),
         "thesis": _thesis_of(events),
         "data_gaps": sorted(set(_gaps(events) + gaps)),

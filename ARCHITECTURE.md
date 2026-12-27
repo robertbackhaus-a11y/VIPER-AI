@@ -27,6 +27,9 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
 - Seit v1.8.0: Investmentstrategie je Depot (`tools/trading/depot_strategy.py`, additive Tabelle `depot_strategy`), manuelle
   Transaktionsverwaltung über die bestehende Import-Pipeline (`tools/trading/manual_transactions.py`) und Anwenderhandbuch DE/EN
   (`docs/handbook/`, im Paket `viper_ai.handbook`, Web-Seite Handbuch); keine zweite Strategie-, Bewertungs- oder Buchungslogik (Abschnitt 4.3).
+- Seit v1.10.0: Datenpflege ohne Parqet: Seite Kapital (Cash, Split, Broker-Abgleich), Anfangsbestand als `TRANSFERIN` mit Herkunft,
+  tabellarische Mehrfacherfassung über `manual_transactions.create` und universeller CSV-Import (`universal_import`) auf das kanonische
+  Schema; keine Schemaänderung, keine zweite Import- oder Buchungslogik (Abschnitt 4.3).
 
 ## 1. Architekturentscheidung
 
@@ -226,6 +229,18 @@ Import-Pipeline (`transaction_import`, Adapter `manual`): Vorschau auf einer In-
 Kampagnenabgleich. Steueraufteilung, Devisenkurs, Nettobetrag, Referenz und Notiz liegen in den JSON-Notizen der Transaktion (keine
 Schemaänderung). Korrektur und Storno rechnen Bestand, Einstand und die realisierten Ergebnisse aller späteren Verkäufe neu; die Depot-Historie
 liest die geänderten Transaktionen direkt. Web `/api/manual-transactions*`, Seite Transaktionen. Keine Broker-Anbindung, keine Order.
+
+**Datenpflege und universeller Import (v1.10.0):** Alle Wege enden in der vorhandenen Import-Pipeline. Die Mehrfacherfassung
+(`manual_transactions.batch`) bucht jede Zeile über `create`, prüft auf einer In-Memory-Kopie und stellt bei einem Fehler auf der echten
+Datenbank den Stand davor wieder her. `tools/trading/universal_import.py` liest beliebige CSV-Dateien (Kodierung, Trennzeichen, Zahlen- und
+Datumsformat je Spalte, Zuordnung von Spalten und Arten, Profile in `import-profiles.json` im App-Ordner) und schreibt aus den gültigen
+Zeilen eine kanonische Datei für `CANONICAL_ADAPTER`; Unbekanntes wird nie geraten, Ein-/Auszahlungen, Splits und Stornos nie importiert.
+Ein Anfangsbestand ist ein `TRANSFERIN` mit Herkunft `opening_takeover` in den Notizen; `portfolio_history` bewertet ihn als Zufluss zum
+Marktwert des Stichtags. Cash und Splits laufen über `Manage-TradingCapitalState.record_cash` und
+`Manage-TradingCorporateActions.split_and_rebuild`. `tools/trading/broker_reconciliation.py` vergleicht den Depotauszug (Stück, Einstand,
+Cash) mit `portfolio_position` und `capital_state` und nennt mögliche Doppelerfassungen, nur lesend. Web Seite Kapital, `/api/capital-state`,
+`/api/corporate-actions*`, `/api/reconciliation`, `/api/manual-transactions/batch`, `/api/import/universal/*`, `/api/import/profiles`,
+`/api/import/template`.
 
 **Handbuch (v1.8.0):** Markdown in `docs/handbook/de|en` mit Bildern in `docs/handbook/images`; eine Quelle für Repository und Weboberfläche.
 Das Paket enthält es als `viper_ai.handbook`; `web/app.py` stellt es unter `/handbook` bereit, `web/static/js/handbook.js` rendert es (Inhalt,

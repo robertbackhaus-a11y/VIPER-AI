@@ -9,6 +9,7 @@ const ROUTES = {
   portfolio: "portfolio",
   position: "portfolio",
   transactions: "portfolio",
+  capital: "capital",
   planner: "planner",
   watchlist: "watchlist",
   sectors: "sectors",
@@ -31,7 +32,7 @@ const ROUTES = {
 
 // The chapter of the handbook that explains a page (the "?" in the header): route name -> chapter file of docs/handbook/<lang>/.
 const HELP = {
-  dashboard: "dashboard", portfolio: "portfolio", position: "portfolio", transactions: "transactions", strategy: "depot-strategy", planner: "planner",
+  dashboard: "dashboard", portfolio: "portfolio", position: "portfolio", transactions: "transactions", capital: "capital", strategy: "depot-strategy", planner: "planner",
   watchlist: "watchlist", masterdata: "masterdata", sectors: "sectors", intelligence: "intelligence", analysis: "intelligence",
   "decision-support": "decision-support", construction: "construction", monitoring: "monitoring", review: "review", risk: "risk-scenarios",
   tasks: "tasks", jobs: "tasks", import: "import", chat: "chat", settings: "settings",

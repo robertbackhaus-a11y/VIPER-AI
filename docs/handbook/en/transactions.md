@@ -78,6 +78,29 @@ Depot, security and type of a booking cannot be changed; cancel and re-enter ins
 
 Manually recorded bookings have the button **Stornieren** (cancel) in the correction form. After confirmation the booking is deleted (a transfer together with its counterpart) and everything after it is recalculated. Optionally the cash balance is reset too. Imported bookings are not cancelled but corrected or fixed in the source, because the next import would bring them back. A booking that opened a swing campaign can be cancelled only after editing the campaign.
 
+### Several transactions at once
+
+![Several transactions with a check per row](../images/transactions-batch.png)
+
+1. **Mehrere erfassen** (enter several) opens a table. Choose the **Depot** (required), optionally broker and currency for all rows.
+2. Enter rows or copy them from a spreadsheet and paste them into the field below the table (columns as in the table; a header row with the column names is allowed). Type: Kauf, Verkauf, Dividende or Anfangsbestand. Numbers with decimal comma or point.
+3. **Alle prüfen** (check all). Every row is booked on a copy; the column **Prüfung** shows "ok" or the error, below are the positions before and after.
+4. Fix errors and check again, then **Alle buchen** (book all): all rows or none are booked.
+
+A row that is already booked (same security, type, day, shares and amount) is refused, so a table sent twice books nothing twice. Enter an equally sized second partial fill on its own with its time; depot transfers also on their own.
+
+### Taking over an opening holding
+
+For an existing depot without its complete purchase history: the holding is taken over at a **Übernahmestichtag** (takeover day) without inventing earlier purchases.
+
+1. **Transaktion erfassen** and choose the kind **Anfangsbestand (Übernahme)**; choose depot and security.
+2. Enter the **Übernahmestichtag**, the **Stückzahl** (shares) and the **Einstandswert** (cost basis) or **Ø Kaufkurs** (average price) from the statement. A missing one is derived from the other.
+3. Optionally the **Ursprüngliches Kaufdatum** (original purchase date) and the **Cash des Depots zum Stichtag** (cash at the takeover day, once per depot).
+4. Choose the **Strategie** (required). For Swing also **Swing-Kampagne ab** (campaign start), at the earliest the takeover day.
+5. **Auswirkung prüfen**, then **Speichern**.
+
+The takeover is listed as "Anfangsbestand". Returns and the [Investment review](review.md) count from the takeover day: the holding enters at its market value of that day, the gain made before is no return; the cost basis stays the one entered. Without a price on the takeover day the return across that day stays unknown. If the depot already has bookings of the security up to the takeover day, the takeover is refused so nothing counts twice. To change it, cancel and enter it again.
+
 ## Metrics, calculation and data sources
 
 | Item | Rule |

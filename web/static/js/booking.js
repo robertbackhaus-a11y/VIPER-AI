@@ -1,12 +1,15 @@
 // Copyright (C) 2026 Robert Backhaus
 // SPDX-License-Identifier: Apache-2.0
-// Manual transactions on the page Transaktionen: record a buy, sell, dividend or depot transfer that was executed at the broker, or correct a stored one.
+// Manual transactions on the page Transaktionen: record a buy, sell, dividend or depot transfer that was executed at the broker, or correct a stored one;
+// "Anfangsbestand (Übernahme)" takes over a holding of an existing depot at a takeover day without inventing its earlier purchases.
 // Data: /api/manual-transactions (engine module manual_transactions). "Auswirkung prüfen" runs the booking on a copy of the database and shows what saving
 // would change; "Speichern" is only possible for exactly the checked values. No order, no broker connection.
 
 import { DASH, el, eur, get, kv, num, panel, portfolioId, post, qty } from "./core.js";
 
-const KIND_TEXT = { BUY: "Kauf", SELL: "Verkauf", DIVIDEND: "Dividende", TRANSFER: "Depotübertrag" };
+const KIND_TEXT = { BUY: "Kauf", SELL: "Verkauf", DIVIDEND: "Dividende", TRANSFER: "Depotübertrag", OPENING: "Anfangsbestand (Übernahme)" };
+// labels that differ for a takeover: the trade day is the takeover day, the price the average purchase price, the gross amount the cost basis
+const OPENING_LABELS = { trade_date: ["Handelstag", "Übernahmestichtag"], price: ["Kurs", "Ø Kaufkurs"], gross: ["Bruttobetrag", "Einstandswert"] };
 const TAXES = [["kapest", "KapESt"], ["soli", "Soli"], ["kist", "KiSt"], ["withholding_tax", "Quellensteuer"]];
 const OPEN_ITEMS = {
   STRATEGY_ASSIGNMENT_REQUIRED: "Die neue Position hat noch keine Strategie (Long-Term oder Swing): bitte unten wählen.",
@@ -24,13 +27,15 @@ export async function bookingForm(existing, done) {
   const box = el("section", { class: "panel booking" });
   const result = el("div");
   const inputs = {};
+  const labels = {};
   let checked = null; // the JSON of the values the last successful check used
 
   const field = (key, label, node, hint) => {
     inputs[key] = node;
     node.addEventListener("input", () => { stale(); sync(); });
     node.addEventListener("change", () => { stale(); sync(); });
-    return el("label", { class: "field", "data-field": key }, el("span", { class: "lbl" }, label, hint ? el("span", { class: "muted small" }, ` ${hint}`) : null), node);
+    labels[key] = el("span", {}, label);
+    return el("label", { class: "field", "data-field": key }, el("span", { class: "lbl" }, labels[key], hint ? el("span", { class: "muted small" }, ` ${hint}`) : null), node);
   };
   const input = (key, attrs = {}) => el("input", { value: values[key] ?? "", ...attrs });
   const select = (key, options) => {
@@ -63,7 +68,10 @@ export async function bookingForm(existing, done) {
     field("broker", "Broker", input("broker")),
     field("reference", "Referenz", input("reference", { placeholder: "z. B. Abrechnungsnummer" })),
     field("note", "Notiz", el("textarea", { rows: 2 }, values.note || "")),
+    field("original_purchase_date", "Ursprüngliches Kaufdatum", input("original_purchase_date", { type: "date" }), "(optional, soweit bekannt)"),
     field("strategy", "Strategie einer neuen Position", select("strategy", [["", "– wie bisher –"], ["long_term", "Long-Term"], ["swing", "Swing"]])),
+    field("campaign_opened_at", "Swing-Kampagne ab", input("campaign_opened_at", { type: "date" }), "(ausdrücklicher Start, frühestens der Stichtag)"),
+    field("opening_cash", "Cash des Depots zum Stichtag", input("opening_cash", decimal), "(EUR, optional; einmal je Depot)"),
   ];
   const adjust = el("input", { type: "checkbox" });
   const adjustBox = el("label", { class: "check" }, adjust, " Cash des Depots entsprechend anpassen (neuer Cash-Stand)");
@@ -85,13 +93,18 @@ export async function bookingForm(existing, done) {
   function show(key, visible) { inputs[key].closest("[data-field]").hidden = !visible; }
   function sync() {
     const k = inputs.transaction_type.value, isNew = inputs.security_id.value === "new" && !editing;
-    const trade = k === "BUY" || k === "SELL", transfer = k === "TRANSFER";
+    const trade = k === "BUY" || k === "SELL", transfer = k === "TRANSFER", opening = k === "OPENING";
     show("target_portfolio_id", transfer); show("isin", isNew); show("name", isNew);
-    show("shares", k !== "DIVIDEND" || Boolean(inputs.shares.value)); show("price", trade); show("gross", !transfer);
+    show("shares", k !== "DIVIDEND" || Boolean(inputs.shares.value)); show("price", trade || opening); show("gross", !transfer);
     show("currency", !transfer); show("fx_rate", !transfer && (inputs.currency.value || "EUR").toUpperCase() !== "EUR");
-    for (const key of ["fees", "net", "kapest", "soli", "kist", "withholding_tax"]) show(key, !transfer);
-    show("strategy", !editing && (k === "BUY" || transfer));
-    adjustBox.hidden = transfer;
+    for (const key of ["fees", "net", "kapest", "soli", "kist", "withholding_tax"]) show(key, !transfer && !opening);
+    show("trade_time", !opening);
+    show("strategy", !editing && (k === "BUY" || transfer || opening));
+    labels.strategy.textContent = opening ? "Strategie" : "Strategie einer neuen Position";
+    for (const [key, [usual, takeover]] of Object.entries(OPENING_LABELS)) labels[key].textContent = opening ? takeover : usual;
+    show("original_purchase_date", opening); show("opening_cash", opening && !editing);
+    show("campaign_opened_at", opening && !editing && inputs.strategy.value === "swing");
+    adjustBox.hidden = transfer || opening;
   }
   function signature(body) { const { adjust_cash: _, ...rest } = body; return JSON.stringify(rest); } // the cash choice does not change the check
   function stale() {
@@ -118,7 +131,7 @@ export async function bookingForm(existing, done) {
     save.disabled = true;
     try {
       const r = editing ? await post(`/api/manual-transactions/${existing.transaction_id}`, { ...body, save: true }) : await post("/api/manual-transactions", body);
-      box.replaceChildren(el("div", { class: "note ok" }, editing ? `Transaktion ${existing.transaction_id} korrigiert.` : "Transaktion gespeichert.",
+      box.replaceChildren(el("div", { class: "note ok" }, editing ? `Transaktion ${existing.transaction_id} korrigiert.` : body.transaction_type === "OPENING" ? "Anfangsbestand übernommen." : "Transaktion gespeichert.",
         r.cash ? ` Neuer Cash-Stand ${eur(r.cash.cash_available, 2)}.` : "", " Bestand, Einstand, Ergebnis und Performance sind neu berechnet."));
       done(r);
     } catch (error) {
@@ -133,6 +146,7 @@ export async function bookingForm(existing, done) {
     el("p", { class: "muted small" }, "Erfasst werden nur Transaktionen, die beim Broker tatsächlich ausgeführt wurden. VIPER-AI erteilt keine Order."),
     editing && existing.imported_from ? el("div", { class: "note warning" }, `Diese Transaktion stammt aus einem Import (${existing.imported_from}). Eine Korrektur gilt nur in VIPER-AI; ein erneuter Import derselben Datei meldet sie danach als Konflikt.`) : null,
     editing && existing.campaign_events ? el("div", { class: "note" }, "Mit einer Swing-Kampagne verknüpft: Stückzahl und Datum bleiben unverändert.") : null,
+    editing && existing.opening_takeover ? el("div", { class: "note" }, "Übernommener Anfangsbestand: zum Ändern stornieren und neu erfassen.") : null,
     el("div", { class: "form-grid" }, fields), adjustBox,
     el("div", { class: "actions" }, check, save, cancel, close), result].filter(Boolean));
   sync();
@@ -153,6 +167,17 @@ function effect(r, body) {
     rows.push(["Übertrag", `${qty(b.shares)} Stück zum Einstand ${money(r.cost_basis, r.currency)} (Durchschnittskosten des Quelldepots)`]);
     rows.push(["Quelldepot vorher → nachher", `${position(r.source.before.position, cur)} → ${position(r.source.after && r.source.after.position, cur)}`]);
     rows.push(["Zieldepot vorher → nachher", `${position(r.target.before.position, cur)} → ${position(r.target.after && r.target.after.position, cur)}`]);
+  } else if (r.kind === "OPENING") {
+    const d = b.details || {};
+    rows.push(["Übernahme", `${qty(b.shares)} Stück ${b.name || ""} zum Stichtag ${b.day} (Anfangsbestand, kein Kauf)`]);
+    if (d.fx_rate) rows.push(["Umrechnung", `${money(d.gross_trade, d.trade_currency)} ÷ ${num(d.fx_rate, 4)} = ${money(b.amount, cur)}`]);
+    rows.push(["Einstandswert", `${money(b.amount, cur)} (Ø ${num(b.price, 4)} ${cur})`]);
+    rows.push(["Ursprünglicher Kauf", d.original_purchase_date || "unbekannt"]);
+    rows.push(["Historie", "beginnt am Stichtag: Rendite und Review zählen erst ab hier, der Gewinn davor ist keine Rendite"]);
+    rows.push(["Strategie", { long_term: "Long-Term", swing: "Swing" }[body.strategy] || DASH]);
+    if ((r.campaigns_created || []).length) rows.push(["Swing-Kampagne", `wird ab ${body.campaign_opened_at} angelegt`]);
+    rows.push(["Position vorher", position(r.before && r.before.position, cur)], ["Position nachher", position(r.after && r.after.position, cur)]);
+    rows.push(["Cash", r.cash ? r.cash.reason : DASH]);
   } else {
     const d = b.details || {};
     rows.push(["Buchung", `${KIND_TEXT[b.kind] || b.kind} ${b.shares ? `${qty(b.shares)} Stück ` : ""}${b.name || ""} am ${b.day}`]);

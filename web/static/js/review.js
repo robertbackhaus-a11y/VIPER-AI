@@ -31,6 +31,15 @@ const countRow = (counts) => {
   return el("span", { class: "chip-row" }, ...chips);
 };
 
+// An opening holding (takeover without the earlier history) is named as such: the history and the result start at the takeover day.
+const firstDecision = (v, r) => {
+  const text = v && v.date ? `${v.date} · ${v.kind || ""}` : DASH;
+  const o = r && r.opening_takeover;
+  if (!o) return text;
+  return el("span", { title: "Historie vor dem Übernahmestichtag nicht erfasst" },
+    `Anfangsbestand ${o.takeover_date}${o.original_purchase_date ? ` (Kauf ${o.original_purchase_date})` : ""} · Historie begrenzt`, v && v.date ? el("br") : null, v && v.date ? text : null);
+};
+
 // Block 1: the reconstructed historical investment decisions (IR02) - recommendation and transaction stay separate.
 function decisionBlock(rows) {
   const table = dataTable(rows, [
@@ -38,7 +47,7 @@ function decisionBlock(rows) {
     { key: "portfolio", label: "Depot" },
     { key: "state", label: "Zustand", fmt: (v) => tag(v) },
     { key: "shares", label: "Stück", fmt: (v) => number(v, 2) },
-    { key: "first_decision", label: "Erste Entscheidung", fmt: (v) => (v && v.date ? `${v.date} · ${v.kind || ""}` : DASH) },
+    { key: "first_decision", label: "Erste Entscheidung", fmt: firstDecision },
     { key: "thesis", label: "These", fmt: (v) => (v && v.case_id != null ? el("span", {}, caseLink(v.case_id), ` · ${v.status || ""}`) : "nicht zuordenbar") },
   ], { rowClass: (r) => (r.state === "abgeschlossen" ? "warn" : ""), empty: "Keine Investmententscheidung im gewählten Bereich" });
   const detail = rows.map((r) => {
@@ -145,7 +154,7 @@ function positionBlock(block) {
     { key: "portfolio", label: "Depot" },
     { key: "state", label: "Zustand", fmt: (v) => tag(v) },
     { key: "shares", label: "Stück", fmt: (v) => number(v, 2) },
-    { key: "first_decision", label: "Erste Entscheidung", fmt: (v) => (v && v.date ? `${v.date} · ${v.kind || ""}` : DASH) },
+    { key: "first_decision", label: "Erste Entscheidung", fmt: firstDecision },
     { key: "case_id", label: "Fall", fmt: (v) => caseLink(v) },
   ], { empty: "Keine Position im gewählten Bereich" }));
 }

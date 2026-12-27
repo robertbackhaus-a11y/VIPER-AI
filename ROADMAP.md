@@ -1,13 +1,13 @@
 # VIPER-AI – Roadmap
 
-**Stand:** 2026-12-24
-**Ausgangspunkt:** VIPER-AI v0.6.0
-**Erreicht:** VIPER-AI v1.8.0 (24.12.2026, Handbuch, Depotstrategie und manuelle Transaktionen); vorher v1.7.2 (24.12.2026, Installer-Korrektur), v1.7.1 (23.12.2026, Code Quality & Financial Correctness) und v1.7.0 (23.12.2026).
+**Stand:** 2026-12-27
+**Ausgangspunkt:** VIPER-AI v1.9.0 (27.12.2026, Risiko- und Stressszenarioanalyse)
+**Erreicht:** VIPER-AI v1.9.0 (27.12.2026, Risiko- und Stressszenarioanalyse); vorher v1.8.0 (24.12.2026, Handbuch, Depotstrategie und manuelle Transaktionen), v1.7.2 (24.12.2026, Installer-Korrektur), v1.7.1 (23.12.2026, Code Quality & Financial Correctness) und v1.7.0 (23.12.2026).
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
 Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen, mit v1.4.3 auch M3b. Nächster Meilenstein:
-[v1.5.0 – Portfolio Construction](#v150--portfolio-construction); offene Punkte außerhalb davon stehen unter [Nach v1.0.0](#nach-v100).
+[v1.10.0 – Data Management & Universal Import](#v1100--data-management--universal-import); offene Punkte außerhalb davon stehen unter [Nach v1.0.0](#nach-v100).
 
 ## Status
 
@@ -45,6 +45,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.7.1** | **erreicht (23.12.2026)** | Code Quality & Financial Correctness: Befunde F-01–F-20 des Audits v1.6.0/v1.7.0 ([Abschnitt](#v171--code-quality--financial-correctness)) |
 | **v1.8.0** | **erreicht (24.12.2026)** | Handbuch DE/EN in der Weboberfläche, Investmentstrategie je Depot, manuelle Transaktionsverwaltung ([Abschnitt](#v180--handbuch-depotstrategie-und-manuelle-transaktionen)) |
 | **v1.9.0** | **erreicht (27.12.2026)** | Risiko- und Stressszenarioanalyse: Risikoprofil, Risikobeiträge, konfigurierbare Szenarien, historische Stressphasen, Cockpit ([Abschnitt](#v190--risiko--und-stressszenarioanalyse)) |
+| v1.10.0 | umgesetzt, Freigabe offen | Data Management & Universal Import: DM01–DM07 umgesetzt und abgenommen, Commit/Release nach Freigabe ([Abschnitt](#v1100--data-management--universal-import)) |
 
 ## Leitlinien
 
@@ -605,6 +606,121 @@ Tatsächlich fehlend (Anlass für v1.9.0):
 **RS06 – Fachliche Abnahme, Handbuch und Release.** Berechnungsbeispiele, Depotstrategien, kombinierte Schocks, Browserprüfung,
  Handbuchkapitel DE/EN mit Screenshot aus Demodaten, README/ROADMAP/CHANGELOG/ARCHITECTURE, Deploy-Manifest, Windows-Installer v1.9.0.
  Abnahmebericht `docs/risk-scenario-acceptance.de.md` (ohne Depotwerte).
+
+## v1.10.0 – Data Management & Universal Import
+
+**Status:** DM01–DM07 umgesetzt und fachlich abgenommen (27.12.2026); Installer v1.10.0 gebaut und geprüft. Commit, Release und PROD-Update erst nach Freigabe.
+
+**Ziel:** VIPER ohne Parqet nutzbar machen: alle gewöhnlichen Verwaltungsvorgänge in der Weboberfläche, Übernahme bestehender Depots ohne
+vollständige Historie und universelle CSV-Importe auf das vorhandene kanonische Schema. Keine zweite Import-, Buchungs-, Bewertungs- oder
+Performance-Engine, keine Broker-API, keine PDF- oder LLM-Belegerkennung.
+
+### DM01 – Bestandsaufnahme (Stand v1.9.0)
+
+Nur in der Weboberfläche Nutzbares zählt als vorhanden; reine CLI- oder Backend-Funktionen sind Lücken.
+
+| Anforderung | Web | Nachweis (v1.9.0) | Lücke → Ergebnis |
+|---|---|---|---|
+| Depot anlegen und bearbeiten | ja | `web/app.py:234` (`POST /api/portfolios`), `:244`; `web/static/js/settings.js:36` | – |
+| Wertpapiere aufnehmen, Stammdaten pflegen | ja | `web/pages.py:168` (`/api/onboarding`), `:193` (`/api/masterdata`); neues Wertpapier per ISIN in `booking.js` | – |
+| Kauf, Verkauf, Teilverkauf | ja | `tools/trading/manual_transactions.py` (`build_booking`, `create`), `web/static/js/booking.js` | – |
+| Gebühren, Steuern, Brutto/Netto | ja | `booking.js` (`TAXES`, Nettobetrag), Brutto-/Netto-Prüfung in `build_booking` | – |
+| Dividenden und Ausschüttungen | ja | `manual_transactions.KINDS` (`DIVIDEND`) | – |
+| Tatsächliche Abrechnungswechselkurse | ja | `booking.js` Feld `fx_rate`, Umrechnung in `build_booking` | – |
+| Korrekturen und Stornierungen | ja | `web/app.py:336`, `:342` (`/api/manual-transactions/{id}`, `/cancel`) | – |
+| Depotüberträge | ja | `manual_transactions._transfer` | – |
+| Cash-Bestand, Einzahlung, Auszahlung | nein | nur CLI `Manage-TradingCapitalState.py` (`set_capital_state`) | DM02: Seite **Kapital** |
+| Stock-Split | nein | nur CLI `Manage-TradingCorporateActions.py` (`add_stock_split`, Neuaufbau getrennt) | DM02: Seite **Kapital** |
+| Anfangsbestand zum Übernahmestichtag | nein | kein Eingabeweg; `TRANSFERIN` ohne Herkunft, Rendite und Review zählen ihn als Zufluss zum Einstand | DM03 |
+| Tabellarische Mehrfacherfassung | nein | `booking.js` erfasst genau eine Buchung | DM04 (umgesetzt) |
+| Universeller CSV-Import mit Feldzuordnung und Profilen | nein | `transaction_import.parse_canonical_csv` verlangt das feste Schema | DM05 (umgesetzt) |
+| Abgleich gegen Broker-Bestände | nein | keine Stelle | DM06 (umgesetzt) |
+
+### DM02 – Manuelle Datenpflege (umgesetzt)
+
+- Neue Seite **Kapital** (`web/static/js/capital.js`): Cash des oben gewählten Depots als neuer Stand, Einzahlung oder Auszahlung; Stock-Split
+  mit Vorschau der Positionen aller Depots vorher und nachher. „Prüfen“ schreibt nichts, „Speichern“ nur für die geprüften Werte.
+- Fachlogik bleibt im Backend: `Manage-TradingCapitalState.record_cash` (auf `resolve_capital_state` und `set_capital_state`) und
+  `Manage-TradingCorporateActions.split_and_rebuild` (`insert_stock_split` und `rebuild_position` in einer Transaktion, Vorschau auf einer
+  Kopie im Speicher). Endpunkte `GET/POST /api/capital-state`, `GET /api/corporate-actions/{id}`, `POST /api/corporate-actions/split`.
+- Abgelehnt werden: Speichern in der Gesamtsicht (nie still auf „Main“), Auszahlung über den Cash, Ein-/Auszahlung ohne vorhandenen Stand,
+  ein Stand älter als der letzte, doppelte Splits. Scheitert der Neuaufbau, bleibt kein Split zurück.
+- Die Transaktionsmaske aus v1.8.0 bleibt unverändert und erhält nur die Art „Anfangsbestand (Übernahme)“ (DM03).
+
+### DM03 – Bestandsübernahme (umgesetzt)
+
+- Art **Anfangsbestand (Übernahme)** in der Transaktionsmaske: Zieldepot, Übernahmestichtag, Wertpapier, Stückzahl, Einstandswert oder
+  Ø Kaufkurs (das eine ergibt das andere, nie still 0 €), ursprüngliches Kaufdatum, Währung/Devisenkurs, Strategie, Cash zum Stichtag.
+- Gespeichert als `TRANSFERIN` über die vorhandene Importpipeline mit Herkunft `opening_takeover` in den Notizen; kein erfundener Kauf,
+  `invested_amount` bleibt unberührt. Die Strategie wird über die vorhandene Strategiezuordnung gesetzt; Swing nur mit ausdrücklichem
+  Kampagnenstart (frühestens der Stichtag). Abgelehnt, wenn im Depot schon Buchungen des Wertpapiers bis zum Stichtag oder eine frühere
+  Übernahme liegen.
+- `portfolio_history`: eine Übernahme fließt mit ihrem Marktwert am Stichtag zu, die Kostenbasis bleibt der Einstandswert; ohne Kurs am
+  Stichtag ist der Zufluss unbekannt. Sollwert: Bestand 1.000 €, Übernahme mit Einstand 1.000 € und Marktwert 1.500 € → Tagesrendite 0 %.
+  Volatilität und Drawdown (`portfolio_risk_profile`) lesen dieselben Zuflüsse. Echte Depotüberträge bleiben unverändert.
+- Investment Review: Ereignisart „anfangsbestand“, Hinweis auf die begrenzte Historie mit ursprünglichem Kaufdatum, Ergebnis ab Stichtag.
+  Transaktionsliste zeigt „Anfangsbestand“ statt „Einlieferung“.
+- Ein Split nach dem Stichtag passt die Stückzahl über die vorhandenen Split-Faktoren an.
+
+**Prüfung DM02/DM03:** 12 neue Tests (`tests/test_dm02_capital_web.py`, `tests/test_dm03_opening_takeover.py`), Gesamtsuite grün; ein
+Browser-Durchlauf auf einer migrierten Demo-DB (Depots „Vorsorge“ und „Wachstum“): Cash setzen und einzahlen, Fehlerfall ohne Cash-Stand,
+Übernahme mit fehlender Strategie (abgelehnt) und gespeichert, Anzeige in Transaktionen, Portfolio und Review, Split mit Vorschau und
+Speichern, zweites Depot unverändert.
+
+### DM04 – Tabellarische Mehrfacherfassung (umgesetzt)
+
+- Transaktionen → **Mehrere erfassen**: Zeilen hinzufügen, bearbeiten, entfernen oder aus der Zwischenablage einfügen (Tabulator oder
+  Semikolon, Kopfzeile mit Spaltennamen erlaubt); Depot, Broker und Währung einmal für alle Zeilen; Arten Kauf, Verkauf, Dividende und
+  Anfangsbestand (Depotüberträge einzeln).
+- `manual_transactions.batch`: jede Zeile läuft durch `create`, also denselben Weg wie eine Einzelbuchung, einschließlich Anfangsbestand.
+  **Alle prüfen** bucht alle Zeilen auf einer Kopie der Datenbank (spätere Zeilen sehen die früheren) und zeigt je Zeile Ergebnis oder Fehler
+  sowie die Positionen vorher/nachher. **Alle buchen** nur für die geprüfte, unveränderte Tabelle: alles oder nichts; scheitert eine Zeile
+  auf der echten Datenbank, wird der Stand vor der Buchung wiederhergestellt.
+- Ohne gewähltes Depot abgelehnt. Eine Zeile, die das Depot schon enthält (gleiches Wertpapier, Art, Tag, Stück, Betrag), wird abgelehnt:
+  eine zweimal abgeschickte Tabelle bucht nichts doppelt. Zahlen im Format ihrer Spalte (wie DM05); ein mehrdeutiges 1.085 ist ein Fehler.
+
+### DM05 – Universeller CSV-Import (umgesetzt)
+
+- Import → Format **Universelles CSV (Feldzuordnung)**: Datei analysieren (Zeichenkodierung UTF-8/Windows-1252/ISO-8859-1/UTF-16 und
+  Trennzeichen erkannt, Beispielzeilen), Spaltenzuordnung vorgeschlagen und änderbar für Datum, Art, ISIN, WKN, Symbol, Name, Stück, Kurs,
+  Betrag, Gebühren, Steuern, Devisenkurs, Nettobetrag, Währung, Broker, Referenz, Zieldepot und Notiz; Datums- und Zahlenformat je Spalte;
+  Zuordnung der Transaktionsarten; Importprofil speichern und laden; Download einer VIPER-CSV-Vorlage mit fiktiven Beispieldaten.
+- `universal_import` schreibt aus den gültigen Zeilen eine kanonische Datei; Prüfung, Entscheidungen, Duplikaterkennung, Importplan,
+  Bestätigung und Buchung sind die vorhandenen (`CANONICAL_ADAPTER`, inkrementell: fehlende Zeilen sind keine Löschung). Parqet und
+  kanonisches CSV unverändert.
+- Nichts wird geraten: Zahlenformat je Spalte (Sollwerte 0,125 und 0.125 → 0,125; 1.234,56 und 1,234.56 → 1234,56; 1.085 allein → Wahl
+  nötig), mehrdeutige Datumsformate und unbekannte Arten blockieren bis zur Entscheidung. Einzahlungen, Auszahlungen, Splits, Bonusaktien,
+  Zinsen, Stornos und Rückabwicklungen werden nie importiert (Hinweis auf die Seite Kapital bzw. Storno).
+- Fehler je Zeile, eine fehlerhafte Zeile bricht die Datei nicht ab. Devisenkurs: Kurs und Brutto in Handelswährung werden in EUR umgerechnet
+  (Gebühren, Steuern, Netto in EUR, wie in der Transaktionsmaske); Nettobetrag prüft den Bruttobetrag oder ergibt ihn; leerer Betrag =
+  Stück × Kurs. WKN oder Name ohne ISIN werden über bekannte Wertpapiere aufgelöst. Zeilen eines anderen Zieldepots bleiben für einen
+  Import mit diesem Depot, unbekannte Depots sind Fehler; das Zieldepot muss ausdrücklich gewählt sein.
+
+**Prüfung DM04/DM05:** 10 neue Tests (`tests/test_dm04_batch_entry.py`, `tests/test_dm05_universal_import.py`), Gesamtsuite grün (139).
+Browser-Durchlauf auf einer Demo-DB: deutsche Bank-CSV (Windows-1252, Semikolon) in „Wachstum“ importiert (Einzahlung und Zeilen des Depots
+„Vorsorge“ ausgelassen, fehlerhafte ISIN als Zeilenfehler), derselbe Import erneut ohne neue Buchung, dieselbe Datei in „Vorsorge“ nur mit
+dessen Zeile; Mehrfacherfassung mit Anfangsbestand, Kauf und Verkauf eingefügt, Fehlerzeile gemeldet, nach Korrektur gebucht, „Vorsorge“
+unverändert.
+
+### DM06 – Datenkonsistenz und Bestandsabgleich (umgesetzt)
+
+- Seite **Kapital** → **Abgleich mit dem Broker** (`tools/trading/broker_reconciliation.py`, `POST /api/reconciliation`): Stück und Einstand je
+  Position und Cash laut Depotauszug gegen VIPER-AI; Stände „stimmt“, „Abweichung“, „nur beim Broker“, „nur in VIPER-AI“, „unbekannt“;
+  mögliche Doppelerfassungen (gleiches Wertpapier, Art, Tag, Stück, Betrag). Nur lesend, keine Ausgleichsbuchung.
+- Zusammenspiel der Eingabewege geprüft (Datei, Einzelbuchung, Tabelle, Übertrag, Korrektur, Devisenkurs, Cash; Sollwerte in
+  `tests/test_dm06_reconciliation.py`). Zwei Lücken geschlossen: Der universelle Import lässt Zeilen aus, die das Depot auf einem anderen Weg
+  schon enthält (eine von Hand erfasste Buchung hat eine andere Uhrzeit und wäre sonst doppelt gebucht worden), und er berechnet für Verkäufe
+  ohne Ergebnis in der Datei das realisierte Ergebnis wie eine manuelle Buchung (Durchschnittskosten; vorher 0). Parqet- und kanonischer
+  Import unverändert.
+
+### DM07 – Abnahme und Dokumentation (umgesetzt)
+
+Browser-Abnahme auf einer neuen fiktiven Demo-DB: Depot „Wachstum“ in der Oberfläche angelegt, Cash eingezahlt, Kauf einzeln, Teilverkauf,
+Vollverkauf und Dividende tabellarisch erfasst (Sollwerte: realisiert 73,30 €, Cash 5.063,85 €), deutsche Bank-CSV (Windows-1252, Semikolon)
+und US-Broker-CSV (Komma, Dezimalpunkt, MM/TT/JJJJ, Devisenkurs 1.085 mit Formatwahl) mit Profilen importiert, Profil mit einer zweiten Datei
+wiederverwendet, Wiederimport ohne Doppelbuchung, Parqet-Import in „Vorsorge“, Anfangsbestand übernommen, Broker-Abgleich mit Abweichung;
+Dashboard, Planner, Monitoring, Review und Risiko für beide Depots und Gesamt ohne Fehler. Handbuch DE/EN (Kapital, Mehrfacherfassung,
+universeller Import) mit drei neuen Screenshots, README, CHANGELOG, ARCHITECTURE, Web- und Import-Doku, Deploy-Manifest, Installer v1.10.0.
 
 ## v1.7.2 – Installer-Korrektur
 

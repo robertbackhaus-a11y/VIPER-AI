@@ -17,9 +17,10 @@ import re
 import uuid
 from dataclasses import asdict, replace
 from datetime import datetime
-from typing import Any
+from pathlib import Path
+from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 
 from .deps import effective as vm_effective
 from .deps import onboarding as vm_onboarding
@@ -47,6 +48,17 @@ def _ok(data: Any) -> bool:
 
 def _message(data: Any) -> str:
     return str(data.get("message") or data.get("error") or "") if isinstance(data, dict) else ""
+
+
+def _amount(body: dict, key: str) -> Optional[float]:
+    """A number of a form (JSON number or text with a decimal comma); empty = None, anything else is an input error (422)."""
+    value = body.get(key)
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        return float(value.strip().replace(",", ".")) if isinstance(value, str) else float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{key}: keine Zahl ({value!r})") from None
 
 
 def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endpoints
@@ -362,6 +374,66 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
                             "problems": vm_import.PROBLEM_HEADERS, "open_items": vm_import.OPEN_HEADERS, "differences": vm_import.DIFFERENCE_HEADERS},
                 "strategy_values": {k: v for k, v in vm_import.STRATEGY_CHOICES.items()}, "alias_values": {k: v for k, v in vm_import.ALIAS_CHOICES.items()}}
 
+    # -- universal CSV import (v1.10.0 DM05): mapping and normalisation in front of the canonical import (check and run above) -------------
+    def profiles_path():
+        return settings_mod.app_dir() / "import-profiles.json"
+
+    def universal():
+        return engine.module("universal_import")
+
+    def upload_bytes(body: dict) -> bytes:
+        return Path(upload_path(str(body.get("file_id")))).read_bytes()
+
+    @app.post("/api/import/universal/analyse")
+    async def universal_analyse(request: Request):
+        """Format, sample rows, proposed or given mapping and the open decisions of an uploaded file (nothing is written)."""
+        body = await request.json()
+        module = universal()
+        mapping = body.get("mapping") or module.load_profiles(profiles_path()).get(str(body.get("profile") or ""))
+        info = await asyncio.to_thread(module.analyse, upload_bytes(body), mapping)
+        info.pop("rows")
+        return jsonable({**info, "roles": module.ROLES, "number_roles": list(module.NUMBER_ROLES), "types": module.TYPE_TEXT,
+                         "encodings": module.ENCODINGS, "delimiters": module.DELIMITERS, "date_formats": module.DATE_FORMATS,
+                         "number_styles": module.NUMBER_STYLES, "fx_directions": module.FX_DIRECTIONS, "profiles": sorted(module.load_profiles(profiles_path()))})
+
+    @app.post("/api/import/universal/normalize")
+    async def universal_normalize(request: Request):
+        """Every row as canonical values or why not; without open decisions the valid rows become a canonical file for the check above (its
+        ``file_id``).  The depot is always named explicitly; rows of another depot are left for an import with that depot."""
+        body = await request.json()
+        try:
+            portfolio_id = int(body.get("portfolio_id"))
+        except (TypeError, ValueError):
+            raise ValueError("Kein Depot gewählt: der universelle Import bucht immer in genau ein Depot") from None
+        module = universal()
+        raw = upload_bytes(body)
+        result = await engine.with_readonly(lambda conn: module.normalize(raw, body.get("mapping") or {}, conn, portfolio_id))
+        file_id = None
+        if result["canonical"]:
+            safe = re.sub(r"[^A-Za-z0-9._-]", "_", str(body.get("file_id")))[13:60]
+            file_id = f"{uuid.uuid4().hex[:12]}-viper-{safe.removesuffix('.csv')}.csv"
+            (settings_mod.app_dir() / IMPORT_DIR_NAME / file_id).write_text(module.canonical_csv(result["canonical"]), encoding="utf-8", newline="")
+        result.pop("canonical")
+        return jsonable({**result, "canonical_file_id": file_id})
+
+    @app.get("/api/import/profiles")
+    async def import_profiles():
+        return {"profiles": universal().load_profiles(profiles_path())}
+
+    @app.post("/api/import/profiles")
+    async def import_profile_save(request: Request):
+        body = await request.json()
+        return {"profiles": universal().save_profile(profiles_path(), str(body.get("name") or ""), body.get("mapping") or {})}
+
+    @app.delete("/api/import/profiles/{name}")
+    async def import_profile_delete(name: str):
+        return {"profiles": universal().delete_profile(profiles_path(), name)}
+
+    @app.get("/api/import/template")
+    async def import_template():
+        return Response(universal().template_csv(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="viper-vorlage.csv"'})
+
     # -- settings and diagnostics -------------------------------------------------------------------------------------------------
     @app.get("/api/settings")
     async def get_settings():
@@ -381,6 +453,93 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         db_changed = new.trading_db_path != state.settings.trading_db_path
         state.settings = new
         return {"saved": True, "restart_needed": db_changed}
+
+    # -- cash and stock splits (v1.10.0 DM02): Manage-TradingCapitalState.record_cash / Manage-TradingCorporateActions.split_and_rebuild ----------
+    def write(run) -> Any:
+        """``run(conn)`` on a short write connection (autocommit; the module runs its own transaction), closed in every case."""
+        conn = engine.connect_write()
+        conn.isolation_level = None
+        try:
+            return run(conn)
+        finally:
+            conn.close()
+
+    @app.get("/api/capital-state")
+    async def capital_state_view(as_of: Optional[str] = None):
+        """The cash of the depot chosen in the header, or the total of all active depots (``capital_state.resolve_capital_state``)."""
+        day = as_of or datetime.now().date().isoformat()
+        portfolio_id = PORTFOLIO.get()
+
+        def run(conn):
+            context = engine.module("capital_state").resolve_capital_state(conn, day, portfolio_id=portfolio_id)
+            return {**jsonable(asdict(context)), "portfolio_id": portfolio_id, "portfolio": engine.module("portfolio_scope").label(conn, portfolio_id)}
+        return await engine.with_readonly(run)
+
+    @app.post("/api/capital-state")
+    async def capital_state_record(request: Request):
+        """A new cash balance or a deposit / withdrawal of the depot chosen in the header; ``save`` false = preview, nothing is written.  The total of
+        all depots is refused instead of writing to a default depot."""
+        body = await request.json()
+        portfolio_id = PORTFOLIO.get()
+        if portfolio_id is None:
+            raise ValueError("Kein Depot gewählt: den Cash oben für genau ein Depot erfassen (die Gesamtsicht ist nicht speicherbar)")
+        mode = str(body.get("mode") or "set")
+        if mode not in ("set", "deposit", "withdrawal"):
+            raise ValueError(f"Unbekannte Art: {mode}")
+        amount = _amount(body, "amount")
+        if mode != "set" and (amount is None or amount <= 0):
+            raise ValueError("Betrag der Ein-/Auszahlung fehlt oder ist nicht größer als 0")
+        save = body.get("save") is True
+        manage = engine.module("Manage-TradingCapitalState")
+        arguments = {"as_of": str(body.get("as_of") or datetime.now().date().isoformat()), "portfolio_id": portfolio_id, "notes": body.get("notes") or None,
+                     "write": save}
+        if mode == "set":
+            arguments.update(cash_available=_amount(body, "cash_available"), buying_power=_amount(body, "buying_power"))
+        else:
+            arguments["change"] = amount if mode == "deposit" else -amount
+        try:
+            result = await asyncio.to_thread(write, lambda conn: manage.record_cash(conn, **arguments))
+        except manage.CapitalStateSchemaError as exc:
+            raise ValueError(str(exc)) from exc
+        if save:
+            state.forget()
+        return jsonable({"ok": True, **result})
+
+    @app.get("/api/corporate-actions/{security_id}")
+    async def corporate_actions_list(security_id: int):
+        """The corporate actions of a security and its holding in every depot."""
+        manage = engine.module("Manage-TradingCorporateActions")
+        return await engine.with_readonly(lambda conn: {**manage.list_corporate_actions(conn, security_id=security_id),
+                                                        "positions": manage.depot_positions(conn, security_id)})
+
+    @app.post("/api/corporate-actions/split")
+    async def corporate_actions_split(request: Request):
+        """A stock split with the rebuild of every position of the security in one transaction; ``save`` false = the same on a copy (preview)."""
+        body = await request.json()
+        try:
+            security_id = int(body.get("security_id"))
+        except (TypeError, ValueError):
+            raise ValueError("Wertpapier fehlt") from None
+        manage = engine.module("Manage-TradingCorporateActions")
+        arguments = {"security_id": security_id, "effective_date": str(body.get("effective_date") or ""),
+                     "ratio_numerator": _amount(body, "ratio_numerator"), "ratio_denominator": _amount(body, "ratio_denominator"),
+                     "source": str(body.get("source") or "manuell"), "source_reference": body.get("source_reference") or None,
+                     "notes": body.get("notes") or None, "write": body.get("save") is True}
+        result = await asyncio.to_thread(write, lambda conn: manage.split_and_rebuild(conn, **arguments))
+        if arguments["write"]:
+            state.forget()
+        return jsonable({"ok": True, **result})
+
+    @app.post("/api/reconciliation")
+    async def broker_reconciliation(request: Request):
+        """The broker statement of the depot chosen in the header against VIPER-AI's positions and cash (v1.10.0 DM06); read only."""
+        body = await request.json()
+        portfolio_id = PORTFOLIO.get()
+        if portfolio_id is None:
+            raise ValueError("Kein Depot gewählt: der Abgleich gilt immer genau einem Depot (oben wählen)")
+        module = engine.module("broker_reconciliation")
+        return jsonable(await engine.with_readonly(lambda conn: module.reconcile(conn, portfolio_id, list(body.get("positions") or []),
+                                                                                cash=body.get("cash"), as_of=body.get("as_of") or None)))
 
     @app.get("/api/diagnostics")
     async def diagnostics():

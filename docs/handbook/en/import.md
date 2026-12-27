@@ -13,7 +13,7 @@ Import works in two stages: **Prüfen** (check) writes nothing and shows exactly
 1. **Header**: supported formats, note "Prüfen schreibt nichts" (check writes nothing)
 2. **Prüfen**, then **Importieren**
 
-In the row above you choose **Datei** (file), **Depot** (target depot), **Format** (Parqet export or canonical CSV) and the options **neue Wertpapiere anlegen** (create new securities) and **historische Zeilen einbeziehen** (include historical rows).
+In the row above you choose **Datei** (file), **Depot** (target depot), **Format** (Parqet export, canonical CSV or universal CSV with field mapping) and the options **neue Wertpapiere anlegen** (create new securities) and **historische Zeilen einbeziehen** (include historical rows).
 
 ## Step by step
 
@@ -25,6 +25,25 @@ In the row above you choose **Datei** (file), **Depot** (target depot), **Format
 4. **Prüfen.** The report shows new securities, new and existing transactions, duplicates, conflicts, skipped historical rows, expected position changes and open items.
 5. **Decide the open items**, for example the strategy (Long-Term or Swing) of new positions or removing a transaction deleted in the source. Every decision requires a new check.
 6. **Importieren** and confirm. The database is backed up first.
+
+### Any CSV with field mapping
+
+For a broker export that is neither Parqet nor the canonical format. VIPER-AI converts the file; checking and importing are the usual steps afterwards.
+
+![Field mapping of a bank export](../images/import-universal.png)
+
+1. **Datei auswählen**, choose the **Depot** explicitly and the format **Universelles CSV (Feldzuordnung)**.
+2. **Datei analysieren** (analyse file). It shows the detected encoding, delimiter, date format and the first rows. Everything can be changed.
+3. Check the **Spaltenzuordnung** (column mapping): which column holds date, type, ISIN (or WKN, symbol, name), shares, price, amount, fees, taxes, exchange rate, net amount, currency, broker, reference, target depot and note. Without a currency column, enter one currency for all rows.
+4. Check the **Zahlenformat** (number format) of each column. If it is ambiguous, for example a column with only values like `1.085`, choose decimal point or decimal comma. VIPER-AI does not guess.
+5. Map the **Transaktionsarten** (transaction types): known labels such as "Kauf" or "Dividend" are preset, unknown ones must be mapped or set to "nicht importieren". Deposits, withdrawals, splits, bonus shares, interest and reversals are never imported: cash and splits belong on the [Capital](capital.md) page, a reversal in [Transactions](transactions.md).
+6. Optionally **Als Profil speichern** (save as profile); for the next export of the same broker **Profil laden** (load profile).
+7. **Zuordnung anwenden** (apply mapping). The list names every row that is not imported, with the reason. A faulty row is left out and does not hold up the others.
+8. Continue with **Prüfen** and **Importieren** as above.
+
+The exchange rate is read as "1 EUR = rate × trading currency" (switchable). With a rate, price and amount are converted to EUR; fees, taxes and net amount are then EUR amounts, as in the transaction form. A net amount checks the gross amount or provides it when the amount is missing. Rows with another target depot are left out; import the same file with that depot for them. Running the same import twice books nothing twice, and a transaction missing from a later file is not deleted. A row the depot already holds (same security, kind, day, shares and amount, also when entered by hand or in the table) is left out as "bereits gebucht" (already booked).
+
+**VIPER-CSV-Vorlage herunterladen** (top right) provides a file in the canonical format with fictitious example rows to fill in.
 
 ## Metrics, calculation and data sources
 

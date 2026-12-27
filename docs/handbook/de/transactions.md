@@ -78,6 +78,29 @@ Depot, Wertpapier und Art einer Buchung sind nicht änderbar; dafür stornieren 
 
 Manuell erfasste Buchungen haben im Korrekturformular den Button **Stornieren**. Nach der Rückfrage wird die Buchung gelöscht (ein Depotübertrag mit seinem Gegenstück) und alles Folgende neu berechnet. Auf Wunsch wird auch der Cash-Stand zurückgesetzt. Importierte Buchungen werden nicht storniert, sondern korrigiert oder in der Quelle berichtigt, weil der nächste Import sie sonst zurückbrächte. Eine Buchung, die eine Swing-Kampagne eröffnet hat, wird erst nach Bearbeitung der Kampagne storniert.
 
+### Mehrere Transaktionen auf einmal
+
+![Mehrfacherfassung mit Prüfung je Zeile](../images/transactions-batch.png)
+
+1. **Mehrere erfassen** öffnet eine Tabelle. **Depot** wählen (Pflicht), optional Broker und Währung für alle Zeilen.
+2. Zeilen eintragen oder aus einer Tabellenkalkulation kopieren und in das Feld unter der Tabelle einfügen (Spalten wie in der Tabelle; eine Kopfzeile mit den Spaltennamen ist erlaubt). Art: Kauf, Verkauf, Dividende oder Anfangsbestand. Zahlen mit Dezimalkomma oder -punkt.
+3. **Alle prüfen.** Jede Zeile wird auf einer Kopie gebucht; die Spalte **Prüfung** zeigt „ok“ oder den Fehler, darunter stehen die Positionen vorher und nachher.
+4. Fehler korrigieren und erneut prüfen, dann **Alle buchen**: gebucht wird alles oder nichts.
+
+Eine schon gebuchte Zeile (gleiches Wertpapier, Art, Tag, Stück und Betrag) wird abgelehnt, damit eine zweimal abgeschickte Tabelle nichts doppelt bucht. Eine gleich große zweite Teilausführung erfassen Sie einzeln mit Uhrzeit, Depotüberträge ebenfalls einzeln.
+
+### Anfangsbestand übernehmen
+
+Für ein bestehendes Depot ohne vollständige Kaufhistorie: Der Bestand wird zum **Übernahmestichtag** übernommen, ohne frühere Käufe zu erfinden.
+
+1. **Transaktion erfassen** und als Art **Anfangsbestand (Übernahme)** wählen; Depot und Wertpapier wählen.
+2. **Übernahmestichtag**, **Stückzahl** und **Einstandswert** oder **Ø Kaufkurs** laut Depotauszug eintragen. Fehlt eines, wird es aus dem anderen berechnet.
+3. Optional das **ursprüngliche Kaufdatum** und den **Cash des Depots zum Stichtag** (einmal je Depot).
+4. **Strategie** wählen (Pflicht). Bei Swing zusätzlich **Swing-Kampagne ab**, frühestens der Stichtag.
+5. **Auswirkung prüfen**, dann **Speichern**.
+
+Die Übernahme erscheint als „Anfangsbestand“. Rendite und [Investment-Review](review.md) zählen erst ab dem Stichtag: Der Bestand geht mit seinem Marktwert an diesem Tag ein, der Gewinn davor ist keine Rendite; der Einstand bleibt der eingetragene. Gibt es für den Stichtag keinen Kurs, bleibt die Rendite über diesen Tag unbekannt. Liegen im Depot schon Buchungen des Wertpapiers bis zum Stichtag, wird die Übernahme abgelehnt, damit nichts doppelt zählt. Zum Ändern stornieren und neu erfassen.
+
 ## Kennzahlen, Berechnung und Datenquellen
 
 | Größe | Regel |

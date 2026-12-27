@@ -135,7 +135,7 @@ For deeper research, the built-in Intelligence workflow uses a local model throu
 4. Develop and challenge the investment thesis.
 5. Produce a reviewed proposal with its evidence and analysis history.
 
-The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 24 read-only tools in v1.9.0.
+The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 24 read-only tools in v1.10.0.
 
 The model is configurable. VIPER does not require Qwen4 or REAPER-AI.
 
@@ -312,7 +312,7 @@ Run commands from an activated virtual environment, or invoke the executable fro
 
 ## Release and roadmap
 
-Current release: **v1.9.0** — risk and stress scenario analysis, December 2026 (v1.8.0 — user guide, depot strategy, manual transactions; v1.7.0 — Investment Review).
+Current release: **v1.10.0** — data management and universal CSV import, December 2026 (v1.9.0 — risk and stress scenario analysis; v1.8.0 — user guide, depot strategy, manual transactions).
 
 | Milestone | Status |
 | --- | --- |
@@ -323,6 +323,7 @@ Current release: **v1.9.0** — risk and stress scenario analysis, December 2026
 | Investment Review (v1.7) | Released |
 | User guide, depot strategy, manual transactions (v1.8) | Released |
 | Risk and stress scenario analysis (v1.9) | Released |
+| Data management and universal CSV import (v1.10) | Released |
 
 [Release notes](CHANGELOG.md) · [Full roadmap](ROADMAP.md) · [All releases](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
 

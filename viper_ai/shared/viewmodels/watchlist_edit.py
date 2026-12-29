@@ -77,8 +77,8 @@ def prune(pending: Mapping[int, Mapping[str, Any]], rows: Mapping[int, WatchRow]
 def display(row: WatchRow, edits: Optional[Mapping[str, Any]]) -> tuple[str, str]:
     """The strategy and the priority text of a row including its pending change."""
     edits = edits or {}
-    strategy = strategy_text(edits["strategy"]) if "strategy" in edits else row.cells[2]
-    priority = ("—" if edits["priority"] is None else str(edits["priority"])) if "priority" in edits else row.cells[3]
+    strategy = strategy_text(edits["strategy"]) if "strategy" in edits else row.cells["strategy"]
+    priority = ("—" if edits["priority"] is None else str(edits["priority"])) if "priority" in edits else row.cells["priority"]
     return strategy, priority
 
 
@@ -167,7 +167,7 @@ def sector_tooltip(row: WatchRow, editable_hint: str = "") -> str:
 def display_sector(row: WatchRow, edits: Optional[Mapping[str, Any]]) -> str:
     """The sector cell including a pending change (a pending local choice is shown as local, ``None`` as "Nicht zugeordnet" or the public value)."""
     if not edits or "sector" not in edits:
-        return row.cells[-1]
+        return row.cells["sector"]
     value = edits["sector"]
     if value is None:
         return sector_text(row.sector_public, "public") if row.sector_source == "local" else sector_text(None, "none")

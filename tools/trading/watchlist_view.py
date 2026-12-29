@@ -19,6 +19,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 import opportunity_view as ov
 import sector_assignment
+import watchlist_metrics
 from security_aliases import AliasIndex, split_symbol, symbol_key
 
 DEFAULT_LIMIT = 150
@@ -27,8 +28,9 @@ RESPONSE_CHAR_BUDGET = 34_000  # the MCP server refuses results above 40,000 cha
 STRATEGY_NONE = "NONE"  # filter value: entries without an active strategy assignment
 NO_MARKET_DATA = "MARKET_DATA_MISSING"
 NOTE_FIELDS = ("entry_reason", "thesis", "target_entry", "notes")  # free-text / target fields of a watchlist row
-_TABLE_KEYS = ("security_id", "symbol", "name", "isin", "strategy", "held", "priority", "status", "rank", "score", "quality", "as_of",
-               "assessment", "entry_status", "promotion", "news_status", "annotated", "added_at", "sector", "sector_source", "sector_public")  # the desktop GUI's table rows (``table=true``)
+METRIC_KEYS = ("price", "price_currency", "price_date", "to_high_pct", "target_gap_pct", "volatility_pct", "risk", "pe", "fcf_yield_pct", "debt_years", "valuation_date", "na")
+_TABLE_KEYS = ("security_id", "symbol", "name", "isin", "strategy", "held", "priority", "status", "quality", "assessment", "entry_status", "promotion", "news_status",
+               "sector", "sector_source", "sector_public", "target_entry", *METRIC_KEYS)  # the web table's rows (``table=true``)
 _COMPACT_KEYS = ("symbol", "name", "strategy", "held", "priority", "status", "rank", "score", "quality", "assessment", "entry_status", "news_status")  # chat / LLM rows
 
 
@@ -86,8 +88,10 @@ def build_watchlist(
     symbol_map: Optional[Mapping[int, str]] = None,
     alias_index: Optional[AliasIndex] = None,
     sector_layers: Optional[sector_assignment.Layers] = None,
+    metrics: Optional[Mapping[int, Mapping[str, Any]]] = None,
 ) -> dict[str, Any]:
-    """Pure join; the inputs are never modified.  ``sector_layers`` (the two sector-map layers) adds the sector of each entry and where it comes from."""
+    """Pure join; the inputs are never modified.  ``sector_layers`` (the two sector-map layers) adds the sector of each entry and where it comes from;
+    ``metrics`` (``watchlist_metrics.compute``) the price, valuation and risk figures of the table."""
     warnings: list[dict[str, str]] = []
     if ranking is None:
         warnings.append({"code": "RANKING_UNAVAILABLE", "message": "the analytics ranking could not be computed"})
@@ -97,6 +101,8 @@ def build_watchlist(
         warnings.append({"code": "ENGINE_UNAVAILABLE", "message": "the orchestrator result is not available (no entry status)"})
     if mi is None:
         warnings.append({"code": "MARKET_INTELLIGENCE_REPORT_UNAVAILABLE", "message": "no valid market-intelligence report (news status unavailable)"})
+    if metrics is None:
+        warnings.append({"code": "WATCHLIST_METRICS_UNAVAILABLE", "message": "price, valuation and risk figures could not be computed"})
     rank_of: dict[int, tuple[int, Mapping[str, Any]]] = {}
     scored = 0
     for item in ranking or []:
@@ -121,6 +127,8 @@ def build_watchlist(
         news = ov.news_context(yahoo, str(row.get("name") or ""), event_index, detail=True, security_id=sid, id_index=id_index)
         points = (analytics or {}).get("data_points")
         quality = None if analytics is None else (NO_MARKET_DATA if not points else analytics.get("quality"))
+        figures = dict((metrics or {}).get(sid) or {})
+        figures["target_gap_pct"] = watchlist_metrics.target_gap_pct(figures.get("price"), row.get("target_entry"))
         result_rows.append({
             "security_id": sid, "symbol": row.get("symbol"), "name": row.get("name") or "", "isin": row.get("isin"), "strategy": row.get("strategy"), "held": bool(row.get("held")),
             "priority": row.get("priority"), "status": row.get("status"), "rank": rank or None,
@@ -136,6 +144,7 @@ def build_watchlist(
             "assessment_reasons": list((decision or {}).get("decision_reasons") or []), "portfolio_constraints": list((decision or {}).get("portfolio_constraints") or []),
             "entry_rank": (entry or {}).get("rank"), "entry_score": (entry or {}).get("entry_score"), "news": {"counts": news["counts"], "events": news["events"][:2]},
             "aliases": alias_index.aliases_of(sid) if alias_index is not None else [],
+            **{k: figures.get(k) for k in METRIC_KEYS}, "na": figures.get("na") or None,
         })
     result_rows.sort(key=lambda r: (r["rank"] is None, r["rank"] or 0, -(r["priority"] if isinstance(r["priority"], (int, float)) else -1), str(r["symbol"] or ""), r["security_id"]))
     return {
@@ -173,7 +182,10 @@ def _wanted(row: Mapping[str, Any], wanted: Sequence[str]) -> bool:
 
 
 def _table(row: Mapping[str, Any]) -> dict[str, Any]:
-    return {k: row[k] for k in _TABLE_KEYS if row.get(k) is not None}  # absent = no value; keeps the answer small
+    out = {k: row[k] for k in _TABLE_KEYS if row.get(k) is not None}  # absent = no value; keeps the answer small
+    if out.get("sector_source") == "public":
+        out.pop("sector_public", None)  # the public value is the sector itself
+    return out
 
 
 _UNIFORM_KEYS = ("status", "news_status")  # stated once in the summary when every matching entry has the same value
@@ -209,15 +221,20 @@ def _text(obj: Any) -> str:
 
 
 def query_watchlist(view: Mapping[str, Any], *, status: Optional[str] = None, strategy: Optional[str] = None, symbol: Optional[str] = None, limit: Any = DEFAULT_LIMIT,
-                    detail: bool = False, table: bool = False) -> dict[str, Any]:
+                    detail: bool = False, table: bool = False, offset: Any = 0) -> dict[str, Any]:
     """Filter and shape the view.  Filters are exact (status, strategy ``swing`` / ``long_term`` / ``NONE``) or a comma-separated symbol / ISIN / WKN list.
 
-    Three shapes: the default is the small chat / LLM answer (a summary plus a few fields per entry); ``table`` is the row shape the desktop GUI needs
-    (ids, ISIN, dates, the notes flag); ``detail`` is the diagnosis view (at most 10 complete rows) and wins over ``table``."""
+    Three shapes: the default is the small chat / LLM answer (a summary plus a few fields per entry); ``table`` is the row shape the web table needs
+    (ids, ISIN, target entry and the price, valuation and risk figures); ``detail`` is the diagnosis view (at most 10 complete rows) and wins over ``table``.
+    ``offset`` skips the first matching rows; when the answer is cut at the size budget, ``next_offset`` names where the next page starts (else null)."""
     try:
         cap = max(1, min(int(limit), MAX_LIMIT))
     except (TypeError, ValueError):
         cap = DEFAULT_LIMIT
+    try:
+        start = max(0, int(offset or 0))
+    except (TypeError, ValueError):
+        start = 0
     rows = list(view["rows"])
     if status:
         rows = [r for r in rows if str(r["status"]).upper() == str(status).strip().upper()]
@@ -228,14 +245,14 @@ def query_watchlist(view: Mapping[str, Any], *, status: Optional[str] = None, st
         wanted_symbols = [symbol_key(s) for s in str(symbol).split(",") if s.strip()]
         rows = [r for r in rows if _wanted(r, wanted_symbols)]
     matching = len(rows)
-    shown = rows[:cap]
+    shown = rows[start:start + cap]
     chat = not detail and not table
     same = _uniform(rows) if chat else {}
     response = {
         "ok": True, "operation": "get_watchlist", "read_only": True, "status": view["status"],
         ("summary" if chat else "counts"): _summary(len(view["rows"]), rows) if chat else view["counts"], "order": view["order"],
-        "filter": {"status": status, "strategy": strategy, "symbol": symbol, "limit": cap, "detail": bool(detail), "table": bool(table)},
-        "matching": matching, "returned": len(shown), "truncated": matching > len(shown),
+        "filter": {"status": status, "strategy": strategy, "symbol": symbol, "limit": cap, "detail": bool(detail), "table": bool(table), "offset": start},
+        "matching": matching, "returned": len(shown), "truncated": matching > start + len(shown), "next_offset": None,
         "rows": [dict(r) if detail else (_compact(r, same) if chat else _table(r)) for r in shown], "warnings": list(view["warnings"]),
     }
     if not chat:
@@ -245,5 +262,7 @@ def query_watchlist(view: Mapping[str, Any], *, status: Optional[str] = None, st
         response["returned"], response["truncated"] = len(response["rows"]), True
     if detail and len(response["rows"]) > 10:
         response["rows"] = response["rows"][:10]  # detail is a diagnosis view: a few complete rows
-        response["returned"], response["truncated"] = 10, matching > 10
+        response["returned"], response["truncated"] = 10, matching > start + 10
+    if response["truncated"] and response["returned"]:
+        response["next_offset"] = start + response["returned"]
     return response

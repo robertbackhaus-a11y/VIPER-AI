@@ -2,7 +2,7 @@
 
 ## Zweck und fachlicher Hintergrund
 
-Die **Watchlist** sammelt Wertpapiere, die Sie beobachten oder für einen Einstieg in Betracht ziehen, und gehaltene Werte, die Sie besonders verfolgen. Für jeden Eintrag zeigt sie die technische Bewertung der Engine (Momentum-Score, Rang), die Einstufung für einen Swing-Einstieg, den Status im Einstiegsplan, Datenqualität und Nachrichtenlage. Hier legen Sie auch Strategie, Priorität und Sektor fest und nehmen neue Wertpapiere in den Datenbestand auf.
+Die **Watchlist** sammelt Wertpapiere, die Sie beobachten oder für einen Einstieg in Betracht ziehen, und gehaltene Werte, die Sie besonders verfolgen. Für jeden Eintrag zeigt sie Kurs, Bewertung und Risiko: Schlusskurs, Abstand zum 52-Wochen-Hoch, Ihren Wunschkurs, ein Risiko von 1 bis 100, KGV, FCF-Rendite und Verschuldung, dazu die Einstufung für einen Swing-Einstieg, den Status im Einstiegsplan und die Nachrichtenlage. Hier legen Sie auch Strategie, Priorität, Wunschkurs und Sektor fest und nehmen neue Wertpapiere in den Datenbestand auf. Der Momentum-Score der Engine steht nicht mehr in der Tabelle; er bleibt Grundlage von Einstufung und Planner.
 
 Die Watchlist ist global: Sie gilt für alle Depots. Strategien sind dagegen depotbezogen; eine in Gesamt gesetzte Strategie gilt für das Standard-Depot.
 
@@ -10,11 +10,13 @@ Die Watchlist ist global: Sie gilt für alle Depots. Strategien sind dagegen dep
 
 ![Watchlist](../images/watchlist.png)
 
-1. **Kopf** mit Zahl der Einträge, davon im Bestand, Stand; Filter nach Status, Strategie und Datenqualität
-2. **Zur Watchlist hinzufügen**: bekanntes Wertpapier per Symbol, ISIN oder Name; erst prüfen, dann hinzufügen
-3. **Neues Wertpapier aufnehmen**: ein Wertpapier, das VIPER-AI noch nicht kennt, anlegen
-4. **Strategie** je Eintrag (Long-Term, Swing, ohne)
-5. **Einstufung** und die weiteren Bewertungsspalten
+Oben: Zahl der Einträge, davon im Bestand, Stand; Suche nach Symbol, Name oder ISIN; Filter nach Status, Strategie und Datenqualität; darunter **Zur Watchlist hinzufügen** und **Neues Wertpapier aufnehmen**. Die Tabelle (im Bild) scrollt in sich, auf schmalen Bildschirmen auch seitlich.
+
+1. **Name**, darunter klein das Symbol; „im Bestand“, wenn gehalten; ⚠, wenn die Datenqualität nicht OK ist (Grund im Tooltip); ISIN im Tooltip
+2. **Kurs** mit Handelswährung (Kursdatum im Tooltip) und **Zum Hoch**
+3. **Wunschkurs**, editierbar, darunter der Abstand oder „erreicht“
+4. **Risiko** 1 bis 100 (Jahresschwankung im Tooltip); Standardsortierung aufsteigend
+5. **KGV**, rechts daneben **FCF-Rendite** und **Verschuldung**; weiter rechts Strategie, Sektor, Priorität, Einstufung, Einstieg, News und die Knöpfe
 
 ## Schritt für Schritt
 
@@ -31,11 +33,12 @@ Die Watchlist ist global: Sie gilt für alle Depots. Strategien sind dagegen dep
 3. **Anlegen** ist nur nach einer sauberen Prüfung des unveränderten Formulars möglich.
 4. Kurse lädt die nächste Marktdaten-Aufgabe; sofort geht es über die [Stammdaten](masterdata.md).
 
-### Strategie, Priorität und Sektor setzen
+### Strategie, Priorität, Wunschkurs und Sektor setzen
 
-1. In der Tabelle Strategie, Priorität (ganze Zahl, höher = wichtiger bei Gleichstand) und Sektor wählen.
-2. **Übernehmen** speichert in der Reihenfolge Strategie, Priorität, Sektor; ein Fehler stoppt die Folge.
-3. Eine Strategie erzeugt keine Order und keine Kampagne.
+1. In der Tabelle Strategie, Priorität (ganze Zahl, höher = wichtiger bei Gleichstand), Wunschkurs und Sektor wählen.
+2. Der Wunschkurs ist eine Zahl größer als 0 in der Handelswährung des Wertpapiers (Komma oder Punkt); ein leeres Feld löscht ihn.
+3. **Übernehmen** speichert in der Reihenfolge Strategie, Priorität, Wunschkurs, Sektor; ein Fehler stoppt die Folge.
+4. Weder Strategie noch Wunschkurs erzeugen eine Order oder eine Kampagne; der Wunschkurs ändert keine Planner-Entscheidung.
 
 ### Entfernen
 
@@ -45,27 +48,32 @@ Die Watchlist ist global: Sie gilt für alle Depots. Strategien sind dagegen dep
 
 | Spalte | Bedeutung |
 |---|---|
-| Rang, Score | Momentum-Score der Engine aus Trend (Kurs über SMA50/SMA200, SMA50 über SMA200), Performance 1/3/6 Monate, RSI 14 und Drawdown 52 Wochen; je Komponente begrenzt; Rang absteigend nach Score |
-| Status | Watchlist-Status (zum Beispiel Beobachtung) |
+| Kurs | letzter Schlusskurs (unbereinigt) in der Handelswährung; Kursdatum im Tooltip |
+| Zum Hoch | Abstand des Kurses zum höchsten Schlusskurs der letzten 52 Wochen in Prozent, aus bereinigten Kursen (0 = am Hoch); ab 30 Kurstagen |
+| Wunschkurs | Ihr Einstiegswunsch; Abstand = (Kurs / Wunschkurs − 1) × 100; bei Kurs ≤ Wunschkurs „erreicht“. Sortiert wird nach dem Abstand |
+| Risiko | Rang der Jahresschwankung (252 Handelstage, braucht 253 Kurse) unter allen Aktien der Watchlist: max(1, round(100 × Platz / Anzahl)), 1 = ruhigste. Immer die ganze Watchlist, unabhängig von Depot und Filter. ETFs zählen nicht mit („—“); bei weniger als 20 bewertbaren Aktien nur die Schwankung im Tooltip |
+| KGV | Kurs-Gewinn-Verhältnis (TTM) aus der letzten berechneten Bewertung, Stichtag im Tooltip; „Verlust“, wenn der Jahresüberschuss nicht positiv ist |
+| FCF-Rendite | Free Cashflow (TTM) im Verhältnis zum Börsenwert in Prozent, aus derselben Bewertung |
+| Verschuldung | (Finanzschulden − Cash) / Free Cashflow (TTM) in Jahren; „netto keine“ bei Nettoschulden ≤ 0; „kein Überschuss“ bei Free Cashflow ≤ 0; bei Banken und Versicherern „—“, wenn die Branche im Security Master sie erkennen lässt |
 | Einstufung | Ergebnis der Swing-Freigabe: PROMOTE (freigegeben), KEEP_WATCHING (weiter beobachten), REJECT, DATA_INSUFFICIENT |
 | Einstieg | Status im Einstiegsplan des [Planners](planner.md), zum Beispiel ENTRY_READY oder WAIT_FOR_TRIGGER |
-| Daten | Qualität der technischen Daten: OK ab 200 Kurstagen, eingeschränkt ab 30, sonst unzureichend; veraltet nach 5 Tagen ohne Kurs |
-| News | Nachrichtenlage des Market-Intelligence-Berichts: hohe Aufmerksamkeit, Aufmerksamkeit, unauffällig, nicht verfügbar |
-| Bestand | Ja, wenn in einem aktiven Depot gehalten |
+| News | Symbol der Nachrichtenlage des Market-Intelligence-Berichts (‼ hohe Aufmerksamkeit, ! Aufmerksamkeit, ✓ unauffällig, ? nicht verfügbar); Text im Tooltip |
 | Sektor | Sektor-Gruppe; „(lokal)“ = aus der lokalen Zuordnung |
 
-Quellen: Kurse (Yahoo), Engine-Bewertung, Market-Intelligence-Bericht (Aufgabe Market Intelligence), Candidate Discovery (Aufgabe Candidate Discovery), Sektorkarte.
+Ein fehlender Wert ist „—“, der Grund steht im Tooltip; geschätzt oder ersetzt wird nichts. Leere Werte stehen beim Sortieren immer am Ende.
+
+Quellen: Kurse (Yahoo), berechnete Bewertungen (Aufgabe Fundamentals + Valuation), Engine-Bewertung, Market-Intelligence-Bericht (Aufgabe Market Intelligence), Sektorkarte.
 
 ## Ergebnisse richtig lesen
 
-- **Ein hoher Score ist kein Kaufsignal.** Erst wenn die Einstufung PROMOTE ist und der Planner ENTRY_READY meldet, plant VIPER-AI einen Einstieg ein, und auch dann nur als Simulation.
-- **Score unter 20:** WAIT_FOR_TRIGGER; ein Swing-Einstieg wird nicht geplant.
+- **„erreicht“ ist kein Kaufsignal.** Erst wenn die Einstufung PROMOTE ist und der Planner ENTRY_READY meldet, plant VIPER-AI einen Einstieg ein, und auch dann nur als Simulation.
+- **Risiko ist relativ.** 80 heißt: ruhiger als nur 20 % der Aktien Ihrer Watchlist. Ändert sich die Watchlist, ändern sich die Werte.
+- **Niedriges KGV allein ist kein Schnäppchen.** Es beruht auf vergangenen Gewinnen; erwartete Gewinne zeigt VIPER-AI nicht.
 - **„News-Bericht fehlt“:** Der Market-Intelligence-Bericht ist nicht vorhanden oder älter als 24 Stunden.
-- **Leere Score-Zelle:** Für die Berechnung fehlen Daten; der Eintrag wird ans Ende sortiert, nicht entfernt.
 
 ## Beispiel
 
-Voltchip Semiconductor (VCHP) steht mit Score 60,5 auf Rang 1, Status Beobachtung, Daten OK, im Bestand. Da VCHP bereits gehalten wird, plant der Planner keinen Neueinstieg (BLOCKED_EXISTING_POSITION); die Swing-Regeln (Gewinnziele, Nachkauf) gelten für die bestehende Position. Kupferberg Minen (KBM) hat Score −8,4: negativer Trend, kein Nachkauf.
+Voltchip Semiconductor (VCHP) ist im Bestand, Kurs 64,56 USD, Wunschkurs 55: Abstand +17,4 %. Risiko 12 heißt, nur wenige Aktien der Watchlist schwanken weniger. Hafenstadt Logistik (HSL) notiert mit 81,87 EUR unter dem Wunschkurs 85,96 und ist „erreicht“; geplant wird dadurch nichts. Kupferberg Minen (KBM) zeigt beim KGV „Verlust“ und braucht bei der Verschuldung 37 Jahre Free Cashflow für die Nettoschulden.
 
 ## Zusammenspiel mit anderen Funktionen
 
@@ -80,6 +88,9 @@ Voltchip Semiconductor (VCHP) steht mit Score 60,5 auf Rang 1, Status Beobachtun
 |---|---|---|
 | Prüfen findet das Wertpapier nicht | Nicht im Datenbestand | **Neues Wertpapier aufnehmen** |
 | „Anlegen“ bleibt gesperrt | Prüfung nicht sauber oder Formular geändert | Fehler beheben, erneut prüfen |
-| Daten „unzureichend“ | Weniger als 30 Kurstage | Historie abrufen ([Stammdaten](masterdata.md)) |
+| ⚠ am Namen, „Daten unzureichend“ | Weniger als 30 Kurstage | Historie abrufen ([Stammdaten](masterdata.md)) |
+| Risiko „—“ | ETF, weniger als 253 Kurse oder weniger als 20 bewertbare Aktien | Grund im Tooltip; mehr Historie oder mehr Aktien auf der Watchlist |
+| KGV, FCF-Rendite, Verschuldung „—“ | Keine berechnete Bewertung oder ein Wert fehlt | Fundamentaldaten ergänzen ([Stammdaten](masterdata.md)), Aufgabe Fundamentals + Valuation ausführen ([Aufgaben](tasks.md)) |
+| Wunschkurs wird nicht gespeichert | Keine Zahl größer als 0 | Zahl mit Komma oder Punkt eingeben, leer zum Löschen |
 | Sektor fehlt | Symbol nicht in der Sektorkarte | Sektor in der Tabelle wählen (lokale Zuordnung) |
 | Strategie-Änderung ohne Wirkung im Depot | In Gesamt gesetzt (gilt für das Standard-Depot) | Im gewünschten Depot setzen |

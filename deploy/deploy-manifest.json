@@ -113,6 +113,7 @@
         "valuation_metrics.py",
         "viper_reasoning.py",
         "watchlist_admin.py",
+        "watchlist_metrics.py",
         "watchlist_view.py"
       ]
     },

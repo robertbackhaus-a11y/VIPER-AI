@@ -4,21 +4,46 @@
 """View model of the Watchlist page: ``get_watchlist`` payload -> table rows, filters, sort keys and the messages of the three watchlist actions.
 
 Pure Python (no Qt, no database).  Nothing is computed here beyond formatting, filtering and the sort keys of the table; every figure comes from the
-``get_watchlist`` result.  A missing or malformed value shows as "—".  Statuses and codes go through ``reason_codes`` (short text, tooltip with the
+``get_watchlist`` result (``watchlist_metrics`` computes price, distance to the high, risk, P/E, FCF yield and debt).  A missing or malformed value shows as "—".  Statuses and codes go through ``reason_codes`` (short text, tooltip with the
 original code).
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Optional
 
-from .portfolio import DASH, fmt_score, fmt_time
-from .reason_codes import Presented, format_reason_code
+from .portfolio import DASH, _de, fmt_pct, fmt_time
+from .reason_codes import Presented, format_reason_code, get_reason_presentation
 
-HEADERS = ["Symbol", "Name", "Strategie", "Priorität", "Rang", "Score", "Status", "Einstufung", "Einstieg", "Daten", "News", "Bestand", "Bewertet am", "ISIN", "Sektor"]
-NUMERIC_COLUMNS = (3, 4, 5)  # priority, rank, score sort by value
+# the columns of the table, in order: (key, header).  The page addresses a column by its key, never by its position.
+COLUMNS = [("name", "Name"), ("price", "Kurs"), ("to_high", "Zum Hoch"), ("target", "Wunschkurs"), ("risk", "Risiko"), ("pe", "KGV"), ("fcf_yield", "FCF-Rendite"),
+           ("debt", "Verschuldung"), ("strategy", "Strategie"), ("sector", "Sektor"), ("priority", "Priorität"), ("assessment", "Einstufung"), ("entry", "Einstieg"),
+           ("news", "News")]
+KEYS = [k for k, _ in COLUMNS]
+HEADERS = [h for _, h in COLUMNS]
+NUMERIC_COLUMNS = ("price", "to_high", "target", "risk", "pe", "fcf_yield", "debt", "priority")  # sort by value, right-aligned
+DEFAULT_SORT = "risk"  # ascending; empty values always last
+NEWS_SYMBOL = {"NEWS_CLEAR": "✓", "NEWS_ATTENTION": "!", "NEWS_HIGH_ATTENTION": "‼", "NEWS_UNAVAILABLE": "?"}
+# why a figure is missing (the reason codes of watchlist_metrics.REASONS)
+NA_TEXT = {
+    "NO_PRICE": "Kein Schlusskurs vorhanden.",
+    "SHORT_HISTORY": "Zu wenige Kurse (mindestens 30).",
+    "VOL_HISTORY": "Zu wenige Kurse für die Jahresschwankung (mindestens 253).",
+    "ETF": "ETF oder Fonds: nicht im Risikovergleich der Aktien.",
+    "FEW_STOCKS": "Weniger als 20 Aktien der Watchlist mit Jahresschwankung: kein Vergleich möglich.",
+    "NO_VALUATION": "Keine berechnete Bewertung vorhanden.",
+    "LOSS": "Verlust: Jahresüberschuss (TTM) nicht positiv.",
+    "NO_PE": "KGV nicht berechenbar (Kurs, Aktienzahl oder Jahresüberschuss fehlt).",
+    "NO_FCF_YIELD": "FCF-Rendite nicht berechenbar (Free Cashflow oder Börsenwert fehlt).",
+    "NO_DEBT_DATA": "Schulden, Cash oder Free Cashflow fehlen in der Bewertung.",
+    "NET_CASH": "Netto keine Schulden: Cash mindestens so hoch wie die Finanzschulden.",
+    "NO_FCF": "Kein Überschuss: Free Cashflow (TTM) nicht positiv.",
+    "FINANCIAL": "Bank oder Versicherer: Verschuldung in Jahren ist nicht aussagekräftig.",
+}
+NO_FIGURES = "Kennzahlen nicht verfügbar."
 SPIN_MIN, SPIN_MAX = -(2**31), 2**31 - 1  # the range of a Qt number field (32-bit); not a business range: the schema has none
 ALL = "Alle"
 STRATEGY_TEXT = {"swing": "Swing", "long_term": "Long-Term", "tactical": "Taktisch", "mixed": "Mixed (je Depot verschieden)"}
@@ -37,14 +62,19 @@ class WatchRow:
     status: str  # filter keys: the presented texts
     strategy: str
     quality: str
-    cells: list[str] = field(default_factory=list)
-    sort_keys: list[Any] = field(default_factory=list)
+    cells: dict[str, Any] = field(default_factory=dict)  # column key -> text (a Presented text carries its tooltip)
+    sort_keys: dict[str, Any] = field(default_factory=dict)  # column key -> sort value; None = empty (always last)
     search: str = ""
     level: str = ""  # "", "warning" (needs a look) -- only a colour, never a decision
     strategy_value: Optional[str] = None  # the backend value (swing / long_term / ...), None = no active strategy; the table shows strategy_text of it
     sector_value: Optional[str] = None  # the effective sector group (sector map: the local entry overrides the public one), None = not assigned
     sector_source: str = "none"  # "public" (sector_map_v1.json), "local" (sector_map_local.json) or "none"
     sector_public: Optional[str] = None  # the public value, also when a local entry replaces it
+    target_entry: Optional[float] = None  # the target entry price (trading currency), None = not set
+    target_gap: Any = DASH  # (price / target - 1) x 100 as text, "erreicht" at or below the target
+    target_reached: bool = False
+    quality_warning: str = ""  # the data quality is not OK: the reason (tooltip of the warning sign)
+    news_label: str = ""  # the news status as text (accessible label of the news symbol)
 
 
 @dataclass
@@ -89,7 +119,10 @@ def _num(value: Any) -> Optional[float]:
 
 
 def _day(value: Any) -> str:
-    return DASH if not value else str(value)[:10]
+    """An ISO date as 28.12.2026."""
+    text = str(value or "")[:10]
+    parts = text.split("-")
+    return DASH if not text else (f"{parts[2]}.{parts[1]}.{parts[0]}" if len(parts) == 3 else text)
 
 
 def sector_text(value: Optional[str], source: str) -> str:
@@ -109,10 +142,75 @@ def _entry(row: dict) -> Presented:
     return format_reason_code(status) if status else Presented(DASH)
 
 
+def _na(item: dict, key: str, prefix: str = "") -> Presented:
+    """"—" with the reason of the missing figure as its tooltip."""
+    code = _d(item.get("na")).get(key)
+    reason = NA_TEXT.get(code, f"Kein Wert ({code})." if code else NO_FIGURES)
+    return Presented(DASH, (prefix + " " if prefix else "") + reason)
+
+
+def _figure(item: dict, key: str, text: Any, tip: str = "", prefix: str = "") -> Presented:
+    value = _num(item.get(key))
+    return _na(item, key, prefix) if value is None else Presented(text(value), tip)
+
+
+def _valued(item: dict) -> str:
+    return f"Bewertung vom {_day(item.get('valuation_date'))}." if item.get("valuation_date") else ""
+
+
+def _risk(item: dict) -> Presented:
+    risk, volatility = _int(item.get("risk")), _num(item.get("volatility_pct"))
+    swing = f"Jahresschwankung {fmt_pct(volatility)}." if volatility is not None else ""
+    if risk is not None:
+        return Presented(str(risk), swing + " Rang unter den Aktien der Watchlist, 1 = ruhigste.")
+    shown = _na(item, "risk")
+    return Presented(DASH, " ".join(x for x in (swing, shown.tip) if x))
+
+
+def _pe(item: dict) -> tuple[Presented, Optional[float]]:
+    value = _num(item.get("pe"))
+    if value is not None:
+        return Presented(_de(value, 1), _valued(item)), value
+    if _d(item.get("na")).get("pe") == "LOSS":
+        return Presented("Verlust", " ".join(x for x in (NA_TEXT["LOSS"], _valued(item)) if x)), None
+    return _na(item, "pe"), None
+
+
+def _debt(item: dict) -> tuple[Presented, Optional[float]]:
+    value = _num(item.get("debt_years"))
+    if value is not None:
+        return Presented(f"{_de(value, 1)} J.", "(Finanzschulden - Cash) / Free Cashflow (TTM). " + _valued(item)), value
+    code = _d(item.get("na")).get("debt_years")
+    if code == "NET_CASH":
+        return Presented("netto keine", " ".join(x for x in (NA_TEXT[code], _valued(item)) if x)), 0.0  # no net debt sorts first
+    if code == "NO_FCF":
+        return Presented("kein Überschuss", " ".join(x for x in (NA_TEXT[code], _valued(item)) if x)), None
+    return _na(item, "debt_years"), None
+
+
+def _price(item: dict) -> Presented:
+    value, currency = _num(item.get("price")), item.get("price_currency")
+    if value is None:
+        return _na(item, "price")
+    return Presented(f"{_de(value, 2)} {currency or ''}".strip(), f"Schlusskurs vom {_day(item.get('price_date'))}" + ("" if currency else "; Währung unbekannt") + ".")
+
+
+def _target(item: dict) -> tuple[Optional[float], Any, bool]:
+    """The target entry price, the distance text and whether it is reached (price <= target)."""
+    target, gap = _num(item.get("target_entry")), _num(item.get("target_gap_pct"))
+    if target is None or target <= 0:
+        return None, DASH, False
+    if gap is None:
+        return target, Presented(DASH, "Kein Kurs: Abstand nicht berechenbar."), False
+    if gap <= 0:
+        return target, Presented("erreicht", f"Kurs liegt {fmt_pct(-gap)} unter dem Wunschkurs."), True
+    return target, Presented(f"+{fmt_pct(gap)}", "Abstand = (Kurs / Wunschkurs - 1) x 100."), False
+
+
 def build_row(item: dict) -> WatchRow:
     sid = _int(item.get("security_id")) or 0
     symbol, name = _text(item.get("symbol")), _text(item.get("name"))
-    priority, rank, score = _int(item.get("priority")), _int(item.get("rank")), _num(item.get("score"))
+    priority = _int(item.get("priority"))
     status = format_reason_code(item.get("status"))
     quality = format_reason_code(item.get("quality")) if item.get("quality") else Presented(DASH)
     news = format_reason_code(item.get("news_status")) if item.get("news_status") else Presented(DASH)
@@ -120,19 +218,41 @@ def build_row(item: dict) -> WatchRow:
     entry = _entry(item)
     strategy = strategy_text(item.get("strategy"))
     held = bool(item.get("held"))
-    cells = [symbol, name, strategy, DASH if priority is None else str(priority), DASH if rank is None else str(rank), fmt_score(score), status, assessment, entry, quality, news,
-             "Ja" if held else DASH, _day(item.get("as_of")), _text(item.get("isin"))]
-    sort_keys: list[Any] = [c.lower() for c in cells]
-    sort_keys[3], sort_keys[4], sort_keys[5] = priority, rank, score
-    needs_a_look = item.get("news_status") in ("NEWS_ATTENTION", "NEWS_HIGH_ATTENTION")
     sector = item.get("sector") if isinstance(item.get("sector"), str) else None
     source = item.get("sector_source") if item.get("sector_source") in ("public", "local") and sector else "none"
     public = item.get("sector_public") if isinstance(item.get("sector_public"), str) else None
-    cells.append(sector_text(sector, source))
-    sort_keys.append(None if sector is None else sector.lower())
+    target, gap, reached = _target(item)
+    pe, pe_key = _pe(item)
+    debt, debt_key = _debt(item)
+    news_cell = Presented(NEWS_SYMBOL.get(str(item.get("news_status")), DASH), news.tip or str(news)) if item.get("news_status") else Presented(DASH, "Kein News-Status.")
+    cells: dict[str, Any] = {
+        "name": Presented(name, f"ISIN {item['isin']}" if item.get("isin") else "Keine ISIN hinterlegt."),
+        "price": _price(item),
+        "to_high": _figure(item, "to_high_pct", fmt_pct, "Abstand zum höchsten Schlusskurs der letzten 52 Wochen (bereinigte Kurse)."),
+        "target": DASH if target is None else _de(target, 2),
+        "risk": _risk(item),
+        "pe": pe,
+        "fcf_yield": _figure(item, "fcf_yield_pct", fmt_pct, _valued(item)),
+        "debt": debt,
+        "strategy": strategy,
+        "sector": sector_text(sector, source),
+        "priority": DASH if priority is None else str(priority),
+        "assessment": assessment,
+        "entry": entry,
+        "news": news_cell,
+    }
+    sort_keys: dict[str, Any] = {
+        "name": name.lower(), "price": _num(item.get("price")), "to_high": _num(item.get("to_high_pct")), "target": _num(item.get("target_gap_pct")) if target is not None else None,
+        "risk": _int(item.get("risk")), "pe": pe_key, "fcf_yield": _num(item.get("fcf_yield_pct")), "debt": debt_key, "strategy": strategy.lower(),
+        "sector": None if sector is None else sector.lower(), "priority": priority, "assessment": None if assessment == DASH else str(assessment).lower(),
+        "entry": None if entry == DASH else str(entry).lower(), "news": None if not item.get("news_status") else str(news).lower(),
+    }
+    needs_a_look = item.get("news_status") in ("NEWS_ATTENTION", "NEWS_HIGH_ATTENTION")
+    warning = f"Datenqualität: {quality}. {get_reason_presentation(item['quality']).description}".strip() if item.get("quality") and item.get("quality") != "OK" else ""
     return WatchRow(sid, symbol, name, held, bool(item.get("annotated")), priority, str(status), strategy, str(quality), cells, sort_keys,
                     " ".join(str(x) for x in (item.get("symbol"), item.get("name"), item.get("isin")) if x).lower(), "warning" if needs_a_look else "",
-                    item.get("strategy") if isinstance(item.get("strategy"), str) else None, sector, source, public)
+                    item.get("strategy") if isinstance(item.get("strategy"), str) else None, sector, source, public,
+                    target, gap, reached, warning, str(news) if item.get("news_status") else "Kein News-Status")
 
 
 def _notes(payload: dict) -> list[str]:
@@ -194,6 +314,21 @@ def check_priority(value: Any) -> Optional[str]:
     return None
 
 
+def parse_target_entry(value: Any) -> tuple[Optional[float], Optional[str]]:
+    """``(price, None)`` for a usable target entry price (a finite number > 0, text with a decimal comma or point; empty = ``None``, i.e. clear it),
+    else ``(None, reason)``."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None, None
+    reason = "Der Wunschkurs muss eine Zahl größer als 0 sein (Komma oder Punkt als Dezimaltrennzeichen)."
+    if isinstance(value, bool):
+        return None, reason
+    try:
+        number = float(value.strip().replace(",", ".")) if isinstance(value, str) else float(value)
+    except (TypeError, ValueError):
+        return None, reason
+    return (number, None) if math.isfinite(number) and number > 0 else (None, reason)
+
+
 def _who(data: dict) -> str:
     symbol, name = data.get("symbol"), data.get("name")
     return " – ".join(str(x) for x in (symbol, name) if x) or "Wertpapier"
@@ -230,6 +365,12 @@ def describe_action(res_ok: bool, data: Any, fallback_error: str = "") -> Action
         return ActionMessage("info", f"{who} wurde von der Watchlist entfernt.{held}{notes}", True)
     if result == "NOT_FOUND":
         return ActionMessage("warning", "Das Wertpapier steht nicht (mehr) auf der Watchlist.", True)
+    if result == "TARGET_ENTRY_SET":
+        value = _num(d.get("target_entry"))
+        text = "Wunschkurs gelöscht." if value is None else f"Wunschkurs gesetzt: {_de(value, 2)}."
+        return ActionMessage("info", text if d.get("changed") else "Der Wunschkurs war bereits so gesetzt.", bool(d.get("changed")))
+    if result == "INVALID_TARGET_ENTRY":
+        return ActionMessage("warning", "Ungültiger Wunschkurs: eine Zahl größer als 0 oder leer zum Löschen.", False)
     if result == "PRIORITY_SET":
         changed = bool(d.get("changed"))
         value = d.get("priority")

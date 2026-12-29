@@ -86,7 +86,13 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
     # -- watchlist ----------------------------------------------------------------------------------------------------------------
     @app.get("/api/views/watchlist")
     async def watchlist():
-        vm = vm_watchlist.build_watchlist(await engine.read("get_watchlist", limit=200, table=True), datetime.now())
+        envelope = await engine.read("get_watchlist", limit=200, table=True)
+        while isinstance(envelope, dict) and envelope.get("next_offset"):  # the answer is cut at its size budget: fetch the remaining pages
+            more = await engine.read("get_watchlist", limit=200, table=True, offset=envelope["next_offset"])
+            if not isinstance(more, dict) or more.get("ok") is False or not more.get("rows"):
+                break
+            envelope = {**more, "rows": envelope["rows"] + more["rows"], "returned": len(envelope["rows"]) + len(more["rows"])}
+        vm = vm_watchlist.build_watchlist(envelope, datetime.now())
         sector_ok, sector_hint = vm_edit.sector_editable(vm.sector_groups)
         rows = []
         for row in vm.rows:
@@ -94,7 +100,8 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             rows.append({**jsonable(row), "strategy_editable": editable, "strategy_hint": hint, "sector_editable": sector_ok,
                          "sector_tip": vm_edit.sector_tooltip(row, sector_hint), "sector_options": [[t, v] for t, v in vm_edit.sector_options(row, vm.sector_groups)]})
         out = jsonable(vm)
-        out.update(rows=rows, headers=vm_watchlist.HEADERS, numeric=list(vm_watchlist.NUMERIC_COLUMNS), filters=vm_watchlist.filter_options(vm.rows),
+        out.update(rows=rows, columns=[[k, h] for k, h in vm_watchlist.COLUMNS], numeric=list(vm_watchlist.NUMERIC_COLUMNS), default_sort=vm_watchlist.DEFAULT_SORT,
+                   filters=vm_watchlist.filter_options(vm.rows),
                    strategy_options=[[t, v] for t, v in vm_edit.STRATEGY_OPTIONS])
         return out
 
@@ -130,13 +137,17 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
 
     @app.post("/api/watchlist/{security_id}/edit")
     async def watchlist_edit(security_id: int, request: Request):
-        """"Änderung übernehmen": strategy, then priority, then sector; a failure stops the sequence (``MainWindow.apply_watchlist_edit``).
+        """"Änderung übernehmen": strategy, then priority, then target entry price, then sector; a failure stops the sequence (``MainWindow.apply_watchlist_edit``).
 
         Also the strategy edit of the Portfolio page (the same action ``set_security_strategy`` in the depot of the request): ``start_campaign`` /
         ``close_campaign`` confirm the campaign change a held position needs.  In the total no held security gets a new strategy."""
         changes = await request.json()
         if "priority" in changes:
             problem = vm_watchlist.check_priority(changes["priority"])
+            if problem:
+                raise HTTPException(422, problem)
+        if "target_entry" in changes:
+            target, problem = vm_watchlist.parse_target_entry(changes["target_entry"])
             if problem:
                 raise HTTPException(422, problem)
         if "strategy" in changes and PORTFOLIO.get() is None and await held_in_total(security_id):
@@ -148,6 +159,8 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             steps.append(("strategy", "set_security_strategy", arguments))
         if "priority" in changes:
             steps.append(("priority", "set_watchlist_priority", {"security_id": security_id, "priority": None if changes["priority"] in (None, "") else int(changes["priority"])}))
+        if "target_entry" in changes:
+            steps.append(("target_entry", "set_watchlist_target_entry", {"security_id": security_id, "target_entry": target}))
         if "sector" in changes:
             steps.append(("sector", "set_security_sector", {"security_id": security_id, "sector": changes["sector"]}))
         saved, lines = [], []
@@ -157,6 +170,11 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
                 done, shown = vm_edit.strategy_saved(ok, data), vm_edit.describe_strategy(ok, data, message)
             elif field == "sector":
                 done, shown = vm_edit.sector_saved(ok, data), vm_edit.describe_sector(ok, data, message)
+            elif field == "target_entry":
+                shown = vm_watchlist.describe_action(ok, data, message)
+                done = bool(ok and isinstance(data, dict) and data.get("result") == "TARGET_ENTRY_SET")
+                if not done:
+                    shown = vm_watchlist.ActionMessage(shown.level, f"Der Wunschkurs wurde nicht gespeichert: {shown.text}", False, shown.result, shown.tip)
             else:
                 done, shown = vm_edit.priority_saved(ok, data), vm_watchlist.describe_action(ok, data, message)
                 shown = (vm_watchlist.ActionMessage("info", "Priorität gespeichert.", True, "PRIORITY_SET") if done

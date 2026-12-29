@@ -29,7 +29,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 import portfolio_scope
 import transaction_import as ti
@@ -489,8 +489,10 @@ def _blocked(plan: dict[str, Any]) -> Optional[str]:
 
 
 def _run(conn: sqlite3.Connection, booking: Booking, *, strategy: Optional[str], write: bool, extra_notes: Optional[dict[str, Any]] = None,
-         campaign: Optional[str] = None) -> dict[str, Any]:
-    """Preview (in-memory copy) or write one booking through the import pipeline; the result has the position before and after."""
+         campaign: Optional[str] = None, before_commit: Optional[Callable[[sqlite3.Connection, int, int], dict[str, Any]]] = None) -> dict[str, Any]:
+    """Preview (in-memory copy) or write one booking through the import pipeline; the result has the position before and after.
+    ``before_commit(conn, transaction_id, security_id)`` runs in the pipeline's write transaction (everything is saved or nothing); its dict is merged
+    into the result."""
     moment = _free_moment(conn, booking)
     path = _csv(booking, moment, extra_notes)
     before = _summary(conn, booking, booking.security_id)
@@ -522,12 +524,16 @@ def _run(conn: sqlite3.Connection, booking: Booking, *, strategy: Optional[str],
         blocked = _blocked(plan.primitive())
         if blocked:
             raise ManualTransactionError(blocked)
-        result = ti.apply_import_plan(conn, plan, expected_plan_token=plan.plan_token, include_historical=True)
-        if not result["inserted_transaction_ids"]:
+        def finish(target: sqlite3.Connection, inserted: list[int]) -> dict[str, Any]:
+            if not inserted:
+                raise ManualTransactionError("Nichts gebucht: die Prüfung hat keine neue Transaktion ergeben")
+            sid = int(target.execute("SELECT security_id FROM main.transactions WHERE id = ?", (inserted[0],)).fetchone()[0])
+            return {"transaction_id": inserted[0], "security_id": sid, **(before_commit(target, inserted[0], sid) if before_commit else {})}
+
+        result = ti.apply_import_plan(conn, plan, expected_plan_token=plan.plan_token, include_historical=True, before_commit=finish)
+        if not result["before_commit"]:
             raise ManualTransactionError("Nichts gebucht: die Prüfung hat keine neue Transaktion ergeben")
-        transaction_id = result["inserted_transaction_ids"][0]
-        sid = int(conn.execute("SELECT security_id FROM main.transactions WHERE id = ?", (transaction_id,)).fetchone()[0])
-        return {"transaction_id": transaction_id, "security_id": sid, "moment": moment, "before": before, "open_items": result.get("open_items", []),
+        return {**result["before_commit"], "moment": moment, "before": before, "open_items": result.get("open_items", []),
                 "created_securities": result.get("created_securities", []), "campaigns_created": result.get("campaigns_created", [])}
     finally:
         path.unlink(missing_ok=True)
@@ -535,27 +541,21 @@ def _run(conn: sqlite3.Connection, booking: Booking, *, strategy: Optional[str],
 
 def _finish(conn: sqlite3.Connection, portfolio_id: int, security_id: int, *, cash: Optional[float], cash_note: str,
             opening_cash: Optional[tuple[str, float]] = None) -> dict[str, Any]:
-    """After a write: recompute the manual results of the position, check the quantities, optionally record the cash - one transaction.
+    """Inside the write transaction of the booking: check the quantities, recompute the manual results of the position, optionally record the cash.
     ``opening_cash`` = (takeover day, cash): the cash of the depot at the takeover day as its capital state (a balance, not a booking)."""
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        _check_quantities(_replay(conn, portfolio_id, security_id), "Bestand")
-        delta = recompute_manual_results(conn, portfolio_id, security_id)
-        adjusted = _adjust_cash(conn, portfolio_id, cash, cash_note) if cash is not None else None
-        if opening_cash is not None:
-            day, amount = opening_cash
-            cursor = conn.execute("INSERT INTO main.portfolio_capital_state(as_of, base_currency, cash_available, buying_power, source, quality, notes, portfolio_id) "
-                                  "VALUES (?, 'EUR', ?, NULL, ?, 'available', ?, ?)", (day, amount, CASH_SOURCE, cash_note, portfolio_id))
-            adjusted = {"capital_state_id": int(cursor.lastrowid), "as_of": day, "cash_available": amount}
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    _check_quantities(_replay(conn, portfolio_id, security_id), "Bestand")
+    delta = recompute_manual_results(conn, portfolio_id, security_id)
+    adjusted = _adjust_cash(conn, portfolio_id, cash, cash_note) if cash is not None else None
+    if opening_cash is not None:
+        day, amount = opening_cash
+        cursor = conn.execute("INSERT INTO main.portfolio_capital_state(as_of, base_currency, cash_available, buying_power, source, quality, notes, portfolio_id) "
+                              "VALUES (?, 'EUR', ?, NULL, ?, 'available', ?, ?)", (day, amount, CASH_SOURCE, cash_note, portfolio_id))
+        adjusted = {"capital_state_id": int(cursor.lastrowid), "as_of": day, "cash_available": amount}
     return {"realized_change": delta, "cash": adjusted}
 
 
 def _undo_insert(conn: sqlite3.Connection, transaction_id: int) -> None:
-    """Compensation when the step after the pipeline failed: the new row goes again and the position is rebuilt as before."""
+    """Compensation for the outgoing row of a depot transfer when the incoming row failed: the row goes again and the position is rebuilt as before."""
     row = conn.execute("SELECT portfolio_id, security_id FROM main.transactions WHERE id = ?", (transaction_id,)).fetchone()
     if row is None:
         return
@@ -638,16 +638,15 @@ def create(conn: sqlite3.Connection, values: Mapping[str, Any]) -> dict[str, Any
     if booking.kind == "OPENING":
         strategy, campaign, opening_cash = _opening_inputs(conn, booking, values)
         _refuse_open_campaign(_run(conn, booking, strategy=strategy, write=False, campaign=campaign), strategy)
-    result = _run(conn, booking, strategy=strategy, write=True, campaign=campaign)
     effect = cash_effect(booking.kind, booking.net, booking.currency)
-    try:
-        finish = _finish(conn, booking.portfolio_id, result["security_id"], cash=effect if values.get("adjust_cash") and booking.kind != "OPENING" else None,
-                         cash_note=f"Manuelle Transaktion {result['transaction_id']} ({booking.kind} {booking.day})",
-                         opening_cash=(booking.day, opening_cash) if opening_cash is not None else None)
-    except Exception:
-        _undo_insert(conn, result["transaction_id"])
-        raise
-    return {"ok": True, **result, **finish, "after": _summary(conn, booking, result["security_id"])}
+
+    def finish(target: sqlite3.Connection, transaction_id: int, security_id: int) -> dict[str, Any]:
+        return _finish(target, booking.portfolio_id, security_id, cash=effect if values.get("adjust_cash") and booking.kind != "OPENING" else None,
+                       cash_note=f"Manuelle Transaktion {transaction_id} ({booking.kind} {booking.day})",
+                       opening_cash=(booking.day, opening_cash) if opening_cash is not None else None)
+
+    result = _run(conn, booking, strategy=strategy, write=True, campaign=campaign, before_commit=finish)
+    return {"ok": True, **result, "after": _summary(conn, booking, result["security_id"])}
 
 
 def _hypothetical(booking: Booking, moment: Optional[str] = None) -> dict[str, Any]:
@@ -697,21 +696,18 @@ def _transfer(conn: sqlite3.Connection, values: Mapping[str, Any], *, write: boo
         return {"ok": True, "kind": "TRANSFER", "cost_basis": basis, "currency": out.currency, "source": source, "target": target_result,
                 "booking": _booking_view(out), "cash_effect_eur": 0.0, "cash": {"possible": False, "reason": "Ein Depotübertrag verändert den Cash nicht."}}
     first = _run(conn, out, strategy=None, write=True)
-    try:
-        second = _run(conn, inn, strategy=strategy, write=True, extra_notes={"transfer_out_id": first["transaction_id"]})
+
+    def pair(target: sqlite3.Connection, transaction_id: int, _security_id: int) -> dict[str, Any]:
+        for own, other in ((first["transaction_id"], transaction_id), (transaction_id, first["transaction_id"])):
+            notes = _notes(target.execute("SELECT notes FROM main.transactions WHERE id = ?", (own,)).fetchone()[0])
+            notes["transfer_pair_id"] = other
+            target.execute("UPDATE main.transactions SET notes = ? WHERE id = ?", (json.dumps(notes, sort_keys=True, ensure_ascii=False), own))
+        return {}
+
+    try:  # the incoming row and the link of both rows in one transaction; the outgoing row (no strategy, no campaign) goes again if that fails
+        second = _run(conn, inn, strategy=strategy, write=True, extra_notes={"transfer_out_id": first["transaction_id"]}, before_commit=pair)
     except Exception:
         _undo_insert(conn, first["transaction_id"])
-        raise
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        for own, other in ((first["transaction_id"], second["transaction_id"]), (second["transaction_id"], first["transaction_id"])):
-            row = conn.execute("SELECT notes FROM main.transactions WHERE id = ?", (own,)).fetchone()
-            notes = _notes(row[0])
-            notes["transfer_pair_id"] = other
-            conn.execute("UPDATE main.transactions SET notes = ? WHERE id = ?", (json.dumps(notes, sort_keys=True, ensure_ascii=False), own))
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
         raise
     return {"ok": True, "kind": "TRANSFER", "cost_basis": basis, "source": first, "target": second,
             "after": {"source": _position(conn, out.portfolio_id, out.security_id), "target": _position(conn, target, out.security_id)}}
@@ -1006,8 +1002,8 @@ def batch(conn: sqlite3.Connection, rows: list[Mapping[str, Any]], common: Mappi
     """Check (``write`` False) or book several entries of the table through the same path as one entry, all or nothing.
 
     The check books every row on an in-memory copy and reports each row's result or error, and the positions after all rows.  A write checks again
-    the same way and books only when every row is bookable; if a row still fails on the real database, the database is restored to its state before
-    the batch.  The depot is that of the batch, always named explicitly."""
+    the same way and books only when every row is bookable; if a row still fails on the real database, the booking tables are restored to their state
+    before the batch (``_restore_booking``; what scheduled tasks wrote meanwhile stays).  The depot is that of the batch, always named explicitly."""
     if common.get("portfolio_id") in (None, "", "all"):
         raise ManualTransactionError("Zieldepot fehlt: die Mehrfacherfassung bucht immer in genau ein gewähltes Depot")
     rows = [r for r in rows if any(str(v or "").strip() for v in r.values())]
@@ -1035,11 +1031,51 @@ def batch(conn: sqlite3.Connection, rows: list[Mapping[str, Any]], common: Mappi
             try:
                 lines[number - 1]["transaction_id"] = create(conn, values)["transaction_id"]
             except Exception as exc:
-                snapshot.backup(conn)  # all or nothing: the rows booked before this one go again
+                _restore_booking(conn, snapshot)  # all or nothing: the rows booked before this one go again
                 raise ManualTransactionError(f"Zeile {number}: {exc} – nichts gebucht") from exc
     finally:
         snapshot.close()
     return {**result, "written": True}
+
+
+# The tables a booking writes; no scheduled task writes them.  Market data, FX rates, news, fundamentals and valuations a task writes meanwhile stay.
+BOOKING_TABLES = ("transactions", "portfolio_position", "strategy_assignment", "swing_campaign", "swing_campaign_event", "portfolio_capital_state", "imports")
+
+
+def _restore_booking(conn: sqlite3.Connection, snapshot: sqlite3.Connection) -> None:
+    """Undo a batch that failed halfway: the booking tables as in ``snapshot`` (taken right before the batch), securities the batch created removed
+    (with their provider symbols) and ISIN / WKN the batch filled in emptied again, in one transaction.  Unlike a restore of the whole database
+    this keeps what scheduled tasks wrote in the meantime."""
+    def ids(table: str, source: sqlite3.Connection) -> set[int]:
+        return {int(r[0]) for r in source.execute(f"SELECT id FROM main.{table}")}
+
+    if conn.in_transaction:
+        conn.execute("ROLLBACK")
+    keys = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")  # the rows are put back exactly; a cascade must not run while a table is emptied
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for table in BOOKING_TABLES:
+            columns = [r[1] for r in snapshot.execute(f"PRAGMA main.table_info({table})")]
+            if not columns:
+                continue
+            conn.execute(f"DELETE FROM main.{table}")
+            names = ", ".join(columns)
+            conn.executemany(f"INSERT INTO main.{table} ({names}) VALUES ({', '.join('?' * len(columns))})",
+                             [tuple(r) for r in snapshot.execute(f"SELECT {names} FROM main.{table}")])
+        new = sorted(ids("security", conn) - ids("security", snapshot))
+        for sid in new:
+            conn.execute("DELETE FROM main.source_symbols WHERE security_id = ?", (sid,))
+            conn.execute("DELETE FROM main.security WHERE id = ?", (sid,))
+        for sid, isin, wkn in snapshot.execute("SELECT id, isin, wkn FROM main.security WHERE isin IS NULL OR wkn IS NULL"):
+            conn.execute("UPDATE main.security SET isin = CASE WHEN ? IS NULL THEN NULL ELSE isin END, wkn = CASE WHEN ? IS NULL THEN NULL ELSE wkn END WHERE id = ?",
+                         (isin, wkn, sid))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if keys else 'OFF'}")
 
 
 def _security_label(conn: sqlite3.Connection, security_id: int) -> str:

@@ -88,7 +88,7 @@ class BatchEntryTest(unittest.TestCase):
         strategy = self.conn.execute("SELECT strategy_type FROM strategy_assignment WHERE security_id = 1 AND portfolio_id = 1").fetchone()[0]
         self.assertEqual("long_term", strategy)
 
-    def test_a_failure_on_the_real_database_restores_it(self):
+    def test_a_failure_on_the_real_database_undoes_the_batch_but_keeps_task_writes(self):
         real = mt.create
         calls = {"real": 0}
 
@@ -96,6 +96,7 @@ class BatchEntryTest(unittest.TestCase):
             if conn is self.conn:
                 calls["real"] += 1
                 if calls["real"] == 2:
+                    conn.execute("INSERT INTO market_data(security_id, trade_date, close) VALUES (1, '2026-12-28', 101.0)")  # a scheduled task meanwhile
                     raise RuntimeError("disk full")
             return real(conn, values)
         with mock.patch.object(mt, "create", failing):
@@ -103,6 +104,7 @@ class BatchEntryTest(unittest.TestCase):
                 mt.batch(self.conn, ROWS, {"portfolio_id": 2}, write=True)
         self.assertEqual(0, self.count())
         self.assertEqual(0, self.conn.execute("SELECT COUNT(*) FROM portfolio_position WHERE shares > 0").fetchone()[0])
+        self.assertEqual(1, self.conn.execute("SELECT COUNT(*) FROM market_data WHERE trade_date = '2026-12-28'").fetchone()[0], "a task's write stays")
 
 
 if __name__ == "__main__":

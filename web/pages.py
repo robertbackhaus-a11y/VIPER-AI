@@ -15,6 +15,7 @@ import logging
 import ntpath
 import os
 import re
+import time
 import uuid
 from dataclasses import asdict, replace
 from datetime import datetime
@@ -38,6 +39,7 @@ from .views import jsonable
 
 IMPORT_DIR_NAME = "web-import"  # uploaded export files: <settings folder>\web-import (never the trading root, never the package)
 MAX_UPLOAD_BYTES = 50_000_000
+UPLOAD_KEEP_S = 24 * 3600  # uploaded exports (private broker data) are kept one day: long enough for check, correction and import
 TASK_POLL_HINT_S = 3
 LOG = logging.getLogger(__name__)  # without a configured handler Python's last-resort handler writes to stderr, i.e. the console or web.log
 
@@ -354,6 +356,9 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             raise HTTPException(422, "leere oder zu große Datei")
         folder = settings_mod.app_dir() / IMPORT_DIR_NAME
         folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.glob("*.csv"):  # earlier uploads and their normalized copies
+            if time.time() - old.stat().st_mtime > UPLOAD_KEEP_S:
+                old.unlink(missing_ok=True)
         safe = re.sub(r"[^A-Za-z0-9._-]", "_", ntpath.basename(name))[-80:] or "export.csv"
         file_id = f"{uuid.uuid4().hex[:12]}-{safe if safe.lower().endswith('.csv') else safe + '.csv'}"
         (folder / file_id).write_bytes(body)

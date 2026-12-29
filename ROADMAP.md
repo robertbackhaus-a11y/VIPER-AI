@@ -46,6 +46,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.8.0** | **erreicht (24.12.2026)** | Handbuch DE/EN in der Weboberfläche, Investmentstrategie je Depot, manuelle Transaktionsverwaltung ([Abschnitt](#v180--handbuch-depotstrategie-und-manuelle-transaktionen)) |
 | **v1.9.0** | **erreicht (27.12.2026)** | Risiko- und Stressszenarioanalyse: Risikoprofil, Risikobeiträge, konfigurierbare Szenarien, historische Stressphasen, Cockpit ([Abschnitt](#v190--risiko--und-stressszenarioanalyse)) |
 | **v1.10.0** | **erreicht (27.12.2026)** | Data Management & Universal Import: Kapital-Seite, Anfangsbestand, Mehrfacherfassung, universeller CSV-Import, Broker-Abgleich ([Abschnitt](#v1100--data-management--universal-import)) |
+| v1.11.0 | in Arbeit | Watchlist mit Kurs, Bewertung und Risiko, Wunschkurs; KI-Anbieter als Einstellung; Ponytail-Audit-Korrekturen 1–8 ([Abschnitt](#v1110--watchlist-ki-anbieter-und-audit-korrekturen)) |
 
 ## Leitlinien
 
@@ -725,6 +726,26 @@ universeller Import) mit drei neuen Screenshots, README, CHANGELOG, ARCHITECTURE
 **Durchführung (27.12.2026):** nach Freigabe durch den Nutzer Release-Commit auf `main`, annotierter Tag `v1.10.0`, Installer
 `VIPER-AI-Setup-v1.10.0.exe` mit `SHA256SUMS.txt` als GitHub Release; PROD `C:\tools\Viper-AI` mit dem Setup aktualisiert (Sicherung unter
 `backup\update-1.10.0-…`, Daten und Aufgaben unverändert), Weboberfläche danach wieder gestartet und erreichbar, Version 1.10.0.
+
+## v1.11.0 – Watchlist, KI-Anbieter und Audit-Korrekturen
+
+**Status:** in Arbeit; Umfang am 29.12.2026 festgelegt. Release erst nach Freigabe durch den Nutzer.
+
+**Umfang:**
+- Watchlist-Tabelle mit Kurs, Abstand zum 52-Wochen-Hoch, Wunschkurs, Risiko 1–100, KGV, FCF-Rendite und Verschuldung statt Momentum-Score
+  (`watchlist_metrics.py`, Aktion `set_watchlist_target_entry`); Teilabrufe von `get_watchlist` nutzen die Ansicht des ersten Abrufs 60 Sekunden.
+- KI-Anbieter als Einstellung (Ollama, Basalt, OpenAI, Anthropic). Vor dem Release einmal gegen die echte Basalt-Instanz prüfen (bisher nur gegen
+  einen nachgebauten Server).
+- Ponytail-Audit v1.10.0, Befunde 1–8: Adressprüfung des Webservers auch für Lesezugriffe, Depotüberträge zum Marktwert in der Depothistorie,
+  manuelle Buchung in einer Transaktion, negative Gebühren/Steuern im universellen Import abgelehnt, `Reset-TradingDb.py` mit dem Schema von
+  `Initialize-TradingDatabase.py`, Aufräumen hochgeladener Importdateien, Tests vor dem Installer-Build.
+- Mehrfacherfassung: Scheitert eine Zeile erst beim Buchen, werden nur die Buchungstabellen zurückgesetzt; was geplante Aufgaben inzwischen
+  geschrieben haben, bleibt.
+- Kopfleiste bei schmalem Fenster (bis 360 px) ohne abgeschnittene Knöpfe; GitHub-Actions-Update (Dependabot #13).
+
+**Abgrenzung:** Der Fundamental-Score neben dem Momentum-Score ist verworfen (Branch `claude/project-thread-extt6g` wird nicht übernommen).
+Ponytail-Befunde 9 (Vorschau kopiert die ganze Datenbank) und 10 (Zwischenschritte fertiger Analysen bleiben gespeichert), pypdf 7.x,
+die Python-Abhängigkeitsgruppe (FastAPI/OpenTelemetry) und die Ladezeit des Monitoring-Endpunkts folgen später.
 
 ## v1.7.2 – Installer-Korrektur
 

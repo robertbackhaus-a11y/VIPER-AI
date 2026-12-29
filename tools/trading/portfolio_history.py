@@ -283,7 +283,7 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
         flow: Optional[float] = 0.0
         dividends: Optional[float] = 0.0
         fx_missing: list[str] = []
-        opening_unvalued: list[str] = []  # opening holdings without a price on their takeover day: the flow of the day is unknown
+        opening_unvalued: list[str] = []  # transferred holdings (openings included) without a price on their day: the flow of the day is unknown
         while index < len(rows) and str(rows[index]["transaction_date"])[:10] <= text:
             r = rows[index]
             index += 1
@@ -301,7 +301,7 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
                     fx_missing.append(symbol)
                 if kind == "DIVIDEND":
                     dividends = None
-                elif kind in ("BUY", "TRANSFERIN", "SELL", "TRANSFEROUT"):
+                elif kind in ("BUY", "SELL"):  # a transfer's flow is its market value (below), not its booked amount
                     flow = None
                 if kind in ("BUY", "TRANSFERIN"):
                     basis_unknown.add(key)
@@ -310,11 +310,12 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
                    "taxes": float(r["taxes"] or 0.0) * factor}
             quantity = float(r["shares"] or 0.0) * corporate_actions.cumulative_split_factor(actions[sid], str(r["transaction_date"]), None)
             cash_flow, cash_dividends = _cash(eur, 0.0, 0.0)
-            if kind == "TRANSFERIN" and _opening(r["notes"]):
-                # an opening holding enters at its market value of the takeover day: no return out of the gain made before
-                takeover_price = price_eur(sid, text)
-                cash_flow = None if takeover_price is None else quantity * takeover_price
-                if takeover_price is None:
+            if kind in ("TRANSFERIN", "TRANSFEROUT"):
+                # a security transfer (opening holding, depot transfer, broker delivery) moves its market value of the day, not its booked cost basis:
+                # no return out of the gain made before, in neither depot
+                transfer_price = price_eur(sid, text)
+                cash_flow = None if transfer_price is None else (quantity if kind == "TRANSFERIN" else -quantity) * transfer_price
+                if transfer_price is None:
                     opening_unvalued.append(str(securities[sid]["symbol"] if sid in securities and securities[sid]["symbol"] else sid))
             flow = None if flow is None or cash_flow is None else flow + cash_flow
             dividends = None if dividends is None else dividends + cash_dividends
@@ -360,18 +361,18 @@ def portfolio_history(conn: sqlite3.Connection, end: Optional[str] = None, *, da
             "fx_from": {r[0]: r[1] for r in conn.execute("SELECT quote_currency, MIN(rate_date) FROM fx_rates WHERE base_currency = ? GROUP BY quote_currency", (BASE,))},
             "basis": "invested = cost basis of the holdings (average cost); market value = daily close x ECB rate of that day; "
                      "a day with one unvalued holding has no market value; flow = buys (amount + fees + taxes) minus sells (amount - fees - taxes), "
-                     "an opening holding (takeover) at its market value of the takeover day, "
+                     "a security transfer (opening holding, depot transfer, delivery) at its market value of the day, "
                      "amounts in another currency at the ECB rate of the transaction day (without one the flow is unknown); "
                      "performance = time-weighted return of the valued days, chained only over days without a gap"}
 
 
 def _cash(row: Any, flow: float, dividends: float) -> tuple[float, float]:
-    """The external cash flow of one transaction into the securities (+) or out of them (-), and the dividends paid out (income)."""
+    """The external cash flow of one buy (+) or sell (-), and the dividends paid out (income); a transfer's flow is its market value (``portfolio_history``)."""
     amount, fees, taxes = float(row["amount"] or 0.0), float(row["fees"] or 0.0), float(row["taxes"] or 0.0)
     kind = row["transaction_type"]
-    if kind in ("BUY", "TRANSFERIN"):
+    if kind == "BUY":
         flow += amount + fees + taxes
-    elif kind in ("SELL", "TRANSFEROUT"):
+    elif kind == "SELL":
         flow -= amount - fees - taxes
     elif kind == "DIVIDEND":
         dividends += amount - fees - taxes
@@ -405,7 +406,7 @@ def performance(points: list[dict[str, Any]], start: str, end: str) -> dict[str,
     out: dict[str, Any] = {"start": first["date"], "end": last["date"], "value_start_eur": first["market_value_eur"], "value_end_eur": last["market_value_eur"]}
     unknown_cash = [p["date"] for p in span[1:] if p.get("flow_eur") is None or p.get("dividends_eur") is None]
     if unknown_cash:
-        return {**out, "available": False, "reason": f"{len(unknown_cash)} Tage mit Zahlungen ohne EUR-Kurs oder Übernahme ohne Kurs am Stichtag (erster {unknown_cash[0]})"}
+        return {**out, "available": False, "reason": f"{len(unknown_cash)} Tage mit Zahlungen ohne EUR-Kurs oder Übertrag ohne Kurs am Tag (erster {unknown_cash[0]})"}
     flows = sum(p["flow_eur"] for p in span[1:])
     dividends = sum(p["dividends_eur"] for p in span[1:])
     out.update({"net_flows_eur": round(flows, 2), "dividends_eur": round(dividends, 2)})

@@ -1161,9 +1161,16 @@ class Tools:
         except Exception:
             return None
 
+    _WATCHLIST_PAGE_TTL_S = 60  # a later page (offset > 0) reuses the view of the first page for this long instead of computing it again
+    _watchlist_views: dict[Any, tuple[float, dict]] = {}
+
     def _get_watchlist_sync(self, status: str | None, strategy: str | None, symbol: str | None, limit: int, detail: bool, table: bool = False,
                             portfolio_id: Any = None, offset: int = 0) -> dict:
         view_module = self._load_runtime_trading_module("watchlist_view")
+        key = (self.valves.database_path, portfolio_id)
+        cached = self._watchlist_views.get(key)
+        if offset and cached and time.monotonic() - cached[0] < self._WATCHLIST_PAGE_TTL_S:
+            return view_module.query_watchlist(cached[1], status=status, strategy=strategy, symbol=symbol, limit=limit, detail=detail, table=table, offset=offset)
         opportunity = self._load_runtime_trading_module("opportunity_view")
         analytics = self._load_runtime_trading_module("trading_analytics")
         decisions_module = self._load_runtime_trading_module("candidate_decision")
@@ -1182,6 +1189,7 @@ class Tools:
         sector_layers = self._optional(lambda: self._load_runtime_trading_module("sector_assignment").read_layers())  # a missing or broken map only leaves the sectors empty
         view = view_module.build_watchlist(rows=rows, ranking=ranking, decisions=decisions, engine=engine, mi=intelligence, symbol_map=symbol_map, alias_index=alias_index,
                                            sector_layers=sector_layers, metrics=metrics)
+        self._watchlist_views[key] = (time.monotonic(), view)
         return view_module.query_watchlist(view, status=status, strategy=strategy, symbol=symbol, limit=limit, detail=detail, table=table, offset=offset)
 
     async def get_watchlist(

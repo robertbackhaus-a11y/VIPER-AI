@@ -85,7 +85,7 @@ Manuell erfasste Buchungen haben im Korrekturformular den Button **Stornieren**.
 1. **Mehrere erfassen** öffnet eine Tabelle. **Depot** wählen (Pflicht), optional Broker und Währung für alle Zeilen.
 2. Zeilen eintragen oder aus einer Tabellenkalkulation kopieren und in das Feld unter der Tabelle einfügen (Spalten wie in der Tabelle; eine Kopfzeile mit den Spaltennamen ist erlaubt). Art: Kauf, Verkauf, Dividende oder Anfangsbestand. Zahlen mit Dezimalkomma oder -punkt.
 3. **Alle prüfen.** Jede Zeile wird auf einer Kopie gebucht; die Spalte **Prüfung** zeigt „ok“ oder den Fehler, darunter stehen die Positionen vorher und nachher.
-4. Fehler korrigieren und erneut prüfen, dann **Alle buchen**: gebucht wird alles oder nichts.
+4. Fehler korrigieren und erneut prüfen, dann **Alle buchen**: gebucht wird alles oder nichts. Scheitert eine Zeile erst beim Buchen, werden nur die Buchungen zurückgenommen; Kurse und Nachrichten, die eine geplante Aufgabe inzwischen geladen hat, bleiben.
 
 Eine schon gebuchte Zeile (gleiches Wertpapier, Art, Tag, Stück und Betrag) wird abgelehnt, damit eine zweimal abgeschickte Tabelle nichts doppelt bucht. Eine gleich große zweite Teilausführung erfassen Sie einzeln mit Uhrzeit, Depotüberträge ebenfalls einzeln.
 

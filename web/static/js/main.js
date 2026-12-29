@@ -25,6 +25,7 @@ const ROUTES = {
   construction: "construction",
   monitoring: "monitoring",
   review: "review",
+  benchmark: "benchmark",
   risk: "risk",
   strategy: "strategy",
   handbook: "handbook",
@@ -35,7 +36,7 @@ const ROUTES = {
 const HELP = {
   dashboard: "dashboard", portfolio: "portfolio", position: "portfolio", transactions: "transactions", capital: "capital", strategy: "depot-strategy", planner: "planner",
   watchlist: "watchlist", masterdata: "masterdata", sectors: "sectors", intelligence: "intelligence", analysis: "intelligence",
-  "decision-support": "decision-support", construction: "construction", monitoring: "monitoring", review: "review", risk: "risk-scenarios",
+  "decision-support": "decision-support", construction: "construction", monitoring: "monitoring", review: "review", risk: "risk-scenarios", benchmark: "benchmark",
   tasks: "tasks", jobs: "tasks", import: "import", chat: "chat", settings: "settings",
 };
 const page = document.getElementById("page");
@@ -61,6 +62,11 @@ async function route() {
   try {
     const mod = await import(`./${module}.js`);
     await mod.render(page, decodeURIComponent(arg), name);
+    if (["dashboard", "review", "monitoring", "intelligence", "chat"].includes(name)) {
+      const slot = el("div");
+      page.prepend(slot);
+      import("./benchmark.js").then(m => m.context(slot));
+    }
   } catch (error) {
     failure(page, error);
   }

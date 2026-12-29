@@ -5,6 +5,7 @@
 // nothing: an empty field means the standard value, the total (Gesamt) is consolidated by the engine from the depots.
 
 import { DASH, dataTable, el, eur, get, kv, panel, parseNumber, pct, post, T } from "./core.js";
+import { editor } from "./benchmark.js";
 import { finding } from "./construction.js";
 
 const LABELS = {
@@ -52,13 +53,16 @@ const unit = (kind) => ({ share: "%", gain: "%", eur: "€", count: "×" }[kind]
 export async function render(target) {
   const data = await get("/api/depot-strategy");
   const s = data.strategy;
+  const benchmark = await editor();
   if (!s.available) {
     target.replaceChildren(head(s), el("div", { class: "note warning" },
       T("Die Datenbank hat noch keine Depotstrategien. Einmalig ausführen: viper-ai run Migrate-TradingDepotStrategy.py --write (die Datenbank wird nur ergänzt).")));
+    target.append(benchmark);
     return;
   }
-  if (s.portfolio_id === null || s.portfolio_id === undefined) return total(target, s, data.conformity);
-  return depot(target, s, data.conformity);
+  if (s.portfolio_id == null) total(target, s, data.conformity);
+  else depot(target, s, data.conformity);
+  target.firstElementChild.after(benchmark);
 }
 
 function head(s) {

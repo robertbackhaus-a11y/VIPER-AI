@@ -16,7 +16,7 @@ from .portfolio import DASH
 from .reason_codes import format_reason_code
 from ..i18n import T, Texts, texts
 
-ASSET_TYPES = {"Aktie": "stock", "ETF": "etf"}  # shown text -> value of the Security Master
+ASSET_TYPES = {"Aktie": "stock", "ETF": "etf", "Index": "index"}  # shown text -> value of the Security Master
 ASSET_TEXT = {value: text for text, value in ASSET_TYPES.items()}
 PROVIDER_FIELDS = {"yahoo": "Yahoo Finance", "fmp": "FMP"}  # form key -> data source name
 

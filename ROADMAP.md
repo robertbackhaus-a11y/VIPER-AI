@@ -1,13 +1,13 @@
 # VIPER-AI – Roadmap
 
-**Stand:** 2026-12-27
-**Ausgangspunkt:** VIPER-AI v1.11.0 (29.12.2026, Watchlist, KI-Anbieter und Audit-Korrekturen)
-**Erreicht:** VIPER-AI v1.11.0 (29.12.2026, Watchlist, KI-Anbieter und Audit-Korrekturen); vorher v1.10.0 (27.12.2026, Data Management & Universal Import), v1.9.0 (27.12.2026, Risiko- und Stressszenarioanalyse), v1.8.0 (24.12.2026, Handbuch, Depotstrategie und manuelle Transaktionen), v1.7.2 (24.12.2026, Installer-Korrektur), v1.7.1 (23.12.2026, Code Quality & Financial Correctness) und v1.7.0 (23.12.2026).
+**Stand:** 29.12.2026
+**Ausgangspunkt:** VIPER-AI v1.12.0 (4b13ea7)
+**Erreicht:** VIPER-AI v1.12.0 (29.12.2026, Oberfläche DE/EN)
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
 Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen, mit v1.4.3 auch M3b. Zuletzt abgeschlossen:
-[v1.11.0 – Watchlist, KI-Anbieter und Audit-Korrekturen](#v1110--watchlist-ki-anbieter-und-audit-korrekturen); ein nächster Meilenstein ist noch nicht festgelegt, offene Punkte stehen unter [Nach v1.0.0](#nach-v100).
+v1.12.0 – Spracheinstellung und Übersetzungen für Web, Engine und KI.
 
 ## Status
 
@@ -47,6 +47,13 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.9.0** | **erreicht (27.12.2026)** | Risiko- und Stressszenarioanalyse: Risikoprofil, Risikobeiträge, konfigurierbare Szenarien, historische Stressphasen, Cockpit ([Abschnitt](#v190--risiko--und-stressszenarioanalyse)) |
 | **v1.10.0** | **erreicht (27.12.2026)** | Data Management & Universal Import: Kapital-Seite, Anfangsbestand, Mehrfacherfassung, universeller CSV-Import, Broker-Abgleich ([Abschnitt](#v1100--data-management--universal-import)) |
 | **v1.11.0** | **erreicht (29.12.2026)** | Watchlist mit Kurs, Bewertung und Risiko, Wunschkurs; KI-Anbieter als Einstellung; Ponytail-Audit-Korrekturen 1–8 ([Abschnitt](#v1110--watchlist-ki-anbieter-und-audit-korrekturen)) |
+| **v1.12.0** | erreicht (29.12.2026) | Deutsch und Englisch |
+| **v1.13.0** | umgesetzt, Freigabe offen | Portfolio Benchmarking ([Abnahmebericht](docs/benchmarking-acceptance.de.md)) |
+
+## v1.13.0 – Portfolio Benchmarking
+
+BM01 Bestand und Dokumentation, BM02 Depotstrategie und Historie, BM03 EUR-Vergleich, BM04 Ergebnisbeiträge, BM05 Risiko, BM06 Cockpit DE/EN, BM07 Web und MCP, BM08 gezielte Abnahme, BM09 Handbuch und Installer-Vorbereitung.
+
 
 ## Leitlinien
 

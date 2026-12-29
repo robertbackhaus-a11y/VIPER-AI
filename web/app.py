@@ -280,6 +280,38 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         finally:
             conn.close()
 
+    @app.get("/api/benchmark")
+    async def comparison(period: str = "1J", start: str | None = None, end: str | None = None):
+        module = state.engine.module("benchmarking")
+        try:
+            return as_json(await state.engine.with_readonly(lambda conn: module.compare(conn, period, start, end, detail=True)))
+        except ValueError as exc:
+            return as_json({"message": str(exc)}, 422)
+
+    @app.get("/api/benchmarks")
+    async def benchmarks():
+        return as_json(await state.engine.with_readonly(state.engine.module("benchmarking").configuration))
+
+    @app.post("/api/benchmarks")
+    async def benchmark_save(request: Request):
+        body = await _arguments(request)
+        module = state.engine.module("benchmarking")
+        portfolio_id = PORTFOLIO.get()
+
+        def write():
+            conn = state.engine.connect_write()
+            try:
+                module.save(conn, portfolio_id, body.get("since"), body.get("components"))
+            finally:
+                conn.close()
+
+        try:
+            await asyncio.to_thread(write)
+        except ValueError as exc:
+            return as_json({"ok": False, "message": str(exc)}, 422)
+        state.forget()
+        return as_json({"ok": True})
+
     @app.get("/api/depot-strategy")
     async def depot_strategy_get(conformity: bool = True):
         return as_json(await asyncio.to_thread(strategy_read, conformity))

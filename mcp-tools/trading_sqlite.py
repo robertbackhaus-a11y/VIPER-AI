@@ -1429,6 +1429,28 @@ class Tools:
         except Exception as exc:
             return {"ok": False, "operation": "get_investment_review_cockpit", "error": "INVESTMENT_REVIEW_COCKPIT_FAILED", "message": str(exc)}
 
+    def _benchmark_sync(self, portfolio_id, period, start, end):
+        module = self._load_runtime_trading_module("benchmarking")
+        conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)
+        try:
+            return module.compare(conn, period, start, end)
+        finally:
+            conn.close()
+
+    async def get_benchmark(self, portfolio_id: int | None = None, period: str = "1J",
+                            start: str | None = None, end: str | None = None) -> dict:
+        """Read EUR portfolio vs assigned benchmark. Quote only supplied returns and risks. Never infer attribution.
+        :param portfolio_id: depot id or omitted for the independent consolidated benchmark
+        :param period: 1M, 3M, 6M, 1J, 3J, 5J, MAX or custom
+        :param start: custom start YYYY-MM-DD
+        :param end: custom end YYYY-MM-DD
+        """
+        try:
+            result = await asyncio.to_thread(self._benchmark_sync, portfolio_id, period, start, end)
+            return {"ok": True, "operation": "get_benchmark", "result": result}
+        except Exception as exc:
+            return {"ok": False, "operation": "get_benchmark", "error": "BENCHMARK_READ_FAILED", "message": str(exc)}
+
     def _get_depot_strategy_sync(self, portfolio_id) -> dict:
         strategy = self._load_runtime_trading_module("depot_strategy")
         conn = self._readonly_import_connection(self.valves.database_path, portfolio_id)

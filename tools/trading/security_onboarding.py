@@ -45,7 +45,7 @@ ERROR = "ERROR"
 # the most specific result wins when several conflicts exist (all of them are listed in ``conflicts``)
 RESULT_ORDER = (INVALID_INPUT, ALREADY_EXISTS, ISIN_CONFLICT, SYMBOL_CONFLICT, WKN_CONFLICT, ALIAS_CONFLICT)
 
-ASSET_TYPES = ("stock", "etf")  # the values present in the Security Master; the schema default is never applied silently
+ASSET_TYPES = ("stock", "etf", "index")  # the values present in the Security Master; the schema default is never applied silently
 # provider key (any case) -> data_sources.name.  SEC EDGAR holds CIKs (never guessed) and is not offered.
 PROVIDERS = {"yahoo": "Yahoo Finance", "yahoo finance": "Yahoo Finance", "fmp": "FMP"}
 DEFAULT_WATCH_STATUS = wa.DEFAULT_STATUS

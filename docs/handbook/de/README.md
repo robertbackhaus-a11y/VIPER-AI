@@ -22,12 +22,13 @@ Dieses Handbuch beschreibt jeden Menüpunkt mit Zweck, Oberfläche, Bedienung, K
 14. [Monitoring](monitoring.md)
 15. [Risiko & Szenarien](risk-scenarios.md)
 16. [Investment-Review](review.md)
-17. [Aufgaben](tasks.md)
-18. [Import](import.md)
-19. [Chat](chat.md)
-20. [Einstellungen](settings.md)
-21. [Glossar](glossary.md)
-22. [Fehlerbehebung](troubleshooting.md)
+17. [Benchmarking](benchmark.md)
+18. [Aufgaben](tasks.md)
+19. [Import](import.md)
+20. [Chat](chat.md)
+21. [Einstellungen](settings.md)
+22. [Glossar](glossary.md)
+23. [Fehlerbehebung](troubleshooting.md)
 
 ## So arbeiten Sie mit dem Handbuch
 

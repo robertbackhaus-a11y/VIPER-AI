@@ -180,6 +180,15 @@ def _depot_strategy(conn: sqlite3.Connection) -> dict:
         return {"unavailable": f"{type(exc).__name__}: {exc}"[:200]}
 
 
+def _benchmark(conn, as_of):
+    import benchmarking
+
+    try:
+        return benchmarking.compare(conn, "MAX", as_of=as_of)
+    except (ValueError, sqlite3.Error):
+        return {"available": False}
+
+
 def _risk_profile(conn: sqlite3.Connection, as_of: Optional[str]) -> dict:
     """The risk profile of the depot of the connection's portfolio context (``portfolio_risk_profile``), or the reason it is unavailable."""
     import portfolio_risk_profile
@@ -372,6 +381,7 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
         "sector": sector,
         "construction": construction,
         # the investment strategy of the depot (goal, horizon, principles, bands and limits; the total: the depots with their goals)
+        "benchmark": _memo(memo, ("benchmark", as_of, context), lambda: _benchmark(conn, as_of)),
         "depot_strategy": _memo(memo, ("depot_strategy", context), lambda: _depot_strategy(conn)),
         # the risk profile of the depot (v1.9.0): volatility, drawdown, this security's weight against its risk contribution
         "portfolio_risk": _portfolio_risk(_memo(memo, ("risk_profile", as_of, context), lambda: _risk_profile(conn, as_of)), int(security_id)),
@@ -404,6 +414,11 @@ def gather(conn: sqlite3.Connection, security_id: int, as_of: Optional[str] = No
                                          f"(Grenze {construction.get('cluster_limit_pct')} %)")
     if construction.get("company_effective_weight_pct") is not None:
         evidence["portfolio:company"] = f"Effektiver Firmenanteil inkl. ETFs: {construction['company_effective_weight_pct']} % (Grenze {construction.get('single_name_limit_pct')} %)"
+    comparison = observation.get("benchmark") or {}
+    if comparison.get("available"):
+        evidence["portfolio:benchmark"] = (
+            f"EUR {comparison['start']} – {comparison['end']}: {comparison['portfolio_pct']} % / "
+            f"Benchmark {comparison['benchmark_pct']} %, Δ {comparison['spread_pp']} pp")
     strategy = observation.get("depot_strategy") or {}
     if strategy.get("configured"):
         goal = "; ".join(str(strategy[k]) for k in ("investment_goal", "orientation") if strategy.get(k))

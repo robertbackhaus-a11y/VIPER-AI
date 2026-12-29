@@ -1,12 +1,15 @@
 # VIPER-AI – Architektur
 
 **Stand:** 2026-12-24
-**Release:** VIPER-AI v1.8.0
+**Stand:** VIPER-AI v1.13.0 (noch nicht veröffentlicht; letztes Release v1.12.0)
 
 Dieses Dokument beschreibt die Gesamtarchitektur, den tatsächlichen Ist-Stand und das Ziel der Roadmap ([ROADMAP.md](ROADMAP.md)).
 Abschnitt 2 beschreibt nur, was im Code existiert; Abschnitte 3 bis 6 beschreiben das Ziel und sagen jeweils, was davon umgesetzt ist.
 Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produktionspfade) bleibt
 [docs/trading-agent-architecture.de.md](docs/trading-agent-architecture.de.md); dieses Dokument wiederholt sie nicht.
+
+Die Einstellung Sprache steuert Server (`viper_ai/shared/i18n.py`), Engine (`tools/trading/engine_i18n.py`) und Browser (`web/static/js/i18n.js`). Deutsche Originaltexte sind Schlüssel in `viper_ai/shared/en.json`. Zahlen, Daten, Hilfe und neue KI-Antworten folgen der Sprache. Bestehende Chats und Analysen behalten ihre Sprache.
+Ollama und Basalt laufen lokal (optionaler BASALT_API_KEY). Bei OpenAI und Anthropic verlassen Fragen und Werkzeugergebnisse den Rechner. Schlüssel stammen aus OPENAI_API_KEY bzw. ANTHROPIC_API_KEY.
 
 ## Stand v1.0.0
 
@@ -15,7 +18,11 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
   systemd-Benutzer-Timer sind nur Backends, die die Tasks ausführen (Abschnitt 4.3).
 - Unterstützt: Windows (Runtime-Root `C:\tools\Viper-AI`) und Linux (`~/.local/share/viper-ai`).
 - Reasoning auf LangGraph, Ergebnisse und Checkpoints in der Trading-Datenbank (Abschnitt 4.4). Keine Orderausführung.
-- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 23 READ-Tools (v1.8.0).
+- MCP-Server mit serverseitigen Tool-Profilen; Profil `read` mit den 25 READ-Tools (v1.13.0).
+- Seit v1.13.0: Benchmarking (`tools/trading/benchmarking.py`, additive Tabelle `benchmark_assignment` mit datierten Zuordnungen je Depot,
+  Scope 0 = konsolidierte Sicht). Depotrendite aus `portfolio_history`, Risiko aus `portfolio_risk_profile`, Beiträge aus `investment_review`.
+  Referenz in EUR mit historischen Wechselkursen, Rückführung auf die Zielgewichte je gemeinsamem Intervall, Wechsel zum Schlusskurs.
+  Keine Interpolation; Lücken über sieben Tage verhindern den Vergleich. Web `/api/benchmark(s)`, MCP READ `get_benchmark`.
 - Seit v1.5.0: Portfolio Construction (`tools/trading/portfolio_construction.py`, Abschnitt 4.3) und Windows-Installer mit frei wählbarem
   Installationsordner, der zugleich Runtime-Root ist (Abschnitt 4.3, Runtime-Root).
 - Seit v1.6.0: Investment Monitoring (`tools/trading/thesis_monitor.py`, `fundamental_monitor.py`, `portfolio_monitor.py`, `event_monitor.py`,
@@ -56,12 +63,12 @@ SQLite <root>\data\trading.db  +  private *_local.json  +  Reports (candidate-di
 Trading-Engine tools/trading/  (analysis_engine, decision_engine, trading_orchestrator, portfolio_action_planner,
   │                             sector_overview, effective_exposure, transaction_import, watchlist_admin, ...)
   ▼
-Fassade mcp-tools/trading_sqlite.py: Klasse Tools (31 Methoden; Policy tool_policy.py: Stand v1.8.0: 35, 23 READ, 12 ACTION)
+Fassade mcp-tools/trading_sqlite.py: Klasse Tools (Policy tool_policy.py: 38, 25 READ, 13 ACTION)
   ├── MCP-Server server.py (stdio; Profile read / gui / admin)  →  MCP-Clients (LLM-Frontends)
   └── Qt-GUI gui/ (PySide6)  über einen eigenen MCP-Kindprozess (Profil gui)
         ├── View-Modelle gui/viewmodels/  (reine Formatierung, Qt-frei)
         ├── Tasks: gui/services/task_service.py  (PowerShell → Task Scheduler, Qt-frei)
-        └── Chat:  gui/services/ollama_client.py + tool_loop.py  (lokales Ollama, nur READ-Tools, Qt-frei)
+        └── Chat:  viper_ai/shared/services/llm_client.py + tool_loop.py (konfigurierter Anbieter, nur READ-Tools, Qt-frei)
 ```
 
 `<root>` ist `VIPER_TRADING_ROOT` (Produktion `C:\tools\Viper-AI`). Paket `viper_ai` (pip): `tools/trading` → `viper_ai.app`,
@@ -311,7 +318,7 @@ observe -> assess_data --(unzureichend)--> finalize
 - Deterministisch (Engine, nur lesend): Snapshot (`analysis_engine`), Engine-Entscheidung und Planner (`trading_orchestrator`), Bestand und
   Gewicht (`portfolio_history`), Sektor und Guard (`sector_overview`), Meldungen und Ereignisse. Daraus entsteht ein Belegkatalog
   (`metric:*`, `fundamental:*`, `engine:action`, `portfolio:*`, `news:<id>`, `event:<id>`).
-- LLM (bestehende Ollama-Anbindung `viper_ai/shared/services/ollama_client.py`, JSON-Antworten): Meldungslage, These und Gegenthese mit Annahmen,
+- LLM (Anbieter über `viper_ai/shared/services/llm_client.py`, JSON-Antworten): Meldungslage, These und Gegenthese mit Annahmen,
   Unsicherheit und Datenlücken, begründeter Vorschlag. Jede Aussage zitiert Beleg-IDs; unbekannte IDs schickt `evidence_check` einmal zurück.
   Jeder Modellschritt bekommt nur das Ergebnis des vorigen: `qualitative` die Meldungen (gleiche Schlagzeilen einmal), `hypothesis` Kennzahlen,
   Meldungslage und die Beleg-IDs statt des ganzen Katalogs, `decide` These, Prüfergebnis und Risikokontext; geprüft wird gegen den ganzen Katalog.

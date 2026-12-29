@@ -59,6 +59,7 @@
         "corporate_actions.py",
         "data_freshness.py",
         "decision_engine.py",
+        "benchmarking.py",
         "depot_strategy.py",
         "discovery_report.py",
         "effective_exposure.py",

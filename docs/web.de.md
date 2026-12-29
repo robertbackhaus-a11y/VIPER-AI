@@ -55,7 +55,8 @@ viper-ai start
 | `POST /api/chat` | Frage an das Sprachmodell des gewählten Anbieters, Antwort als Server-Sent Events; `/api/chat/stop`, `/api/chat/reset` | `llm_client`, READ-Tools |
 | `GET /api/diagnostics`, `GET` und `POST /api/settings` | Pfade, Status, Tool-Klassifikation; Einstellungen | Einstellungsdatei |
 | `GET /api/intelligence`, `GET /api/intelligence/cases/{id}`, `GET /api/intelligence/securities` | aktuelle Thesen mit Neubewertungsgründen, Analysefälle mit Schrittprotokoll, wählbare Wertpapiere | `analysis_store` |
-| `POST /api/intelligence/analyze`, `POST /api/intelligence/cases/{id}/resume`, `POST /api/intelligence/cases/{id}/cancel` | Analyse starten (`security_id`, `question`, `supersedes_id`), abgebrochene Analyse fortsetzen, laufende Analyse abbrechen (beendet den laufenden Modellaufruf) | `viper_reasoning`, Ollama |
+| `GET /api/benchmark`, `GET/POST /api/benchmarks` | Vergleich Depot gegen Benchmark (`period`, `start`, `end`); Zuordnungen lesen und speichern | `benchmarking` |
+| `POST /api/intelligence/analyze`, `POST /api/intelligence/cases/{id}/resume`, `POST /api/intelligence/cases/{id}/cancel` | Analyse starten (`security_id`, `question`, `supersedes_id`), abgebrochene Analyse fortsetzen, laufende Analyse abbrechen (beendet den laufenden Modellaufruf) | `viper_reasoning`, Ollama / Basalt / OpenAI / Anthropic |
 | `GET /api/orchestrator` | vollständiges Ergebnis des Orchestrators (60 Sekunden zwischengespeichert, `refresh=true` rechnet neu) | `run_trading_orchestrator` |
 | `POST /api/read/{tool}` | jedes READ-Tool mit seinen Argumenten als JSON | READ-Tools |
 | `POST /api/action/{tool}` | eine GUI-Aktion mit ihren Argumenten als JSON | `GUI_ACTIONS` |

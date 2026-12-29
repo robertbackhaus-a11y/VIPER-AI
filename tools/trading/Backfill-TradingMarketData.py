@@ -345,8 +345,16 @@ def get_relevant_securities(
     conn: sqlite3.Connection,
 ) -> list[sqlite3.Row]:
 
+    # Only an explicitly assigned reference joins the existing history import.
+    has_benchmarks = conn.execute("SELECT 1 FROM sqlite_master WHERE name='benchmark_assignment'").fetchone()
+    targets = "SELECT NULL AS id, NULL AS first_day"
+    if has_benchmarks:
+        targets = """SELECT json_extract(value, '$.id') AS id, MIN(since) AS first_day
+                     FROM benchmark_assignment, json_each(components) GROUP BY json_extract(value, '$.id')"""
+
     return conn.execute(
-        """
+        f"""
+        WITH targets AS ({targets})
         SELECT DISTINCT
 
             s.id,
@@ -358,6 +366,7 @@ def get_relevant_securities(
             s.currency,
             s.country,
             s.asset_type,
+            targets.first_day AS benchmark_start,
 
             CASE
                 WHEN p.shares > 0
@@ -372,6 +381,7 @@ def get_relevant_securities(
             END AS in_watchlist
 
         FROM security s
+        LEFT JOIN targets ON targets.id = s.id
 
         LEFT JOIN positions p
             ON p.security_id = s.id
@@ -381,6 +391,7 @@ def get_relevant_securities(
 
         WHERE (
                 p.shares > 0
+                OR targets.id IS NOT NULL
                 OR w.security_id IS NOT NULL
                 OR EXISTS (SELECT 1 FROM transactions t WHERE t.security_id = s.id)
           )
@@ -742,6 +753,9 @@ def score_search_result(
     asset_type = normalize(
         row["asset_type"]
     )
+
+    if asset_type == "INDEX" and quote_type == "INDEX":
+        score += 30
 
     if (
         asset_type == "ETF"
@@ -1720,6 +1734,8 @@ def import_security(
         source_id,
     )
     transaction_start = first_transaction_date(conn, security["id"])
+    if "benchmark_start" in security.keys() and security["benchmark_start"]:
+        transaction_start = min(filter(None, (transaction_start, security["benchmark_start"])))
     first_stored = get_first_trade_date(conn, security["id"], source_id)
     historical_backfill = bool(
         transaction_start

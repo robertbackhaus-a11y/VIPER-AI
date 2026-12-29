@@ -172,7 +172,7 @@ function addPanel(show, target) {
 function onboardPanel(show, target) {
   const fields = [["symbol", T("Symbol *")], ["name", T("Name *")], ["isin", "ISIN"], ["wkn", "WKN"], ["exchange", T("Börse")], ["currency", T("Währung")], ["country", T("Land")], ["yahoo", T("Yahoo-Symbol")], ["fmp", T("FMP-Symbol")]];
   const inputs = Object.fromEntries(fields.map(([k, label]) => [k, el("input", { placeholder: label, id: k === "symbol" ? "onboard-symbol" : null })]));
-  const asset = el("select", {}, el("option", { value: "" }, T("Art *")), el("option", { value: "Aktie" }, T("Aktie")), el("option", { value: "ETF" }, "ETF"));
+  const asset = el("select", {}, el("option", { value: "" }, T("Art *")), el("option", { value: "Aktie" }, T("Aktie")), el("option", { value: "ETF" }, "ETF"), el("option", { value: "Index" }, T("Index")));
   const addWl = el("input", { type: "checkbox" });
   const prio = el("input", { type: "number", step: "1", placeholder: T("Priorität"), style: "width:110px" });
   const out = el("div");

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [1.13.0] - not yet released
+
+Portfolio benchmarking. One additive table (`benchmark_assignment`, created with the first saved assignment), no new dependency.
+
+### Added
+- Benchmark per depot and an independent one for the consolidated view (page **Depotstrategie**): index, ETF or weighted mix, dated, earlier assignments kept. Securities of type `index` can be created through the watchlist onboarding; assigned references join the market data import without creating positions or transactions.
+- Page **Benchmarking**: 1M to MAX and custom periods, time-weighted return of depot and benchmark in EUR, difference, relative development, index chart (start 100), volatility, drawdown, recovery, beta, tracking error, information and Sortino ratio, absolute result contributions per position, sector, strategy and currency.
+- Compact benchmark context on dashboard, investment review, monitoring, intelligence and chat and in the reasoning evidence; MCP READ tool `get_benchmark`.
+- Handbook chapter Benchmarking (German and English).
+
+### Not available
+- Sharpe ratio (no risk-free series), cash contribution and relative attribution (no historical cash balance or index weights).
+
 ## [1.12.0] - 2026-12-29
 
 English user interface. German stays the default; English is a choice in the settings. No schema change, no new dependency.

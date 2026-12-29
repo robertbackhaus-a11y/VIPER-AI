@@ -23,6 +23,7 @@ The financial calculations and rule-based signals come from a deterministic Pyth
 
 | Investment question | Capability |
 | --- | --- |
+| How did my portfolio do against a benchmark I chose? | Dated benchmarks per depot and consolidated, time-weighted EUR comparison, risk figures ([handbook](docs/handbook/en/benchmark.md)) |
 | How has my portfolio performed? | Multi-portfolio dashboard, historical market values, cash flows, dividends and time-weighted returns |
 | How healthy is a business and how is it valued? | Historical fundamentals, financial ratios, trends, current valuation and qualified point-in-time historical multiples |
 | Does an investment fit my portfolio? | Side-by-side decision support covering company quality, valuation, portfolio fit and the separate engine signal |
@@ -135,7 +136,7 @@ For deeper research, the built-in Intelligence workflow uses a language model: l
 4. Develop and challenge the investment thesis.
 5. Produce a reviewed proposal with its evidence and analysis history.
 
-The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 24 read-only tools in v1.11.0.
+The local chat can query the same analytical functions. External MCP-capable clients can connect to VIPER's MCP server; the `read` profile exposes 25 read-only tools in v1.13.0 (not yet released).
 
 The model is configurable. VIPER does not require Qwen4 or REAPER-AI.
 
@@ -208,7 +209,7 @@ Tasks are managed from VIPER's web interface or CLI. Windows uses Task Scheduler
 
 ### Windows — recommended
 
-1. Download **VIPER-AI-Setup-v1.8.0.exe** from the [v1.8.0 release](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.8.0), with its `SHA256SUMS.txt`.
+1. Download **VIPER-AI-Setup-v1.12.0.exe** from the [v1.12.0 release](https://github.com/robertbackhaus-a11y/VIPER-AI/releases/tag/v1.12.0), with its `SHA256SUMS.txt`.
 2. Run the setup and select an installation folder. The default is `C:\tools\Viper-AI`. No separate Python installation or administrator rights are required by the setup.
 3. Start VIPER-AI from the Start menu or the optional desktop shortcut.
 4. Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) if your browser does not open automatically.
@@ -233,7 +234,7 @@ Requires Python 3.12 or newer, Git and a virtual environment.
 ```bash
 python3 -m venv ~/.local/share/viper-ai/.venv
 source ~/.local/share/viper-ai/.venv/bin/activate
-python -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.8.0"
+python -m pip install "VIPER-AI[web] @ git+https://github.com/robertbackhaus-a11y/VIPER-AI.git@v1.12.0"
 viper-ai paths
 viper-ai start
 ```
@@ -325,6 +326,7 @@ Current release: **v1.12.0** — English user interface as a setting, December 2
 | Risk and stress scenario analysis (v1.9) | Released |
 | Data management and universal CSV import (v1.10) | Released |
 | Watchlist valuation and risk, language model provider (v1.11) | Released |
+| Portfolio benchmarking (v1.13) | Prepared, not yet released |
 
 [Release notes](CHANGELOG.md) · [Full roadmap](ROADMAP.md) · [All releases](https://github.com/robertbackhaus-a11y/VIPER-AI/releases)
 

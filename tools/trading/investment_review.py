@@ -744,7 +744,8 @@ def _contribution(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
     return out
 
 
-def _position_performance(conn: sqlite3.Connection, seq: dict[str, Any], since: Optional[str], end: str, layers: Any, index: Any) -> dict[str, Any]:
+def _position_performance(conn: sqlite3.Connection, seq: dict[str, Any], since: Optional[str], end: str, layers: Any, index: Any,
+                          start_at_close: bool = False) -> dict[str, Any]:
     """IR04 for one (depot, security): the depot history of exactly this position (``portfolio_history.portfolio_history``) and its
     :func:`portfolio_history.performance` -- the figures of the depot performance, not a second calculation."""
     sid, depot = int(seq["security_id"]), seq.get("portfolio_id")
@@ -754,7 +755,7 @@ def _position_performance(conn: sqlite3.Connection, seq: dict[str, Any], since: 
     decision_day = seq.get("first_position_date")
     perf = None
     if points and decision_day:
-        if since and since > decision_day:
+        if since and (since > decision_day or (start_at_close and since == decision_day)):
             start, series = since, points
         else:  # from before the first purchase: the purchase itself (with fees and taxes) is the first flow of the result
             start = _previous_day(decision_day)
@@ -787,6 +788,7 @@ def _position_performance(conn: sqlite3.Connection, seq: dict[str, Any], since: 
     strategy = seq.get("strategy_at_first_position") or {}
     return {
         "security_id": sid, "symbol": seq.get("symbol"), "portfolio": seq.get("portfolio"), "portfolio_id": depot,
+        "quote_currency": prices["currencies"][0] if len(prices["currencies"]) == 1 else None,
         "sector": _sector_of(conn, sid, layers, index) or NO_SECTOR, "strategy_bucket": _strategy_bucket(strategy),
         "strategy_type": (strategy.get("assignment") or {}).get("strategy_type"),
         "decision_date": decision_day, "state": seq.get("state"), "shares": seq.get("shares"),
@@ -806,7 +808,8 @@ def _position_performance(conn: sqlite3.Connection, seq: dict[str, Any], since: 
 
 def performance_attribution(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, since: Optional[str] = None,
                             until: Optional[str] = None, limit: Optional[int] = 500,
-                            sequences: Optional[list[dict[str, Any]]] = None, security_id: Optional[int] = None) -> dict[str, Any]:
+                            sequences: Optional[list[dict[str, Any]]] = None, security_id: Optional[int] = None,
+                            start_at_close: bool = False) -> dict[str, Any]:
     """IR04: the development of each investment since its first purchase (or since ``since``), the realized/unrealized result, the net
     dividends and the currency effect of the open remainder, and the contribution per position, sector and strategy - long-term and swing
     separately.
@@ -826,7 +829,7 @@ def performance_attribution(conn: sqlite3.Connection, portfolio_id: Optional[int
     except sqlite3.Error:
         index = None
     with _scoped(conn, portfolio_id):
-        rows = [_position_performance(conn, seq, since, end, layers, index) for seq in sequences]
+        rows = [_position_performance(conn, seq, since, end, layers, index, start_at_close) for seq in sequences]
     by_strategy: dict[str, list[dict[str, Any]]] = {bucket: [] for bucket in STRATEGY_BUCKETS}
     by_strategy["nicht_zugeordnet"] = []
     for row in rows:

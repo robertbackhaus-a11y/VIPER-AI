@@ -366,6 +366,8 @@ def delete_portfolio(conn: sqlite3.Connection, portfolio_id: int) -> None:
     conn.execute("DELETE FROM portfolio_position WHERE portfolio_id = ?", (int(portfolio_id),))
     if cash_available(conn):
         conn.execute("DELETE FROM portfolio_capital_state WHERE portfolio_id = ?", (int(portfolio_id),))
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='benchmark_assignment'").fetchone():
+        conn.execute("DELETE FROM benchmark_assignment WHERE scope=?", (int(portfolio_id),))
     _commit(conn, "DELETE FROM portfolio WHERE id = ?", (int(portfolio_id),))
 
 

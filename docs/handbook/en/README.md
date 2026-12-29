@@ -24,12 +24,13 @@ The user interface is German by default and can be switched to English under Set
 14. [Monitoring](monitoring.md)
 15. [Risk & Scenarios](risk-scenarios.md)
 16. [Investment review](review.md)
-17. [Tasks](tasks.md)
-18. [Import](import.md)
-19. [Chat](chat.md)
-20. [Settings](settings.md)
-21. [Glossary](glossary.md)
-22. [Troubleshooting](troubleshooting.md)
+17. [Benchmarking](benchmark.md)
+18. [Tasks](tasks.md)
+19. [Import](import.md)
+20. [Chat](chat.md)
+21. [Settings](settings.md)
+22. [Glossary](glossary.md)
+23. [Troubleshooting](troubleshooting.md)
 
 ## Using this guide
 

@@ -106,6 +106,19 @@ class TakeoverTest(unittest.TestCase):
             self.assertEqual(flow, next(p for p in points if p["date"] == D3)["flow_eur"], depot)
             self.assertEqual(0.0, ph.performance(points, D2, D4)["twr_pct"], depot)
 
+    def test_a_failing_step_after_the_booking_leaves_nothing_behind(self):
+        """Booking, strategy assignment and the follow-up step (results, cash) are one transaction: a failure in the follow-up keeps nothing."""
+        before = self.count("transactions"), self.count("strategy_assignment"), self.count("swing_campaign")
+        original = mt.recompute_manual_results
+        mt.recompute_manual_results = lambda *_args: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked"))
+        try:
+            with self.assertRaises(sqlite3.OperationalError):
+                mt.create(self.conn, {"transaction_type": "BUY", "portfolio_id": 1, "security_id": 1, "trade_date": D1, "shares": 10, "price": 100,
+                                      "strategy": "long_term"})
+        finally:
+            mt.recompute_manual_results = original
+        self.assertEqual(before, (self.count("transactions"), self.count("strategy_assignment"), self.count("swing_campaign")))
+
     def test_review_names_the_opening_holding_and_counts_the_result_from_the_takeover(self):
         self.prices(2, {D3: 150, D4: 165})
         self.takeover()

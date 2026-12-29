@@ -396,6 +396,10 @@ def _row(number: int, row: Mapping[str, str], m: dict[str, Any], conn: sqlite3.C
             raise UniversalImportError(f"Depot {depot!r} ist unbekannt")
         if target[0] != portfolio_id:
             return "skipped", f"gehört zu Depot {target[1]}: mit diesem Depot gewählt erneut importieren", None
+    for role in ("fees", "taxes"):  # parse_number drops the sign; a refund must not turn into a payment (the canonical CSV refuses it as well)
+        raw = _CLEAN.sub("", get(role))
+        if raw.startswith("-") or raw.endswith("-") or (raw.startswith("(") and raw.endswith(")")):
+            raise UniversalImportError(f"{ROLES[role]} negativ ({get(role)}): Erstattungen werden nicht importiert, die Zeile bitte manuell erfassen")
     nums = {role: parse_number(get(role), m["number_styles"].get(role, "")) for role in NUMBER_ROLES}
     fees, taxes = nums["fees"] or 0.0, nums["taxes"] or 0.0
     currency = (get("currency") or m["currency"]).upper()

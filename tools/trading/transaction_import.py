@@ -1738,11 +1738,14 @@ def apply_import_plan(
     create_backup: bool = False,
     backup_path: str | Path | None = None,
     dry_run: bool = False,
+    before_commit: Optional[Callable[[sqlite3.Connection, list[int]], Any]] = None,
 ) -> dict[str, Any]:
     """Apply approved NEW rows (and opted-in NEW_HISTORICAL rows), then initialize strategies and campaigns - in one transaction.
 
     The caller must rebuild a fresh plan immediately before this call.  The token guards source-file, options and relevant
     transaction-state drift.  If nothing changes, the transaction is rolled back (no backup, no ``imports`` row).
+    ``before_commit(conn, inserted_transaction_ids)`` runs inside the same transaction just before the commit (only when something changed); its
+    result is returned as ``before_commit`` and an exception from it rolls everything back.
     """
     adapter, options = get_adapter(plan.adapter_name), plan.options
     include_historical = include_historical or options.include_historical
@@ -1936,7 +1939,10 @@ def apply_import_plan(
             inserted or removed or created or masterdata_updated or aliases_recorded or summary["strategy_assignments_created"] or phase["campaigns"]
             or any(report.get("applied") for report in reconciliation)
         )
+        finished = None
         if changed:
+            if before_commit is not None:
+                finished = before_commit(conn, inserted)
             if create_backup:
                 backup = _write_backup(conn, f"{adapter.name}-import", backup_path)
             now = datetime.now(timezone.utc).isoformat()
@@ -1965,7 +1971,7 @@ def apply_import_plan(
         "summary": summary, "created_securities": created, "strategy_assignments": phase["assignments"],
         "campaigns_created": phase["campaigns"], "campaign_reconciliation": reconciliation, "open_items": open_items,
         "masterdata_updated": masterdata_updated, "masterdata_conflicts": list(fresh.masterdata_conflicts), "identifier_aliases": list(fresh.identifier_aliases),
-        "identifier_aliases_recorded": aliases_recorded,
+        "identifier_aliases_recorded": aliases_recorded, "before_commit": finished,
     }
 
 

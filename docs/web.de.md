@@ -124,7 +124,7 @@ auf der Watchlist in Gesamt gesetzt wird, gilt für das Standard-Depot Main.
 - ☰ oben links klappt die Navigation auf eine Symbolleiste ein (Name als Tooltip) und wieder aus; der Inhalt nutzt dann die frei werdende Breite. Der Zustand gilt für diesen Browser (localStorage). In schmalen Fenstern blendet ☰ die Navigation wie bisher ein und aus.
 - Die Zeiträume und ihre Kennzahlen berechnet die Engine (Abschnitt 4); die Seite schneidet nur die Tageswerte für den Chart aus und zeigt Lücken als Unterbrechung der Linie.
 - Jede Seite ruft dasselbe Tool mit denselben Argumenten und demselben View-Modell auf wie früher die Desktop-GUI; Wortlaut, Reason-Code-Texte, Prüfungen und die Reihenfolge der Schreibschritte sind gleich.
-- Eine Importdatei wird im Einstellungsordner unter `web-import` abgelegt (die Tools lesen nur einen lokalen Pfad); sie ist nie Teil des Pakets oder des Runtime-Roots.
+- Eine Importdatei wird im Einstellungsordner unter `web-import` abgelegt (die Tools lesen nur einen lokalen Pfad); sie ist nie Teil des Pakets oder des Runtime-Roots und wird beim nächsten Hochladen gelöscht, wenn sie älter als ein Tag ist.
 - Der Chat baut den MCP-Server im Profil `read` im eigenen Prozess (ohne ihn zu starten) und gibt dem Modell dessen Tools: dieselben Namen, Beschreibungen, Schemas, kompakten Antworten und dieselbe Grenze von 40.000 Zeichen wie jedem MCP-Client.
 - „Neu berechnen“ lässt den Orchestrator sofort neu rechnen statt das bis zu 60 Sekunden alte Ergebnis zu zeigen.
 

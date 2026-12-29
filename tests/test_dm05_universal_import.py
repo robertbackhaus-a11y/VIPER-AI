@@ -96,7 +96,8 @@ class UniversalImportTest(unittest.TestCase):
                "2026-03-02,buy,XA0000000021,10,108.50,1085.00,1.00,1.085,1001.00,USD\n"
                "2026-03-03,buy,XA0000000021,10,108.50,,1.00,1.085,1001.00,USD\n"
                "2026-03-04,sell,XA0000000021,5,110.00,550.00,1.00,1.1,600.00,USD\n"
-               "2026-03-05,transferin,XA0000000021,3,100.00,,,,,EUR\n").encode()
+               "2026-03-05,transferin,XA0000000021,3,100.00,,,,,EUR\n"
+               "2026-03-06,sell,XA0000000021,1,100.00,100.00,-12.50,,,EUR\n").encode()
         rows = {r["row"]: r for r in self.normalize(raw)["rows"]}
         self.assertEqual(("EUR", "1000", "100"), (rows[2]["values"]["currency"], rows[2]["values"]["amount"], rows[2]["values"]["price"]))
         self.assertIn("Devisenkurs 1 EUR = 1.085 USD", rows[2]["values"]["notes"])
@@ -104,6 +105,8 @@ class UniversalImportTest(unittest.TestCase):
         self.assertEqual("error", rows[4]["status"])
         self.assertIn("Nettobetrag 600.00 passt nicht", rows[4]["message"])
         self.assertEqual("300", rows[5]["values"]["amount"])  # empty amount = shares x price, never 0
+        self.assertEqual("error", rows[6]["status"])  # a negative fee (refund) is refused, never booked as a positive fee
+        self.assertIn("negativ", rows[6]["message"])
 
     def test_rows_of_another_depot_are_left_and_unknown_securities_are_errors(self):
         raw = ("Datum;Art;Name;Stück;Kurs;Währung;Depot\n"

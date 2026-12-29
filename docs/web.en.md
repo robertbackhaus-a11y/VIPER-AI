@@ -124,7 +124,7 @@ Watchlist in Gesamt applies to the default depot Main.
 - ☰ at the top left collapses the navigation to a bar of icons (the name as tooltip) and expands it again; the content then uses the freed width. The state is kept per browser (localStorage). In narrow windows ☰ shows and hides the navigation as before.
 - The periods and their figures are computed by the engine (section 4); the page only cuts the daily values for the chart and shows gaps as a break in the line.
 - Every page calls the same tool with the same arguments and the same view model as the desktop GUI did; wording, reason code texts, checks and the order of the write steps are the same.
-- An import file is stored in the settings folder under `web-import` (the tools only read a local path); it is never part of the package or of the runtime root.
+- An import file is stored in the settings folder under `web-import` (the tools only read a local path); it is never part of the package or of the runtime root and is deleted at the next upload once it is older than one day.
 - The chat builds the MCP server in the profile `read` in its own process (without starting it) and gives the model its tools: the same names, descriptions, schemas, compact answers and the same limit of 40,000 characters as any MCP client.
 - "Neu berechnen" makes the orchestrator compute again at once instead of showing the result of up to 60 seconds ago.
 

@@ -127,7 +127,7 @@ Scenarios are simulations, not forecasts. They do not change holdings, transacti
 
 VIPER is useful without a language model. Its accounting, valuation, risk analysis and scenario calculations are implemented in Python.
 
-For deeper research, the built-in Intelligence workflow uses a local model through Ollama:
+For deeper research, the built-in Intelligence workflow uses a language model: local through Ollama or Basalt, or optionally OpenAI or Anthropic (chosen in the settings):
 
 1. Gather the security, market, fundamental and portfolio context.
 2. Check the available data and collect evidence.
@@ -163,7 +163,7 @@ The model is configurable. VIPER does not require Qwen4 or REAPER-AI.
 flowchart TD
     W["Local browser · FastAPI"] --> F["VIPER domain engine / tool facade"]
     M["External MCP client"] --> F
-    I["Intelligence · LangGraph / local Ollama"] --> F
+    I["Intelligence · LangGraph / Ollama, Basalt, OpenAI or Anthropic"] --> F
     F --> E["Accounting · research · valuation · risk · scenarios"]
     E --> D[("Local SQLite database")]
     E --> R["Discovery & market intelligence reports"]
@@ -178,7 +178,7 @@ flowchart TD
 | Domain engine | Python; deterministic calculations and decision rules |
 | Persistence | SQLite, local reports and configuration |
 | Web interface | FastAPI, HTML, CSS and vanilla JavaScript; ECharts and Lightweight Charts |
-| AI-assisted analysis | LangGraph and local Ollama |
+| AI-assisted analysis | LangGraph with local Ollama or Basalt, optionally OpenAI or Anthropic |
 | Integration | Model Context Protocol (MCP), local HTTP API and CLI |
 | Data maintenance | VIPER-owned task definitions, executed by the operating system scheduler |
 
@@ -213,7 +213,7 @@ Tasks are managed from VIPER's web interface or CLI. Windows uses Task Scheduler
 3. Start VIPER-AI from the Start menu or the optional desktop shortcut.
 4. Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) if your browser does not open automatically.
 
-The installer includes a private Python runtime and the packaged application. It also offers optional startup at logon. To use chat and Intelligence with a local model, install and start Ollama separately and select an available model in VIPER's settings.
+The installer includes a private Python runtime and the packaged application. It also offers optional startup at logon. To use chat and Intelligence with a local model, install and start Ollama or Basalt separately and select the provider and an available model in VIPER's settings. OpenAI and Anthropic are optional; their API keys are read only from the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), never stored in the settings, and questions and tool results then leave your computer.
 
 From PowerShell in the selected installation directory (the example uses the default):
 

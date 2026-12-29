@@ -4,7 +4,7 @@
 
 ## [1.11.0] - 2026-12-29
 
-Watchlist with price, valuation and risk instead of the momentum score, the language model provider as a setting, and the fixes of the v1.10.0 audit. No schema change, no new dependency.
+Watchlist with price, valuation and risk instead of the momentum score, the language model provider as a setting, and the fixes of the v1.10.0 audit. No schema change; the extra `web` gains the optional dependencies `openai` and `anthropic`.
 
 ### Added
 - Watchlist table rebuilt around price, valuation and risk (page **Watchlist**): name with symbol, "im Bestand" and a data-quality warning; price (unadjusted close, trading currency, price date); distance to the 52-week high; editable target entry price with its distance or "erreicht"; risk 1–100 (rank of the one-year volatility among the stocks of the whole watchlist, ETFs and fewer than 20 rated stocks without risk); P/E ("Verlust" for a loss); FCF yield; debt in years ("netto keine", "kein Überschuss", banks and insurers without). Default sort risk ascending, empty values last. Missing values are "—" with the reason in the tooltip. New read-only module `tools/trading/watchlist_metrics.py` (reuses `trading_analytics` and `valuation_metrics`; in the deploy manifest).

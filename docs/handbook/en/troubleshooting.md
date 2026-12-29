@@ -43,7 +43,7 @@ This chapter collects the most common problems across all pages. The chapters of
 
 | Symptom | Fix |
 |---|---|
-| "Ollama Fehler" | start Ollama |
+| "Ollama Fehler" (or Basalt, OpenAI, Anthropic) | start the model server or set the API key ([Settings](settings.md)) |
 | "Modell fehlt" (model missing) | choose an installed model in [Settings](settings.md) |
 | Timeout after 300 s | choose a smaller model or resume the analysis |
 

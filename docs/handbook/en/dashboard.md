@@ -15,7 +15,7 @@ The dashboard is the start page. At a glance it answers: What is the depot worth
 5. **Depot- und Kapitalentwicklung**: lines for market value and invested capital
 6. **Periods** 1M, 3M, 6M, 1J (1Y), 3J, 5J, MAX with the figures of the period
 7. **Allocation** with the tabs Position, Strategie and Sektoren
-8. **Status** of database and Ollama
+8. **Status** of database and language model (Ollama, Basalt, OpenAI or Anthropic)
 
 Further down: top/flop today, best and weakest positions, the positions table and the engine block:
 

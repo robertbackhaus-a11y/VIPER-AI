@@ -30,6 +30,9 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
 - Seit v1.10.0: Datenpflege ohne Parqet: Seite Kapital (Cash, Split, Broker-Abgleich), Anfangsbestand als `TRANSFERIN` mit Herkunft,
   tabellarische Mehrfacherfassung über `manual_transactions.create` und universeller CSV-Import (`universal_import`) auf das kanonische
   Schema; keine Schemaänderung, keine zweite Import- oder Buchungslogik (Abschnitt 4.3).
+- Seit v1.11.0: Watchlist-Tabelle mit Kurs, Bewertung und Risiko (`tools/trading/watchlist_metrics.py`, nur lesend; GUI-Aktion
+  `set_watchlist_target_entry` für den Wunschkurs) und KI-Anbieter als Einstellung (`viper_ai/shared/services/llm_client.py`: Ollama, Basalt,
+  OpenAI, Anthropic; API-Schlüssel nur aus der Umgebung). Keine Schemaänderung.
 
 ## 1. Architekturentscheidung
 

@@ -2,7 +2,7 @@
 
 ## Purpose and background
 
-VIPER-AI runs entirely on your computer. A small web server provides the interface in the browser (address `http://127.0.0.1:8765/`), and a local SQLite database stores depots, transactions, prices and analyses. An optional local language model (Ollama) is needed only for [Chat](chat.md) and [Intelligence](intelligence.md). Your data does not leave the computer; only the data tasks fetch public price, exchange-rate, news and fundamental data.
+VIPER-AI runs entirely on your computer. A small web server provides the interface in the browser (address `http://127.0.0.1:8765/`), and a local SQLite database stores depots, transactions, prices and analyses. An optional language model (local Ollama or Basalt, optionally OpenAI or Anthropic, see [Settings](settings.md)) is needed only for [Chat](chat.md) and [Intelligence](intelligence.md). With a local model your data does not leave the computer; only the data tasks fetch public price, exchange-rate, news and fundamental data.
 
 Principles that apply throughout:
 
@@ -79,8 +79,8 @@ The header of each page shows the valuation date, the market data date, the curr
 
 ## Reading the results
 
-- **Green status chips** mean: database reachable, Ollama reachable and model installed. Yellow "Modell fehlt" (model missing) means Ollama runs but the selected model is not installed.
-- **If Ollama is not reachable**, only chat and analyses are affected. Dashboard, portfolio, planner and all calculations keep working.
+- **Green status chips** mean: database reachable, language model reachable and model present. The chip carries the name of the chosen provider (Ollama, Basalt, OpenAI, Anthropic). Yellow "Modell fehlt" (model missing) means the provider runs but the selected model is not installed.
+- **If the language model is not reachable**, only chat and analyses are affected. Dashboard, portfolio, planner and all calculations keep working.
 - **Terms like SELL, TRIM or BUY** are engine actions: proposals of a simulation, not orders (see the [glossary](glossary.md)).
 
 ## Example
@@ -97,7 +97,7 @@ The [tasks](tasks.md) supply the data, [Import](import.md) and [Transactions](tr
 |---|---|---|
 | Browser shows "page not reachable" | Server not running | Start VIPER-AI from the Start menu |
 | "Datenbank Fehler" (database error) | Wrong path or file locked | Check the database path in [Settings](settings.md) |
-| "Ollama Fehler" | Ollama not started | Start Ollama; chat and analyses work only afterwards |
+| "Ollama Fehler" (or "Basalt Fehler" …) | model server not started or API key missing | start the server or set the key ([Settings](settings.md)); chat and analyses work only afterwards |
 | Values missing ("nicht verfügbar") | Prices or exchange rates stale | Check the market data and FX tasks ([Tasks](tasks.md)) |
 | Depot strategy page does not save | Migration missing | Run `Migrate-TradingDepotStrategy.py --write` (see above) |
 

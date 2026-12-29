@@ -2,7 +2,7 @@
 
 ## Purpose and background
 
-In the **chat** you ask questions in your own words, for example "Which positions in depot Wachstum are outside the strategy?" or "Why does the planner propose selling KBM?". The local language model (Ollama) answers them with the same read-only tools that VIPER-AI also offers external assistants through the MCP interface: portfolio, orchestrator and planner, watchlist, sectors, fundamentals, analyses, depot strategy and more. The chat **cannot write anything**: no transaction, no strategy, no order.
+In the **chat** you ask questions in your own words, for example "Which positions in depot Wachstum are outside the strategy?" or "Why does the planner propose selling KBM?". The language model (local Ollama or Basalt, optionally OpenAI or Anthropic, see [Settings](settings.md)) answers them with the same read-only tools that VIPER-AI also offers external assistants through the MCP interface: portfolio, orchestrator and planner, watchlist, sectors, fundamentals, analyses, depot strategy and more. The chat **cannot write anything**: no transaction, no strategy, no order.
 
 The [depot strategy](depot-strategy.md) of the selected depot is part of the context; with the tool `get_depot_strategy` the model retrieves goal, horizon, principles, corridors and limits of each depot.
 

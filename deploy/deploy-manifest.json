@@ -62,6 +62,7 @@
         "depot_strategy.py",
         "discovery_report.py",
         "effective_exposure.py",
+        "engine_i18n.py",
         "entry_sizing.py",
         "etf_holdings.py",
         "etf_lookthrough.py",

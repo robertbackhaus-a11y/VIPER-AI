@@ -30,11 +30,13 @@ from fastapi.staticfiles import StaticFiles
 from .deps import llm_client
 from .deps import portfolio as vm_portfolio
 from .deps import risk as vm_risk
+from .deps import i18n
 from .deps import settings as settings_mod
 from . import pages, reasoning
 from .chat import ChatSession
 from .engine import PORTFOLIO, Engine, ToolNotAllowed
 from .views import jsonable
+from viper_ai.shared.i18n import T
 
 STATIC = Path(__file__).resolve().parent / "static"
 # The user handbook (docs/handbook of the repository; viper_ai/handbook in an installation): the same Markdown files in both places.
@@ -67,8 +69,7 @@ def private_files_warning(state) -> list[str]:
     missing = sorted(p.name for p in root_universe.glob("*_local.json") if not (paths.private_universe_dir() / p.name).is_file())
     if not missing:
         return []
-    return [f"Repository-Checkout: private Dateien werden aus {paths.private_universe_dir()} gelesen; dort fehlen {', '.join(missing)} "
-            f"(vorhanden in {root_universe}). ETF- und Sektorwerte entsprechen nicht der Installation."]
+    return [T("Repository-Checkout: private Dateien werden aus {0} gelesen; dort fehlen {1} (vorhanden in {2}). ETF- und Sektorwerte entsprechen nicht der Installation.", paths.private_universe_dir(), ', '.join(missing), root_universe)]
 
 
 def dumps(obj: Any) -> str:
@@ -84,6 +85,7 @@ class State:
         self.settings_path = settings_path
         loaded = settings_mod.load_settings(settings_path)
         self.settings, self.warnings = loaded.settings, list(loaded.warnings)
+        i18n.set_language(self.settings.language)
         self.engine = Engine(db_path or self.settings.trading_db_path)
         self._orchestrator: dict[Any, tuple[float, Any]] = {}  # per portfolio context
         self.task_watches: dict = {}  # scheduled tasks started from the Tasks page, followed until the scheduler reports their end
@@ -120,10 +122,10 @@ async def ollama_status(settings) -> dict:
         result = await asyncio.wait_for(asyncio.to_thread(llm_client.check, settings, OLLAMA_STATUS_TIMEOUT_S),
                                         OLLAMA_STATUS_TIMEOUT_S * 2)
     except asyncio.TimeoutError:
-        result = ollama_client.OllamaStatus(False, error="keine Antwort")
+        result = ollama_client.OllamaStatus(False, error=T("keine Antwort"))
     name = llm_client.model(settings)
     model = result.reachable and result.has_model(name)
-    error = result.error if not result.reachable else "" if model else f"Modell {name} nicht vorhanden"
+    error = result.error if not result.reachable else "" if model else T("Modell {0} nicht vorhanden", name)
     return {"ok": bool(model), "reachable": result.reachable, "version": result.version, "model": name, "error": error,
             "provider": llm_client.provider(settings), "label": llm_client.label(settings)}
 
@@ -188,7 +190,7 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
     async def missing(_request: Request, exc: FileNotFoundError):
         if exc.errno is not None:  # raised by the operating system (open, stat, ...): its text names an internal path, so it goes to the log only
             LOG.warning("file not found: %s", exc)
-            return JSONResponse({"ok": False, "error": "NOT_FOUND", "message": "Eine benötigte Datei fehlt (Details in web.log)"}, status_code=503)
+            return JSONResponse({"ok": False, "error": "NOT_FOUND", "message": T("Eine benötigte Datei fehlt (Details in web.log)")}, status_code=503)
         return JSONResponse({"ok": False, "error": "NOT_FOUND", "message": str(exc)}, status_code=503)  # VIPER's own message, e.g. the missing database
 
     # -- status ---------------------------------------------------------------------------------------------------------------------
@@ -219,7 +221,7 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         try:
             scope = state.engine.module("portfolio_scope")
             return {"available": scope.available(conn), "portfolios": scope.list_portfolios(conn), "current": PORTFOLIO.get(),
-                    "total_label": scope.TOTAL_LABEL}
+                    "total_label": T(scope.TOTAL_LABEL)}
         finally:
             conn.close()
 
@@ -443,6 +445,12 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         s = state.settings
         return {"busy": state.chat.busy, "model": llm_client.model(s), "think": s.think_enabled, "turns": sum(1 for m in state.chat.history if m.get("role") == "user"),
                 "last_error": state.chat.last_error}
+
+    @app.get("/api/i18n")
+    async def texts():
+        """The language of the settings and, for English, the table German -> English; read once by every page load (``i18n.js``)."""
+        language = i18n.language()
+        return {"language": language, "texts": i18n.english() if language == "en" else {}}
 
     # -- page -------------------------------------------------------------------------------------------------------------------------
     @app.get("/")

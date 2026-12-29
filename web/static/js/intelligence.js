@@ -7,28 +7,28 @@
 // Presentation only: evidence ids and engine field names are translated into labels, the ids stay available in the details. Polling
 // updates the page in place (open details, scroll position and the start form survive); running times tick in the browser.
 
-import { DASH, cell, day, el, eur, get, kv, num, panel, pct, post, read } from "./core.js";
+import { cell, DASH, day, el, eur, get, kv, LOCALE, num, panel, pct, post, read, T } from "./core.js";
 
 let poll = null;
 let tick = null;
-const ACTION_TEXT = { HOLD: "Halten", ADD: "Aufstocken", TRIM: "Reduzieren", SELL: "Verkaufen", WATCH: "Beobachten", BUY: "Kaufen", NO_ACTION: "Keine Aktion" };
-const STATUS_TEXT = { RUNNING: "läuft", DONE: "fertig", INSUFFICIENT_DATA: "Daten unzureichend", FAILED: "fehlgeschlagen" };
-const CONF_TEXT = { low: "niedrig", medium: "mittel", high: "hoch" };
-const KIND_TEXT = { deterministic: "deterministisch", llm: "Modell" };
-const DQ_TEXT = { SUFFICIENT: "ausreichend", LIMITED: "eingeschränkt", INSUFFICIENT: "unzureichend" };
+const ACTION_TEXT = { HOLD: T("Halten"), ADD: T("Aufstocken"), TRIM: T("Reduzieren"), SELL: T("Verkaufen"), WATCH: T("Beobachten"), BUY: T("Kaufen"), NO_ACTION: T("Keine Aktion") };
+const STATUS_TEXT = { RUNNING: T("läuft"), DONE: T("fertig"), INSUFFICIENT_DATA: T("Daten unzureichend"), FAILED: T("fehlgeschlagen") };
+const CONF_TEXT = { low: T("niedrig"), medium: T("mittel"), high: T("hoch") };
+const KIND_TEXT = { deterministic: T("deterministisch"), llm: T("Modell") };
+const DQ_TEXT = { SUFFICIENT: T("ausreichend"), LIMITED: T("eingeschränkt"), INSUFFICIENT: T("unzureichend") };
 const actionText = (a) => (a ? `${ACTION_TEXT[a] || a} (${a})` : DASH);
 
 // Labels of the engine fields and evidence ids (the keys and values themselves are unchanged).
 const METRIC = {
-  current_price: "Aktueller Kurs", perf_1m_pct: "Performance 1 Monat", perf_3m_pct: "Performance 3 Monate", perf_6m_pct: "Performance 6 Monate",
-  dist_sma50_pct: "Abstand SMA 50", dist_sma200_pct: "Abstand SMA 200", rsi14: "RSI 14", drawdown_52w_pct: "Drawdown 52 Wochen",
-  volatility_60d_annualized_pct: "Volatilität 60 Tage", momentum_score: "Momentum Score", data_points: "Datenpunkte",
+  current_price: T("Aktueller Kurs"), perf_1m_pct: T("Performance 1 Monat"), perf_3m_pct: T("Performance 3 Monate"), perf_6m_pct: T("Performance 6 Monate"),
+  dist_sma50_pct: T("Abstand SMA 50"), dist_sma200_pct: T("Abstand SMA 200"), rsi14: T("RSI 14"), drawdown_52w_pct: T("Drawdown 52 Wochen"),
+  volatility_60d_annualized_pct: T("Volatilität 60 Tage"), momentum_score: T("Momentum Score"), data_points: T("Datenpunkte"),
 };
 const FUNDAMENTAL = {
-  period_end: "Periodenende", period_type: "Periodenart", currency: "Berichtswährung", revenue_yoy_growth_pct: "Umsatzwachstum YoY",
-  net_income_yoy_growth_pct: "Gewinnwachstum YoY", operating_margin_pct: "Operative Marge", fcf_margin_pct: "FCF-Marge",
+  period_end: T("Periodenende"), period_type: T("Periodenart"), currency: T("Berichtswährung"), revenue_yoy_growth_pct: T("Umsatzwachstum YoY"),
+  net_income_yoy_growth_pct: T("Gewinnwachstum YoY"), operating_margin_pct: T("Operative Marge"), fcf_margin_pct: T("FCF-Marge"),
 };
-const AREA = { technical: "Kursdaten", fundamental: "Fundamentaldaten", valuation: "Bewertungsdaten", event_risk: "Ereignisrisiko", risk: "Risikodaten", position: "Positionsdaten" };
+const AREA = { technical: T("Kursdaten"), fundamental: T("Fundamentaldaten"), valuation: T("Bewertungsdaten"), event_risk: T("Ereignisrisiko"), risk: T("Risikodaten"), position: "Positionsdaten" };
 
 export async function render(target, arg, name) {
   clearTimeout(poll);
@@ -40,18 +40,18 @@ export async function render(target, arg, name) {
 // The risk cockpit itself lives on its own page (#/risk); the overview only carries its headline figures so a thesis discussion has the
 // portfolio risk context at hand. Nothing is recomputed here: every value comes from /api/views/risk.
 function riskPanel(risk) {
-  if (!risk || !risk.available) return panel("Risiko & Szenarien", el("p", { class: "muted" }, "Risikokontext nicht verfügbar."));
+  if (!risk || !risk.available) return panel(T("Risiko & Szenarien"), el("p", { class: "muted" }, T("Risikokontext nicht verfügbar.")));
   const kpis = (risk.kpis || []).slice(0, 6);
   const contributions = risk.risk_contributions || { headers: [], rows: [] };
   const rows = contributions.rows || [];
-  return panel("Risiko & Szenarien", el("div", {},
-    el("div", { class: "muted small" }, `${risk.scope} · Stand ${risk.as_of} · Simulation, keine Prognose`),
+  return panel(T("Risiko & Szenarien"), el("div", {},
+    el("div", { class: "muted small" }, T("{0} · Stand {1} · Simulation, keine Prognose", risk.scope, risk.as_of)),
     kpis.length ? el("div", { class: "grid cols-3", style: "margin-top:8px" }, kpis.map((k) => el("div", { class: "note" },
       el("div", { class: "small muted" }, k.label), el("div", {}, k.value), k.sub ? el("div", { class: "small muted" }, k.sub) : ""))) : "",
     rows.length ? el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", {},
       el("thead", {}, el("tr", {}, (contributions.headers || []).slice(0, 4).map((h) => el("th", {}, h)))),
       el("tbody", {}, rows.slice(0, 5).map((r) => el("tr", {}, r.slice(0, 4).map((c) => el("td", {}, c))))))) : "",
-    el("p", { class: "small" }, el("a", { href: "#/risk" }, "Risiko & Szenarien öffnen"))));
+    el("p", { class: "small" }, el("a", { href: "#/risk" }, T("Risiko & Szenarien öffnen")))));
 }
 
 // -- time ------------------------------------------------------------------------------------------------------------------------------
@@ -63,9 +63,10 @@ export function duration(millis) {
   if (s < 60) return `${s} s`;
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} min`;
 }
-const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : DASH);
-const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : DASH);
-const stamp = (iso) => (iso ? `${new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })} ${hm(iso)}` : DASH);
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }) : DASH);
+const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : DASH);
+const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const stamp = (iso) => (iso ? `${day(localDay(new Date(iso)))} ${hm(iso)}` : DASH);
 // A live duration: the text is refreshed every second by the browser (no request).
 const since = (iso) => el("span", { "data-since": iso }, duration(Date.now() - ms(iso)));
 function startTick() {
@@ -80,9 +81,9 @@ const errorText = (e) => String(e || "").replace(/^OllamaError:\s*/, "");
 const cancelled = (c) => c.status === "FAILED" && /Analyse abgebrochen/.test(c.error || "");
 
 function statusBadge(c) {
-  if (c.interrupted) return el("span", { class: "badge warn" }, "unterbrochen");
-  if (c.status === "RUNNING") return el("span", { class: "badge warn" }, el("span", { class: "pulse" }), "läuft");
-  if (cancelled(c)) return el("span", { class: "badge warn" }, "abgebrochen");
+  if (c.interrupted) return el("span", { class: "badge warn" }, T("unterbrochen"));
+  if (c.status === "RUNNING") return el("span", { class: "badge warn" }, el("span", { class: "pulse" }), T("läuft"));
+  if (cancelled(c)) return el("span", { class: "badge warn" }, T("abgebrochen"));
   const cls = { DONE: "ok", FAILED: "bad", INSUFFICIENT_DATA: "warn" }[c.status] || "";
   return el("span", { class: `badge ${cls}`, "data-tip": c.error ? errorText(c.error) : null }, STATUS_TEXT[c.status] || c.status);
 }
@@ -91,15 +92,15 @@ const caseDuration = (c) => (c.status === "RUNNING" ? (c.interrupted ? DASH : si
 // -- overview --------------------------------------------------------------------------------------------------------------------------
 async function overview(target) {
   const [data, securities, events, risk] = await Promise.all([get("/api/intelligence"), get("/api/intelligence/securities"), read("get_market_intelligence", { limit: 12 }).catch(() => null), get("/api/views/risk").catch(() => null)]);
-  const head = el("div", { class: "head" }, el("div", {}, el("h1", {}, "Intelligence"),
-    el("div", { class: "muted small" }, "Investmentthesen der VIPER-Analyse (LangGraph): Zahlen aus der Engine, Abwägung durch das lokale Modell. Ein Vorschlag ist keine Order."),
-    data.portfolio ? el("div", { class: "muted small" }, `Depot-Kontext: ${data.portfolio.name} – Position und Risiko einer neuen Analyse beziehen sich darauf; die Thesen unten sind die dieses Kontexts.`) : ""));
+  const head = el("div", { class: "head" }, el("div", {}, el("h1", {}, T("Intelligence")),
+    el("div", { class: "muted small" }, T("Investmentthesen der VIPER-Analyse (LangGraph): Zahlen aus der Engine, Abwägung durch das lokale Modell. Ein Vorschlag ist keine Order.")),
+    data.portfolio ? el("div", { class: "muted small" }, T("Depot-Kontext: {0} – Position und Risiko einer neuen Analyse beziehen sich darauf; die Thesen unten sind die dieses Kontexts.", data.portfolio.name)) : ""));
   if (!data.available) {
     target.replaceChildren(head, el("div", { class: "note warning" }, data.message));
     return;
   }
-  const select = el("select", {}, securities.map((s) => el("option", { value: s.id }, `${s.symbol || s.id} – ${s.name}${s.held ? " (gehalten)" : ""}`)));
-  const question = el("input", { placeholder: "Frage (optional), z. B. Ist die These nach den Quartalszahlen noch intakt?", style: "min-width:380px;flex:1" });
+  const select = el("select", {}, securities.map((s) => el("option", { value: s.id }, `${s.symbol || s.id} – ${s.name}${s.held ? T(" (gehalten)") : ""}`)));
+  const question = el("input", { placeholder: T("Frage (optional), z. B. Ist die These nach den Quartalszahlen noch intakt?"), style: "min-width:380px;flex:1" });
   const message = el("div");
   const thesesBox = el("div"), processesBox = el("div");
   const start = async (body) => {
@@ -114,24 +115,24 @@ async function overview(target) {
   // Only the two tables are refreshed while an analysis runs; the start form keeps its selection and text.
   const fill = (d) => {
     thesesBox.replaceChildren(d.theses.length ? el("div", { class: "table-wrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["Wertpapier", "Vorschlag", "Engine", "Entscheidungskonfidenz", "Datenstand", "Gültig bis", "Stand", ""].map((h) => el("th", {}, h)))),
+      el("thead", {}, el("tr", {}, [T("Wertpapier"), T("Vorschlag"), T("Engine"), T("Entscheidungskonfidenz"), T("Datenstand"), T("Gültig bis"), T("Stand"), ""].map((h) => el("th", {}, h)))),
       el("tbody", {}, d.theses.map((c) => el("tr", { class: c.stale.length ? "warning" : "" },
         el("td", {}, el("a", { href: `#/analysis/${c.id}` }, c.symbol || c.security_id), el("span", { class: "muted" }, ` ${c.name || ""}`)),
         el("td", {}, c.status === "DONE" ? actionText(c.action) : statusBadge(c)),
         el("td", { class: c.action && c.engine_action && c.action !== c.engine_action ? "down" : "" }, actionText(c.engine_action)),
         el("td", {}, CONF_TEXT[c.confidence] || DASH),
         el("td", {}, day(c.data_as_of)), el("td", {}, day(c.valid_until)),
-        el("td", { class: "wrap" }, c.stale.length ? `Neubewertung: ${c.stale.join(", ")}` : "aktuell"),
-        el("td", {}, el("button", { onclick: () => start({ security_id: c.security_id, question: c.question, supersedes_id: c.id, trigger: "reevaluation" }) }, "Neu bewerten"))))))) :
-      el("p", { class: "muted" }, "Noch keine Analyse. Wertpapier wählen und „Analyse starten“."));
+        el("td", { class: "wrap" }, c.stale.length ? T("Neubewertung: {0}", c.stale.join(", ")) : T("aktuell")),
+        el("td", {}, el("button", { onclick: () => start({ security_id: c.security_id, question: c.question, supersedes_id: c.id, trigger: "reevaluation" }) }, T("Neu bewerten")))))))) :
+      el("p", { class: "muted" }, T("Noch keine Analyse. Wertpapier wählen und „Analyse starten“.")));
     processesBox.replaceChildren(d.cases.length ? el("div", { class: "table-wrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["Nr.", "Wertpapier", "Depot", "Status", "Auslöser", "Gestartet", "Beendet", "Dauer", "Vorschlag", ""].map((h) => el("th", {}, h)))),
+      el("thead", {}, el("tr", {}, [T("Nr."), T("Wertpapier"), T("Depot"), T("Status"), T("Auslöser"), T("Gestartet"), T("Beendet"), T("Dauer"), T("Vorschlag"), ""].map((h) => el("th", {}, h)))),
       el("tbody", {}, d.cases.map((c) => el("tr", { class: "click", onclick: () => { location.hash = `#/analysis/${c.id}`; } },
-        el("td", {}, `#${c.id}`), el("td", {}, c.symbol || c.security_id), el("td", {}, c.portfolio_name || "Gesamt"), el("td", {}, statusBadge(c)), el("td", {}, c.trigger === "reevaluation" ? "Neubewertung" : "manuell"),
+        el("td", {}, `#${c.id}`), el("td", {}, c.symbol || c.security_id), el("td", {}, c.portfolio_name || T("Gesamt")), el("td", {}, statusBadge(c)), el("td", {}, c.trigger === "reevaluation" ? T("Neubewertung") : T("manuell")),
         el("td", {}, stamp(c.created_at)), el("td", {}, c.finished_at ? stamp(c.finished_at) : DASH), el("td", {}, caseDuration(c)),
         el("td", {}, actionText(c.action)),
-        el("td", {}, c.interrupted || c.status === "FAILED" ? el("button", { onclick: async (e) => { e.stopPropagation(); await post(`/api/intelligence/cases/${c.id}/resume`); refresh(); } }, "Fortsetzen") : "")))))) :
-      el("p", { class: "muted" }, "Keine Analysen."));
+        el("td", {}, c.interrupted || c.status === "FAILED" ? el("button", { onclick: async (e) => { e.stopPropagation(); await post(`/api/intelligence/cases/${c.id}/resume`); refresh(); } }, T("Fortsetzen")) : "")))))) :
+      el("p", { class: "muted" }, T("Keine Analysen.")));
   };
   const refresh = async () => {
     clearTimeout(poll);
@@ -145,17 +146,17 @@ async function overview(target) {
 
   const eventList = events && Array.isArray(events.events) ? el("div", {}, events.events.map((e) => el("div", { class: "note", style: `border-color:${e.importance === "HIGH" ? "#a63d40" : e.importance === "MEDIUM" ? "#91601c" : "#d5d2cb"}` },
     el("div", { class: "small muted" }, `${(e.published_at || "").replace("T", " ")} · ${e.category} · ${e.importance}${(e.affected_symbols || []).length ? " · " + e.affected_symbols.join(", ") : ""}`), e.headline))) :
-    el("p", { class: "muted" }, "Market-Intelligence-Report nicht verfügbar");
+    el("p", { class: "muted" }, T("Market-Intelligence-Report nicht verfügbar"));
 
   fill(data);
   target.replaceChildren(head, message,
     riskPanel(risk),
-    panel("Analyse starten", el("div", { class: "head" }, select, question, el("button", { class: "primary", onclick: () => start({ security_id: Number(select.value), question: question.value }) }, "Analyse starten")),
-      el("p", { class: "muted small" }, "Die Analyse läuft im Hintergrund (Beobachten → Analyse → These/Gegenthese → Belegprüfung → Risiko → Vorschlag → Prüfung) und wird gespeichert.")),
+    panel(T("Analyse starten"), el("div", { class: "head" }, select, question, el("button", { class: "primary", onclick: () => start({ security_id: Number(select.value), question: question.value }) }, T("Analyse starten"))),
+      el("p", { class: "muted small" }, T("Die Analyse läuft im Hintergrund (Beobachten → Analyse → These/Gegenthese → Belegprüfung → Risiko → Vorschlag → Prüfung) und wird gespeichert."))),
     el("div", { class: "grid cols-3", style: "margin-top:16px" },
-      el("div", { class: "span-2" }, panel("Aktive Investmentthesen", thesesBox)),
-      panel(`Letzte Ereignisse${events && events.freshness ? ` (Stand ${day(events.freshness.evaluation_as_of)})` : ""}`, eventList),
-      el("div", { class: "span-2" }, panel("Analysen und Prozesse", processesBox))));
+      el("div", { class: "span-2" }, panel(T("Aktive Investmentthesen"), thesesBox)),
+      panel(T("Letzte Ereignisse{0}", events && events.freshness ? T(" (Stand {0})", day(events.freshness.evaluation_as_of)) : ""), eventList),
+      el("div", { class: "span-2" }, panel(T("Analysen und Prozesse"), processesBox))));
   startTick();
   if (data.running.length) poll = setTimeout(refresh, 3000);
 }
@@ -174,16 +175,16 @@ function evidenceLabel(id, catalogue) {
   const [kind, key] = split(id);
   if (kind === "metric") return METRIC[key] || key;
   if (kind === "fundamental") return FUNDAMENTAL[key] || key;
-  if (kind === "engine") return "Engine-Aktion";
-  if (kind === "portfolio") return { position: "Depotposition", sector: "Sektor", cluster: "Korrelationscluster", company: "Firmenanteil" }[key] || "Portfolio";
+  if (kind === "engine") return T("Engine-Aktion");
+  if (kind === "portfolio") return { position: "Depotposition", sector: T("Sektor"), cluster: T("Korrelationscluster"), company: T("Firmenanteil") }[key] || T("Portfolio");
   const date = /^\d{4}-\d{2}-\d{2}/.exec(catalogue[id] || "");
   const when = date ? ` ${date[0].slice(8, 10)}.${date[0].slice(5, 7)}.` : "";
-  return (kind === "news" ? "Meldung" : kind === "event" ? "Ereignis" : id) + when;
+  return (kind === "news" ? T("Meldung") : kind === "event" ? T("Ereignis") : id) + when;
 }
-const SOURCE = { metric: "Engine (Kennzahl)", fundamental: "Engine (Fundamentaldaten)", engine: "Engine", portfolio: "Portfolio (Engine)", news: "Meldung", event: "Unternehmensereignis" };
+const SOURCE = { metric: T("Engine (Kennzahl)"), fundamental: T("Engine (Fundamentaldaten)"), engine: T("Engine"), portfolio: T("Portfolio (Engine)"), news: T("Meldung"), event: T("Unternehmensereignis") };
 function evidenceValue(id, catalogue) {
   const text = catalogue[id];
-  if (text === undefined) return "unbekannter Beleg";
+  if (text === undefined) return T("unbekannter Beleg");
   const [kind] = split(id);
   if (kind === "metric" || kind === "fundamental") {
     const value = text.slice(text.indexOf(" = ") + 3);
@@ -197,10 +198,10 @@ function refChip(ids, catalogue) {
   const labels = [...new Set(unique.map((id) => evidenceLabel(id, catalogue)))];
   const news = unique.filter((id) => split(id)[0] === "news").length;
   const unknown = unique.some((id) => catalogue[id] === undefined);
-  const title = news > 1 && news === unique.length ? `${news} Meldungen` : labels.length <= 2 ? labels.join(" · ") : `${labels[0]} · ${labels[1]} +${labels.length - 2}`;
+  const title = news > 1 && news === unique.length ? T("{0} Meldungen", news) : labels.length <= 2 ? labels.join(" · ") : `${labels[0]} · ${labels[1]} +${labels.length - 2}`;
   return el("details", { class: `ref${unknown ? " unknown" : ""}` }, el("summary", {}, title),
     el("div", { class: "ref-box" }, unique.map((id) => el("div", { class: "ref-item" }, el("div", { class: "ref-label" }, evidenceLabel(id, catalogue)),
-      kv([["ID", id], ["Wert", evidenceValue(id, catalogue)], ["Quelle", SOURCE[split(id)[0]] || DASH]])))));
+      kv([["ID", id], [T("Wert"), evidenceValue(id, catalogue)], [T("Quelle"), SOURCE[split(id)[0]] || DASH]])))));
 }
 // Text of the model with its evidence ids replaced by reference chips.
 function richText(text, catalogue) {
@@ -225,36 +226,36 @@ function prose(text, catalogue, limit = 4) {
     rest = sentences.length > limit ? [sentences.slice(limit).join(" ")] : [];
   }
   const ps = (list) => list.map((p) => el("p", {}, richText(p, catalogue)));
-  return el("div", { class: "prose" }, ps(shown), rest.length ? el("details", { class: "more" }, el("summary", {}, "weiterlesen"), ps(rest)) : null);
+  return el("div", { class: "prose" }, ps(shown), rest.length ? el("details", { class: "more" }, el("summary", {}, T("weiterlesen")), ps(rest)) : null);
 }
 function evidenceToggle(title, items, catalogue) {
-  if (!items || !items.length) return el("p", { class: "muted small" }, `${title}: keine`);
-  return el("details", { class: "more" }, el("summary", {}, `${title} (${items.length}) · Belege anzeigen`),
+  if (!items || !items.length) return el("p", { class: "muted small" }, T("{0}: keine", title));
+  return el("details", { class: "more" }, el("summary", {}, T("{0} ({1}) · Belege anzeigen", title, items.length)),
     el("ul", { class: "evidence" }, items.map((i) => el("li", {}, richText(i.note || DASH, catalogue), " ", i.evidence.length ? refChip(i.evidence, catalogue) : null))));
 }
 // The data gaps of the engine ("fundamental: latest period missing free_cash_flow, ...") as readable sentences; one gap can give several.
-const FIELD = { revenue: "Umsatz", net_income: "Nettogewinn", operating_cash_flow: "Operating Cash Flow", free_cash_flow: "Free Cash Flow", cash: "Liquidität" };
-const SOURCE_ROWS = { estimates: "Schätzungen", ratings: "Ratings", price_targets: "Kursziele", events: "Ereignisse", news: "Meldungen" };
-const MULTIPLE = { pe_ttm: "KGV", ps_ttm: "KUV", pb: "KBV", ev_revenue: "EV/Umsatz", ev_ebitda: "EV/EBITDA", p_fcf: "P/FCF", fcf_yield_pct: "FCF-Rendite",
-  market_cap: "Marktkapitalisierung", currency: "Multiples (Kurs- und Bilanzwährung verschieden)",
-  fx: "Multiples (kein passender FX-Kurs zum Stichtag)" };
-const listing = (items) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} und ${items[items.length - 1]}` : items[0]);
+const FIELD = { revenue: T("Umsatz"), net_income: T("Nettogewinn"), operating_cash_flow: T("Operating Cash Flow"), free_cash_flow: T("Free Cash Flow"), cash: T("Liquidität") };
+const SOURCE_ROWS = { estimates: T("Schätzungen"), ratings: T("Ratings"), price_targets: T("Kursziele"), events: T("Ereignisse"), news: T("Meldungen") };
+const MULTIPLE = { pe_ttm: "KGV", ps_ttm: "KUV", pb: "KBV", ev_revenue: T("EV/Umsatz"), ev_ebitda: T("EV/EBITDA"), p_fcf: T("P/FCF"), fcf_yield_pct: T("FCF-Rendite"),
+  market_cap: T("Marktkapitalisierung"), currency: T("Multiples (Kurs- und Bilanzwährung verschieden)"),
+  fx: T("Multiples (kein passender FX-Kurs zum Stichtag)") };
+const listing = (items) => (items.length > 1 ? T("{0} und {1}", items.slice(0, -1).join(", "), items[items.length - 1]) : items[0]);
 // The automatic fundamentals completion (fundamentals_completion.py): "completion shares_outstanding=research [sec=not_mapped, ir=checked_missing, research=job_open #3]".
-const COMPLETION_GAP = { shares_outstanding: "Shares Outstanding", revenue: "Umsatz", net_income: "Nettogewinn", total_equity: "Eigenkapital", cash: "Liquidität",
-  total_debt: "Finanzschulden", ebitda: "EBITDA", operating_cash_flow: "Operating Cash Flow", free_cash_flow: "CapEx/Free Cash Flow",
-  period: "Benötigte Berichtsperiode", fx: "Wechselkurs", adr_ratio: "ADR-Verhältnis", implausible: "Plausibler Wert (gespeicherter Wert unplausibel)" };
-const COMPLETION_STEP = { sec: "SEC", ir: "IR", research: "Research", valuation: "Valuation" };
-const COMPLETION_RESULT = { not_mapped: "keine Zuordnung", no_parser: "kein Parser", checked_missing: "geprüft, nicht vorhanden", no_data: "keine verwertbaren Daten", found: "gefunden",
-  failed: "fehlgeschlagen", not_run: "nicht gelaufen", job_open: "angefordert", answer_applied: "Ergebnis übernommen", not_available: "nicht verfügbar",
-  answer_invalid: "Antwort fehlerhaft", not_applicable: "nicht zuständig", not_needed: "nicht nötig", refreshed: "aktualisiert" };
-const COMPLETION_STATUS = { research: "Nachzug läuft", unavailable: "bleibt echte Lücke" };
+const COMPLETION_GAP = { shares_outstanding: T("Shares Outstanding"), revenue: T("Umsatz"), net_income: T("Nettogewinn"), total_equity: T("Eigenkapital"), cash: T("Liquidität"),
+  total_debt: T("Finanzschulden"), ebitda: "EBITDA", operating_cash_flow: T("Operating Cash Flow"), free_cash_flow: T("CapEx/Free Cash Flow"),
+  period: T("Benötigte Berichtsperiode"), fx: T("Wechselkurs"), adr_ratio: T("ADR-Verhältnis"), implausible: T("Plausibler Wert (gespeicherter Wert unplausibel)") };
+const COMPLETION_STEP = { sec: "SEC", ir: "IR", research: T("Research"), valuation: T("Valuation") };
+const COMPLETION_RESULT = { not_mapped: T("keine Zuordnung"), no_parser: T("kein Parser"), checked_missing: T("geprüft, nicht vorhanden"), no_data: T("keine verwertbaren Daten"), found: T("gefunden"),
+  failed: T("fehlgeschlagen"), not_run: T("nicht gelaufen"), job_open: T("angefordert"), answer_applied: T("Ergebnis übernommen"), not_available: T("nicht verfügbar"),
+  answer_invalid: T("Antwort fehlerhaft"), not_applicable: T("nicht zuständig"), not_needed: T("nicht nötig"), refreshed: T("aktualisiert") };
+const COMPLETION_STATUS = { research: T("Nachzug läuft"), unavailable: T("bleibt echte Lücke") };
 function completionText(gap, status, steps) {
   const trail = steps.split(", ").filter(Boolean).map((s) => {
     const [step, result] = s.split("=");
     const [code, job] = String(result || "").split(" ");
     return `${COMPLETION_STEP[step] || step} ${COMPLETION_RESULT[code] || code}${job ? ` (${job.replace("#", "Auftrag #")})` : ""}`;
   });
-  return `${COMPLETION_GAP[gap] || gap} fehlt → ${trail.join(" → ")} → ${COMPLETION_STATUS[status] || status}`;
+  return T("{0} fehlt → {1} → {2}", COMPLETION_GAP[gap] || gap, trail.join(" → "), COMPLETION_STATUS[status] || status);
 }
 function gapTexts(gap) {
   const [area, ...restParts] = String(gap).split(": ");
@@ -262,25 +263,25 @@ function gapTexts(gap) {
   const name = AREA[area] || area;
   const out = [];
   const fields = [...rest.matchAll(/latest period missing (\w+)/g)].map((m) => FIELD[m[1]] || m[1]);
-  if (fields.length) out.push(`${name} unvollständig: ${listing(fields)} der letzten Periode ${fields.length > 1 ? "fehlen" : "fehlt"}`);
-  if (/FUNDAMENTALS_PUBLICATION_DATE_UNVERIFIED/.test(rest)) out.push("Publikationsdatum der Fundamentaldaten konnte nicht verifiziert werden (Filing Date fehlt)");
+  if (fields.length) out.push(T("{0} unvollständig: {1} der letzten Periode {2}", name, listing(fields), fields.length > 1 ? T("fehlen") : T("fehlt")));
+  if (/FUNDAMENTALS_PUBLICATION_DATE_UNVERIFIED/.test(rest)) out.push(T("Publikationsdatum der Fundamentaldaten konnte nicht verifiziert werden (Filing Date fehlt)"));
   const multiples = [...rest.matchAll(/(?:^|, )(pe_ttm|ps_ttm|pb|ev_revenue|ev_ebitda|p_fcf|fcf_yield_pct|market_cap|currency|fx): /g)].map((m) => MULTIPLE[m[1]]);
-  if (multiples.length) out.push(`${name} unvollständig: ${listing(multiples)} nicht berechenbar (Eingaben fehlen)`);
+  if (multiples.length) out.push(T("{0} unvollständig: {1} nicht berechenbar (Eingaben fehlen)", name, listing(multiples)));
   const rows = [...rest.matchAll(/no (\w+) rows/g)].map((m) => m[1]).filter((t) => t !== "source" && t !== "fundamentals");
-  if (rows.length) out.push(`${name} unvollständig: keine ${listing(rows.map((t) => SOURCE_ROWS[t] || t))}`);
+  if (rows.length) out.push(T("{0} unvollständig: keine {1}", name, listing(rows.map((t) => SOURCE_ROWS[t] || t))));
   for (const m of rest.matchAll(/completion (\w+)=(\w+) \[([^\]]*)\]/g)) out.push(completionText(m[1], m[2], m[3]));
   if (out.length) return out;
   // Older analyses: the engine named a converted foreign quote a gap; the conversion worked, so no reason is shown (the code stays listed).
   if (rest === "position and market price currencies differ") return [];
-  if (/no fundamentals rows/.test(rest)) return ["Fundamentaldaten fehlen"];
-  if (/no source rows/.test(rest)) return [area === "valuation" ? "Keine Valuation-Datensätze verfügbar" : `Keine Datensätze für ${name} verfügbar`];
-  if (/no FX rate|FX rate is \d+ days old|invalid or missing currency|EUR-based FX pair/.test(rest)) return ["Kurs nicht in die Positionswährung umrechenbar (Wechselkurs fehlt, ist veraltet oder Währung unbekannt)"];
-  if (/missing|unavailable/i.test(rest)) return [`${name} fehlen`];
-  if (/stale/i.test(rest)) return [`${name} veraltet`];
-  if (/partial/i.test(rest)) return [`${name} unvollständig`];
-  return [`${name}: ${rest || "eingeschränkt"}`];
+  if (/no fundamentals rows/.test(rest)) return [T("Fundamentaldaten fehlen")];
+  if (/no source rows/.test(rest)) return [area === "valuation" ? T("Keine Valuation-Datensätze verfügbar") : T("Keine Datensätze für {0} verfügbar", name)];
+  if (/no FX rate|FX rate is \d+ days old|invalid or missing currency|EUR-based FX pair/.test(rest)) return [T("Kurs nicht in die Positionswährung umrechenbar (Wechselkurs fehlt, ist veraltet oder Währung unbekannt)")];
+  if (/missing|unavailable/i.test(rest)) return [T("{0} fehlen", name)];
+  if (/stale/i.test(rest)) return [T("{0} veraltet", name)];
+  if (/partial/i.test(rest)) return [T("{0} unvollständig", name)];
+  return [`${name}: ${rest || T("eingeschränkt")}`];
 }
-const technicalCodes = (codes) => (codes.length ? el("details", { class: "more small" }, el("summary", {}, "Technische Codes"), el("ul", { class: "small muted" }, codes.map((g) => el("li", {}, g)))) : null);
+const technicalCodes = (codes) => (codes.length ? el("details", { class: "more small" }, el("summary", {}, T("Technische Codes")), el("ul", { class: "small muted" }, codes.map((g) => el("li", {}, g)))) : null);
 
 // -- step protocol (updated in place) --------------------------------------------------------------------------------------------------
 function stepState(s, c) {
@@ -289,11 +290,11 @@ function stepState(s, c) {
   return c.status === "RUNNING" && !c.interrupted ? "RUNNING" : "OPEN";
 }
 function stepCells(s, state) {
-  const status = state === "RUNNING" ? el("span", { class: "badge warn" }, el("span", { class: "pulse" }), s.kind === "llm" ? "Modell läuft" : "läuft")
-    : state === "DONE" ? el("span", { class: "badge ok" }, "fertig") : state === "FAILED" ? el("span", { class: "badge bad" }, "Fehler") : el("span", { class: "badge warn" }, "nicht beendet");
+  const status = state === "RUNNING" ? el("span", { class: "badge warn" }, el("span", { class: "pulse" }), s.kind === "llm" ? T("Modell läuft") : T("läuft"))
+    : state === "DONE" ? el("span", { class: "badge ok" }, T("fertig")) : state === "FAILED" ? el("span", { class: "badge bad" }, T("Fehler")) : el("span", { class: "badge warn" }, T("nicht beendet"));
   const result = state === "FAILED" ? el("span", { class: "down" }, errorText(s.error))
-    : state === "DONE" ? el("details", {}, el("summary", {}, "anzeigen"), el("pre", { class: "small", style: "white-space:pre-wrap" }, JSON.stringify(s.output, null, 2)))
-    : el("span", { class: "muted" }, state === "RUNNING" ? "noch kein Ergebnis" : "Analyse läuft nicht mehr");
+    : state === "DONE" ? el("details", {}, el("summary", {}, T("anzeigen")), el("pre", { class: "small", style: "white-space:pre-wrap" }, JSON.stringify(s.output, null, 2)))
+    : el("span", { class: "muted" }, state === "RUNNING" ? T("noch kein Ergebnis") : T("Analyse läuft nicht mehr"));
   return [el("td", {}, s.node), el("td", {}, KIND_TEXT[s.kind] || s.kind), el("td", {}, clock(s.started_at)), el("td", {}, s.finished_at ? clock(s.finished_at) : DASH),
     el("td", { class: "num" }, state === "RUNNING" ? since(s.started_at) : s.finished_at ? duration(ms(s.finished_at) - ms(s.started_at)) : DASH),
     el("td", {}, status), el("td", { class: "wrap" }, result)];
@@ -302,9 +303,9 @@ function stepCells(s, state) {
 function stepsTable() {
   const body = el("tbody");
   const rows = new Map();
-  const empty = el("p", { class: "muted" }, "Noch kein Schritt.");
+  const empty = el("p", { class: "muted" }, T("Noch kein Schritt."));
   const node = el("div", { class: "table-wrap" }, el("table", {},
-    el("thead", {}, el("tr", {}, ["Schritt", "Art", "Beginn", "Ende", "Dauer", "Status", "Ergebnis / Fehler"].map((h, i) => el("th", { class: i === 4 ? "num" : "" }, h)))), body), empty);
+    el("thead", {}, el("tr", {}, [T("Schritt"), T("Art"), T("Beginn"), T("Ende"), T("Dauer"), T("Status"), T("Ergebnis / Fehler")].map((h, i) => el("th", { class: i === 4 ? "num" : "" }, h)))), body), empty);
   const update = (c) => {
     for (const s of c.steps || []) {
       const state = stepState(s, c);
@@ -329,7 +330,7 @@ async function detail(target, id) {
   let c = await get(`/api/intelligence/cases/${id}`);
   const title = el("h1"), meta = el("div", { class: "muted small" }), actions = el("div", { class: "right" });
   const notesBox = el("div"), result = el("div"), steps = stepsTable();
-  const stepsPanel = panel("Schrittprotokoll", el("p", { class: "muted small" }, "Technische Auditansicht: jeder Schritt des Workflows mit Art, Beginn, Ende, Dauer und Ergebnis oder Fehler."), steps.node);
+  const stepsPanel = panel(T("Schrittprotokoll"), el("p", { class: "muted small" }, T("Technische Auditansicht: jeder Schritt des Workflows mit Art, Beginn, Ende, Dauer und Ergebnis oder Fehler.")), steps.node);
   target.replaceChildren(el("div", { class: "head" }, el("div", {}, title, meta), actions), notesBox, result, stepsPanel);
   let shown = null;
 
@@ -349,31 +350,31 @@ async function detail(target, id) {
 
   function apply() {
     const live = c.status === "RUNNING" && !c.interrupted;
-    title.textContent = `Analyse #${c.id} · ${c.symbol || c.security_id}${c.name ? ` · ${c.name}` : ""}`;
-    const runtime = live ? ["läuft seit ", since(c.created_at)] : c.interrupted ? "unterbrochen"
-      : `${cancelled(c) ? "abgebrochen" : c.status === "FAILED" ? "fehlgeschlagen" : "abgeschlossen"} nach ${duration(ms(c.finished_at) - ms(c.created_at))}`;
-    meta.replaceChildren(el("span", {}, `Depot ${c.portfolio_name || "Gesamt"} · Modell ${c.model || DASH} · gestartet ${hm(c.created_at)} · `, runtime,
-      c.supersedes_id ? [" · Neubewertung von ", el("a", { href: `#/analysis/${c.supersedes_id}` }, `#${c.supersedes_id}`)] : ""),
+    title.textContent = T("Analyse #{0} · {1}{2}", c.id, c.symbol || c.security_id, c.name ? ` · ${c.name}` : "");
+    const runtime = live ? [T("läuft seit "), since(c.created_at)] : c.interrupted ? T("unterbrochen")
+      : T("{0} nach {1}", cancelled(c) ? T("abgebrochen") : c.status === "FAILED" ? T("fehlgeschlagen") : T("abgeschlossen"), duration(ms(c.finished_at) - ms(c.created_at)));
+    meta.replaceChildren(el("span", {}, T("Depot {0} · Modell {1} · gestartet {2} · ", c.portfolio_name || T("Gesamt"), c.model || DASH, hm(c.created_at)), runtime,
+      c.supersedes_id ? [T(" · Neubewertung von "), el("a", { href: `#/analysis/${c.supersedes_id}` }, `#${c.supersedes_id}`)] : ""),
       el("div", {}, c.question));
     const signature = `${c.status}|${c.interrupted}|${c.cancel_requested}`;
     if (signature !== shown) {
       shown = signature;
-      const cancelButton = live ? el("button", { class: "danger", disabled: c.cancel_requested || null, onclick: (e) => cancel(e.currentTarget) }, c.cancel_requested ? "Abbruch angefordert …" : "Analyse abbrechen") : "";
+      const cancelButton = live ? el("button", { class: "danger", disabled: c.cancel_requested || null, onclick: (e) => cancel(e.currentTarget) }, c.cancel_requested ? T("Abbruch angefordert …") : T("Analyse abbrechen")) : "";
       actions.replaceChildren(statusBadge(c), cancelButton,
-        c.interrupted || c.status === "FAILED" ? el("button", { onclick: resume }, "Fortsetzen") : "",
-        c.status === "DONE" || c.status === "INSUFFICIENT_DATA" ? el("button", { onclick: async () => { const x = await post("/api/intelligence/analyze", { security_id: c.security_id, question: c.question, supersedes_id: c.id, trigger: "reevaluation" }); location.hash = `#/analysis/${x.case_id}`; } }, "Neu bewerten") : "",
-        el("a", { href: "#/intelligence" }, "← Intelligence"));
+        c.interrupted || c.status === "FAILED" ? el("button", { onclick: resume }, T("Fortsetzen")) : "",
+        c.status === "DONE" || c.status === "INSUFFICIENT_DATA" ? el("button", { onclick: async () => { const x = await post("/api/intelligence/analyze", { security_id: c.security_id, question: c.question, supersedes_id: c.id, trigger: "reevaluation" }); location.hash = `#/analysis/${x.case_id}`; } }, T("Neu bewerten")) : "",
+        el("a", { href: "#/intelligence" }, T("← Intelligence")));
       const failedStep = (c.steps || []).filter((s) => s.error).pop();
       const blocks = [];
-      if (cancelled(c)) blocks.push(el("div", { class: "note warning" }, el("strong", {}, "Analyse abgebrochen"), failedStep ? ` im Schritt ${failedStep.node}. ` : ". ",
-        "„Fortsetzen“ setzt beim letzten abgeschlossenen Schritt fort."));
-      else if (c.status === "FAILED") blocks.push(el("div", { class: "note error" }, el("strong", {}, "Analyse fehlgeschlagen"), failedStep ? ` im Schritt ${failedStep.node}` : "", `: ${errorText(c.error)}. `,
-        "„Fortsetzen“ setzt beim letzten abgeschlossenen Schritt fort."));
-      if (c.interrupted) blocks.push(el("div", { class: "note warning" }, "Die Analyse wurde unterbrochen (zum Beispiel durch einen Neustart von VIPER). „Fortsetzen“ setzt beim letzten abgeschlossenen Schritt fort."));
-      if (live) blocks.push(el("div", { class: "note small" }, c.cancel_requested ? "Abbruch angefordert: der laufende Modellaufruf wird beendet, ein deterministischer Schritt läuft noch zu Ende."
-        : `Modellschritte können einige Minuten dauern (Zeitlimit ${Math.round(c.llm_timeout_s || 300)} s je Warten auf das Modell). „Analyse abbrechen“ beendet den laufenden Modellaufruf; danach kann die Analyse fortgesetzt werden.`));
-      if (live && c.live_steps === false) blocks.push(el("div", { class: "note warning" }, "Der laufende Schritt erscheint erst nach seinem Ende im Protokoll, bis einmalig „viper-ai run Migrate-TradingAnalysisCases.py --write“ ausgeführt wurde."));
-      if ((c.stale || []).length) blocks.push(el("div", { class: "note warning" }, `Neubewertung empfohlen: ${c.stale.join(", ")}`));
+      if (cancelled(c)) blocks.push(el("div", { class: "note warning" }, el("strong", {}, T("Analyse abgebrochen")), failedStep ? T(" im Schritt {0}. ", failedStep.node) : ". ",
+        T("„Fortsetzen“ setzt beim letzten abgeschlossenen Schritt fort.")));
+      else if (c.status === "FAILED") blocks.push(el("div", { class: "note error" }, el("strong", {}, T("Analyse fehlgeschlagen")), failedStep ? T(" im Schritt {0}", failedStep.node) : "", `: ${errorText(c.error)}. `,
+        T("„Fortsetzen“ setzt beim letzten abgeschlossenen Schritt fort.")));
+      if (c.interrupted) blocks.push(el("div", { class: "note warning" }, T("Die Analyse wurde unterbrochen (zum Beispiel durch einen Neustart von VIPER). „Fortsetzen“ setzt beim letzten abgeschlossenen Schritt fort.")));
+      if (live) blocks.push(el("div", { class: "note small" }, c.cancel_requested ? T("Abbruch angefordert: der laufende Modellaufruf wird beendet, ein deterministischer Schritt läuft noch zu Ende.")
+        : T("Modellschritte können einige Minuten dauern (Zeitlimit {0} s je Warten auf das Modell). „Analyse abbrechen“ beendet den laufenden Modellaufruf; danach kann die Analyse fortgesetzt werden.", Math.round(c.llm_timeout_s || 300))));
+      if (live && c.live_steps === false) blocks.push(el("div", { class: "note warning" }, T("Der laufende Schritt erscheint erst nach seinem Ende im Protokoll, bis einmalig „viper-ai run Migrate-TradingAnalysisCases.py --write“ ausgeführt wurde.")));
+      if ((c.stale || []).length) blocks.push(el("div", { class: "note warning" }, T("Neubewertung empfohlen: {0}", c.stale.join(", "))));
       notesBox.replaceChildren(...blocks);
       if (c.status !== "RUNNING" && c.result) {
         const before = stepsPanel.getBoundingClientRect().top;
@@ -401,26 +402,26 @@ function resultBlocks(c) {
   const engineGaps = dq.gaps || [];
   if (c.status === "DONE") {
     blocks.push(el("div", { class: "kpis" },
-      box("Vorschlag", actionText(c.action), "keine Order"),
-      box("Engine", actionText(c.engine_action)),
-      box("Entscheidungskonfidenz", CONF_TEXT[c.confidence] || DASH),
-      box("Datenlage", DQ_TEXT[dq.status] || dq.status || DASH, `Datenstand ${day(c.data_as_of)}`),
-      box("Gültig bis", day(c.valid_until), "Neu bewerten bei wesentlichen Kurs-, Nachrichten- oder Fundamentaldatenänderungen")));
-    blocks.push(c.engine_action ? el("div", { class: `agree ${review.agrees_with_engine ? "ok" : "warn"}` }, review.agrees_with_engine ? "✓ Engine und Analyse stimmen überein" : "⚠ Analyse weicht von der Engine ab")
-      : el("div", { class: "agree muted" }, "Keine Engine-Aktion für dieses Wertpapier"));
+      box(T("Vorschlag"), actionText(c.action), T("keine Order")),
+      box(T("Engine"), actionText(c.engine_action)),
+      box(T("Entscheidungskonfidenz"), CONF_TEXT[c.confidence] || DASH),
+      box(T("Datenlage"), DQ_TEXT[dq.status] || dq.status || DASH, T("Datenstand {0}", day(c.data_as_of))),
+      box(T("Gültig bis"), day(c.valid_until), T("Neu bewerten bei wesentlichen Kurs-, Nachrichten- oder Fundamentaldatenänderungen"))));
+    blocks.push(c.engine_action ? el("div", { class: `agree ${review.agrees_with_engine ? "ok" : "warn"}` }, review.agrees_with_engine ? T("✓ Engine und Analyse stimmen überein") : T("⚠ Analyse weicht von der Engine ab"))
+      : el("div", { class: "agree muted" }, T("Keine Engine-Aktion für dieses Wertpapier")));
   }
   if (dq.status && dq.status !== "SUFFICIENT") {
     const reasons = engineGaps.flatMap(gapTexts);
-    if (!dq.news) reasons.push("Keine Meldungen im Betrachtungszeitraum");
-    if (dq.status === "INSUFFICIENT") reasons.push("Ohne Kurs ist keine Bewertung möglich");
-    blocks.push(el("div", { class: "note warning" }, el("strong", {}, dq.status === "INSUFFICIENT" ? "⚠ Datenlage unzureichend" : "⚠ Datenlage eingeschränkt"),
+    if (!dq.news) reasons.push(T("Keine Meldungen im Betrachtungszeitraum"));
+    if (dq.status === "INSUFFICIENT") reasons.push(T("Ohne Kurs ist keine Bewertung möglich"));
+    blocks.push(el("div", { class: "note warning" }, el("strong", {}, dq.status === "INSUFFICIENT" ? T("⚠ Datenlage unzureichend") : T("⚠ Datenlage eingeschränkt")),
       reasons.length ? el("ul", { class: "evidence" }, reasons.map((t) => el("li", {}, `${t}.`))) : null,
-      technicalCodes([`Datenlage ${dq.status}`, ...engineGaps])));
+      technicalCodes([T("Datenlage {0}", dq.status), ...engineGaps])));
   }
   if (h.thesis || h.counter_thesis) {
     blocks.push(el("div", { class: "grid cols-2" },
-      panel("These", prose(h.thesis, catalogue), evidenceToggle("Belege dafür", h.evidence_for, catalogue)),
-      panel("Gegenthese", prose(h.counter_thesis, catalogue), evidenceToggle("Belege dagegen", h.evidence_against, catalogue))));
+      panel(T("These"), prose(h.thesis, catalogue), evidenceToggle(T("Belege dafür"), h.evidence_for, catalogue)),
+      panel(T("Gegenthese"), prose(h.counter_thesis, catalogue), evidenceToggle(T("Belege dagegen"), h.evidence_against, catalogue))));
   }
   if (proposal.rationale || o.security) {
     const signals = q.signals || [];
@@ -428,16 +429,16 @@ function resultBlocks(c) {
     const relevant = signals.length ? signals : (o.news || []).map((n) => ({ evidence: [`news:${n.id}`], note: "" }));
     const count = new Set(relevant.flatMap((s) => s.evidence)).size;
     blocks.push(el("div", { class: "grid cols-2", style: "margin-top:16px" },
-      panel("Begründung des Vorschlags", prose(proposal.rationale, catalogue, 3),
+      panel(T("Begründung des Vorschlags"), prose(proposal.rationale, catalogue, 3),
         (review.problems || []).map((p) => el("div", { class: "note warning" }, p)),
-        (proposal.review_triggers || []).length ? el("details", { class: "more" }, el("summary", {}, `Neubewertung auslösen bei (${proposal.review_triggers.length})`),
+        (proposal.review_triggers || []).length ? el("details", { class: "more" }, el("summary", {}, T("Neubewertung auslösen bei ({0})", proposal.review_triggers.length)),
           el("ul", { class: "evidence" }, proposal.review_triggers.map((t) => el("li", {}, richText(t, catalogue))))) : null,
         el("p", { class: "muted small" }, review.note || "")),
-      panel("Meldungslage", prose(q.summary, catalogue, 4),
-        relevant.length ? el("details", { class: "more" }, el("summary", {}, `Relevante Meldungen (${count}) · anzeigen`),
+      panel(T("Meldungslage"), prose(q.summary, catalogue, 4),
+        relevant.length ? el("details", { class: "more" }, el("summary", {}, T("Relevante Meldungen ({0}) · anzeigen", count)),
           el("ul", { class: "evidence" }, relevant.map((s) => el("li", {},
             s.evidence.map((eid) => items.get(eid) ? el("div", {}, el("span", { class: "muted" }, `${day(items.get(eid).date)} `), items.get(eid).title) : null),
-            s.note ? el("div", { class: "small" }, "Einordnung: ", richText(s.note, catalogue)) : null,
+            s.note ? el("div", { class: "small" }, T("Einordnung: "), richText(s.note, catalogue)) : null,
             refChip(s.evidence, catalogue))))) : null)));
   }
   if (h.thesis) {
@@ -455,12 +456,12 @@ function resultBlocks(c) {
     for (const t of [...byArea].flatMap(([area, details]) => gapTexts(`${area}: ${[...details].join(", ")}`))) if (!seen.has(t)) { seen.add(t); gapList.push({ text: t, code: true }); }
     for (const g of h.data_gaps || []) if (!isCode(g)) gapList.push({ text: g, code: false });
     blocks.push(el("div", { class: "grid cols-3", style: "margin-top:16px" },
-      panel("Annahmen", (h.assumptions || []).length ? el("ul", { class: "evidence" }, h.assumptions.map((a) => el("li", {}, richText(a, catalogue)))) : el("p", { class: "muted" }, DASH)),
-      panel("Daten-/Analyseunsicherheit", el("div", { class: "big-value" }, h.uncertainty || DASH),
-        el("p", { class: "small muted" }, `Entscheidungskonfidenz des Vorschlags ${CONF_TEXT[c.confidence] || DASH}, Datenlage ${DQ_TEXT[dq.status] || DASH}.`),
-        el("p", { class: "small muted" }, ec ? (ec.ok ? `Belegprüfung bestanden (Versuch ${ec.attempt}).` : `Belegprüfung: ${ec.problems.join("; ")}`) : "")),
-      panel("Datenlücken", gapList.length ? el("ul", { class: "evidence" }, gapList.map((g) => el("li", {}, g.code ? g.text : richText(g.text, catalogue))))
-        : el("p", { class: "muted" }, "keine"), technicalCodes([...new Set([...engineGaps, ...modelCodes])]))));
+      panel(T("Annahmen"), (h.assumptions || []).length ? el("ul", { class: "evidence" }, h.assumptions.map((a) => el("li", {}, richText(a, catalogue)))) : el("p", { class: "muted" }, DASH)),
+      panel(T("Daten-/Analyseunsicherheit"), el("div", { class: "big-value" }, h.uncertainty || DASH),
+        el("p", { class: "small muted" }, T("Entscheidungskonfidenz des Vorschlags {0}, Datenlage {1}.", CONF_TEXT[c.confidence] || DASH, DQ_TEXT[dq.status] || DASH)),
+        el("p", { class: "small muted" }, ec ? (ec.ok ? T("Belegprüfung bestanden (Versuch {0}).", ec.attempt) : T("Belegprüfung: {0}", ec.problems.join("; "))) : "")),
+      panel(T("Datenlücken"), gapList.length ? el("ul", { class: "evidence" }, gapList.map((g) => el("li", {}, g.code ? g.text : richText(g.text, catalogue))))
+        : el("p", { class: "muted" }, T("keine")), technicalCodes([...new Set([...engineGaps, ...modelCodes])]))));
   }
   if (o.security) {
     const pos = risk.position || o.position;
@@ -473,34 +474,34 @@ function resultBlocks(c) {
     if (support.company_quality || support.valuation || support.portfolio_fit) {
       const company = support.company_quality || {}, valuation = support.valuation || {}, fit = support.portfolio_fit || {};
       blocks.push(el("div", { class: "grid cols-3", style: "margin-top:16px" },
-        panel("Unternehmensqualität", kv([["Datenstatus", (company.quality || {}).status || DASH], ["Periode", company.period_end || DASH], ["Quelle", company.source || DASH], ["Veröffentlichung", company.publication_date || DASH], ...labelled(FUNDAMENTAL, company.metrics)]),
-          (company.trend_findings || []).length ? el("details", { class: "more" }, el("summary", {}, "Historische Trendbefunde"), el("ul", { class: "evidence" }, company.trend_findings.map((x) => el("li", {}, x)))) : null),
-        panel("Bewertung", kv([["Datenstatus", (valuation.quality || {}).status || DASH], ["Kurs-Stichtag", valuation.metrics_as_of || DASH], ["TTM bis", valuation.ttm_period_end || DASH], ...raw(valuation.metrics)]),
-          el("p", { class: "small muted" }, `${(valuation.historical_multiples || []).length} historische Multiple-Stichtage verfügbar.`)),
-        panel("Portfolio-Eignung", kv([["Gehalten", fit.held ? "ja" : "nein"], ["Strategie", fit.strategy || DASH], ["Marktwert", eur(fit.market_value_eur)], ["Depotanteil", pct(fit.weight_pct)], ["Allokationsstatus", (fit.allocation_quality || {}).status || DASH], ["Guardrails", (fit.allocation_guardrails || []).join(", ") || DASH], ["Sektor/Korrelation", (fit.sector_correlation_projection || {}).status || DASH]]),
+        panel(T("Unternehmensqualität"), kv([[T("Datenstatus"), (company.quality || {}).status || DASH], [T("Periode"), company.period_end || DASH], [T("Quelle"), company.source || DASH], [T("Veröffentlichung"), company.publication_date || DASH], ...labelled(FUNDAMENTAL, company.metrics)]),
+          (company.trend_findings || []).length ? el("details", { class: "more" }, el("summary", {}, T("Historische Trendbefunde")), el("ul", { class: "evidence" }, company.trend_findings.map((x) => el("li", {}, x)))) : null),
+        panel(T("Bewertung"), kv([[T("Datenstatus"), (valuation.quality || {}).status || DASH], [T("Kurs-Stichtag"), valuation.metrics_as_of || DASH], [T("TTM bis"), valuation.ttm_period_end || DASH], ...raw(valuation.metrics)]),
+          el("p", { class: "small muted" }, T("{0} historische Multiple-Stichtage verfügbar.", (valuation.historical_multiples || []).length))),
+        panel(T("Portfolio-Eignung"), kv([[T("Gehalten"), fit.held ? T("ja") : T("nein")], [T("Strategie"), fit.strategy || DASH], [T("Marktwert"), eur(fit.market_value_eur)], [T("Depotanteil"), pct(fit.weight_pct)], [T("Allokationsstatus"), (fit.allocation_quality || {}).status || DASH], [T("Guardrails"), (fit.allocation_guardrails || []).join(", ") || DASH], [T("Sektor/Korrelation"), (fit.sector_correlation_projection || {}).status || DASH]]),
           el("p", { class: "small muted" }, (fit.sector_correlation_projection || {}).reason || ""))));
     }
     blocks.push(el("div", { class: "grid cols-2", style: "margin-top:16px" },
-      panel("Risiko und Portfoliokontext", kv([
-        ["Gehalten", o.held ? "ja" : "nein"], ["Marktwert", pos ? eur(pos.market_value_eur) : DASH], ["Anteil am Depot", pos ? pct(pos.weight_pct) : DASH],
-        ["Ergebnis", pos ? pct(pos.unrealized_pct) : DASH], ["Sektor", risk.sector && risk.sector.sector ? `${risk.sector.sector} (${pct(risk.sector.weight_pct)}, Guard ${risk.sector.guard_status})` : DASH],
-        ["Firmenanteil inkl. ETFs", risk.construction && risk.construction.company_effective_weight_pct != null ? `${pct(risk.construction.company_effective_weight_pct)} (Grenze ${pct(risk.construction.single_name_limit_pct)})` : DASH],
-        ["Korrelationscluster", risk.construction && risk.construction.cluster ? `${risk.construction.cluster.members.join(", ")} (${pct(risk.construction.cluster.weight_pct)}, Grenze ${pct(risk.construction.cluster_limit_pct)})` : "keiner"],
-        ["Zusammensetzungsbefunde", risk.construction && (risk.construction.findings || []).length ? risk.construction.findings.map((f) => f.code).join(", ") : "keine"],
-        ["Volatilität 60 Tage", pct(risk.volatility_60d_pct)], ["Drawdown 52 Wochen", pct(risk.drawdown_52w_pct)],
-        ["Engine-Grund", d.engine_reasons ? cell(d.engine_reasons) : (risk.engine_reasons || []).join(", ") || DASH],
-        ["Plan-Block", d.plan_block_reason ? cell(d.plan_block_reason) : risk.plan_block_reason || "keiner"]])),
-      panel("Kennzahlen (Engine)", kv(labelled(METRIC, quant.technical)),
-        Object.keys(quant.fundamental || {}).length ? [el("h3", {}, "Fundamentaldaten"), kv(labelled(FUNDAMENTAL, quant.fundamental))] : null,
-        el("details", { class: "more" }, el("summary", {}, "Technische Felder anzeigen"), kv([...raw(quant.technical), ...raw(quant.fundamental)])))));
+      panel(T("Risiko und Portfoliokontext"), kv([
+        [T("Gehalten"), o.held ? T("ja") : T("nein")], [T("Marktwert"), pos ? eur(pos.market_value_eur) : DASH], [T("Anteil am Depot"), pos ? pct(pos.weight_pct) : DASH],
+        [T("Ergebnis"), pos ? pct(pos.unrealized_pct) : DASH], [T("Sektor"), risk.sector && risk.sector.sector ? T("{0} ({1}, Guard {2})", risk.sector.sector, pct(risk.sector.weight_pct), risk.sector.guard_status) : DASH],
+        [T("Firmenanteil inkl. ETFs"), risk.construction && risk.construction.company_effective_weight_pct != null ? T("{0} (Grenze {1})", pct(risk.construction.company_effective_weight_pct), pct(risk.construction.single_name_limit_pct)) : DASH],
+        [T("Korrelationscluster"), risk.construction && risk.construction.cluster ? T("{0} ({1}, Grenze {2})", risk.construction.cluster.members.join(", "), pct(risk.construction.cluster.weight_pct), pct(risk.construction.cluster_limit_pct)) : T("keiner")],
+        [T("Zusammensetzungsbefunde"), risk.construction && (risk.construction.findings || []).length ? risk.construction.findings.map((f) => f.code).join(", ") : T("keine")],
+        [T("Volatilität 60 Tage"), pct(risk.volatility_60d_pct)], [T("Drawdown 52 Wochen"), pct(risk.drawdown_52w_pct)],
+        [T("Engine-Grund"), d.engine_reasons ? cell(d.engine_reasons) : (risk.engine_reasons || []).join(", ") || DASH],
+        [T("Plan-Block"), d.plan_block_reason ? cell(d.plan_block_reason) : risk.plan_block_reason || T("keiner")]])),
+      panel(T("Kennzahlen (Engine)"), kv(labelled(METRIC, quant.technical)),
+        Object.keys(quant.fundamental || {}).length ? [el("h3", {}, T("Fundamentaldaten")), kv(labelled(FUNDAMENTAL, quant.fundamental))] : null,
+        el("details", { class: "more" }, el("summary", {}, T("Technische Felder anzeigen")), kv([...raw(quant.technical), ...raw(quant.fundamental)])))));
     const entries = Object.entries(catalogue);
     blocks.push(el("div", { class: "grid cols-2", style: "margin-top:16px" },
-      panel("Belegkatalog", el("details", { class: "more" }, el("summary", {}, `${entries.length} Belege anzeigen`),
+      panel(T("Belegkatalog"), el("details", { class: "more" }, el("summary", {}, T("{0} Belege anzeigen", entries.length)),
         el("div", { class: "table-wrap", style: "max-height:420px;overflow:auto" }, el("table", {},
-          el("thead", {}, el("tr", {}, ["Beleg", "Wert", "ID"].map((x) => el("th", {}, x)))),
+          el("thead", {}, el("tr", {}, [T("Beleg"), T("Wert"), "ID"].map((x) => el("th", {}, x)))),
           el("tbody", {}, entries.map(([k]) => el("tr", {}, el("td", {}, evidenceLabel(k, catalogue)), el("td", { class: "wrap" }, evidenceValue(k, catalogue)), el("td", { class: "muted small" }, k)))))))),
-      panel("Tatsächliche Transaktionen", el("p", { class: "muted small" }, "Empfehlungen, bestätigte Aktionen und Buchungen sind getrennt: hier stehen nur die gespeicherten Transaktionen seit Beginn der Analyse."),
-        el("div", { id: "tx" }, "lädt …"))));
+      panel(T("Tatsächliche Transaktionen"), el("p", { class: "muted small" }, T("Empfehlungen, bestätigte Aktionen und Buchungen sind getrennt: hier stehen nur die gespeicherten Transaktionen seit Beginn der Analyse.")),
+        el("div", { id: "tx" }, T("lädt …")))));
   }
   blocks.push(el("div", { style: "height:16px" }));
   return blocks;
@@ -511,7 +512,7 @@ async function transactions(c) {
   const txs = await get(`/api/transactions?security_id=${c.security_id}`).catch(() => null);
   const node = document.getElementById("tx");
   if (!node) return;
-  if (!txs) { node.replaceChildren(el("p", { class: "muted" }, "Transaktionen nicht verfügbar.")); return; }
+  if (!txs) { node.replaceChildren(el("p", { class: "muted" }, T("Transaktionen nicht verfügbar."))); return; }
   const since_ = txs.filter((t) => t.transaction_date.slice(0, 10) >= (c.created_at || "").slice(0, 10));
-  node.replaceChildren(since_.length ? el("ul", {}, since_.map((t) => el("li", {}, `${day(t.transaction_date)} ${t.transaction_type} ${t.shares} × ${t.price}`))) : el("p", { class: "muted" }, "Keine Transaktion seit der Analyse."));
+  node.replaceChildren(since_.length ? el("ul", {}, since_.map((t) => el("li", {}, `${day(t.transaction_date)} ${t.transaction_type} ${t.shares} × ${t.price}`))) : el("p", { class: "muted" }, T("Keine Transaktion seit der Analyse.")));
 }

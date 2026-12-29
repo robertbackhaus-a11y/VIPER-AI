@@ -14,17 +14,18 @@ from typing import Any, Mapping, Optional
 
 from .portfolio import DASH
 from .reason_codes import format_reason_code
+from ..i18n import T, Texts, texts
 
 ASSET_TYPES = {"Aktie": "stock", "ETF": "etf"}  # shown text -> value of the Security Master
 ASSET_TEXT = {value: text for text, value in ASSET_TYPES.items()}
 PROVIDER_FIELDS = {"yahoo": "Yahoo Finance", "fmp": "FMP"}  # form key -> data source name
 
-FIELD_TEXT = {
+FIELD_TEXT = Texts({
     "symbol": "Symbol", "name": "Name", "asset_type": "Art", "isin": "ISIN", "wkn": "WKN", "exchange": "Börse", "currency": "Währung", "country": "Land",
     "provider_symbols": "Provider-Symbol", "provider_symbols.Yahoo Finance": "Yahoo-Symbol", "provider_symbols.FMP": "FMP-Symbol",
     "add_to_watchlist": "Watchlist", "watchlist_priority": "Watchlist-Priorität", "dry_run": "Prüfmodus",
-}
-REASON_TEXT = {
+})
+REASON_TEXT = Texts({
     "REQUIRED": "fehlt.", "TEXT_EXPECTED": "muss ein Text sein.", "CONTROL_CHARACTERS": "enthält Steuerzeichen.", "TOO_LONG": "ist zu lang.",
     "BAD_SYMBOL": "darf nur Buchstaben, Ziffern, Punkt und Bindestrich enthalten (höchstens 20 Zeichen).",
     "BAD_ISIN": "ist keine gültige ISIN (zwei Buchstaben, neun Zeichen, eine Prüfziffer).", "BAD_ISIN_CHECKSUM": "hat eine falsche Prüfziffer.",
@@ -33,8 +34,8 @@ REASON_TEXT = {
     "UNKNOWN_PROVIDER": "ist keine unterstützte Quelle.", "DUPLICATE_PROVIDER": "ist doppelt angegeben.", "MAPPING_EXPECTED": "hat ein ungültiges Format.",
     "BAD_PROVIDER_SYMBOL": "enthält unzulässige Zeichen.", "BOOLEAN_EXPECTED": "hat einen ungültigen Wert.", "BAD_PRIORITY": "muss eine ganze Zahl sein.",
     "PRIORITY_WITHOUT_WATCHLIST": "ist nur zusammen mit „Nach Anlage zur Watchlist hinzufügen“ möglich.",
-}
-CONFLICT_FIELD_TEXT = {"isin": "Die ISIN", "symbol": "Das Symbol", "wkn": "Die WKN"}
+})
+CONFLICT_FIELD_TEXT = Texts({"isin": "Die ISIN", "symbol": "Das Symbol", "wkn": "Die WKN"})
 
 
 @dataclass
@@ -83,7 +84,7 @@ def _l(value: Any) -> list:
 
 def _who(item: Mapping[str, Any]) -> str:
     symbol, name = item.get("symbol"), item.get("name")
-    text = " – ".join(str(x) for x in (symbol, name) if x) or "einem anderen Wertpapier"
+    text = " – ".join(str(x) for x in (symbol, name) if x) or T("einem anderen Wertpapier")
     return f"{text} (ID {item['security_id']})" if item.get("security_id") is not None else text
 
 
@@ -91,33 +92,33 @@ def _summary(planned: Mapping[str, Any]) -> list[str]:
     security, watch = _d(planned.get("security")), planned.get("watchlist")
     providers = ", ".join(f"{_d(p).get('symbol')} ({FIELD_TEXT.get('provider_symbols.' + str(_d(p).get('source')), str(_d(p).get('source')))})" for p in _l(planned.get("provider_symbols")))
     lines = [
-        f"Symbol: {security.get('symbol') or DASH}", f"Name: {security.get('name') or DASH}", f"Art: {ASSET_TEXT.get(security.get('asset_type'), DASH)}",
-        f"ISIN: {security.get('isin') or DASH}", f"WKN: {security.get('wkn') or DASH}", f"Börse: {security.get('exchange') or DASH}", f"Währung: {security.get('currency') or DASH}",
-        f"Land: {security.get('country') or DASH}", f"Provider-Symbole: {providers or DASH}", "Sector: nicht zugeordnet",
+        f"Symbol: {security.get('symbol') or DASH}", f"Name: {security.get('name') or DASH}", T("Art: {0}", T(ASSET_TEXT.get(security.get("asset_type"), DASH))),
+        f"ISIN: {security.get('isin') or DASH}", f"WKN: {security.get('wkn') or DASH}", T("Börse: {0}", security.get('exchange') or DASH), T("Währung: {0}", security.get('currency') or DASH),
+        T("Land: {0}", security.get('country') or DASH), f"Provider-Symbole: {providers or DASH}", T("Sector: nicht zugeordnet"),
     ]
     if isinstance(watch, dict):
         priority = watch.get("priority")
-        lines.append("Watchlist: ja" + ("" if priority is None else f" (Priorität {priority})"))
+        lines.append("Watchlist: ja" + ("" if priority is None else T(" (Priorität {0})", priority)))
     else:
-        lines.append("Watchlist: nein")
+        lines.append(T("Watchlist: nein"))
     return lines
 
 
 def _conflict_line(conflict: Mapping[str, Any]) -> str:
     code, value, who = conflict.get("code"), conflict.get("value"), _who(conflict)
     if code == "ALREADY_EXISTS":
-        return f"Bereits vorhanden: {who}."
+        return T("Bereits vorhanden: {0}.", who)
     if code == "ALIAS_CONFLICT":
-        return f"Das Provider-Symbol {value} gehört bereits zu {who}."
-    stem = " (gleicher Symbolstamm mit anderer Börsenendung)" if conflict.get("match") == "STEM" else ""
-    return f"{CONFLICT_FIELD_TEXT.get(str(conflict.get('field')), 'Der Wert')} {value} gehört bereits zu {who}{stem}."
+        return T("Das Provider-Symbol {0} gehört bereits zu {1}.", value, who)
+    stem = T(" (gleicher Symbolstamm mit anderer Börsenendung)") if conflict.get("match") == "STEM" else ""
+    return T("{0} {1} gehört bereits zu {2}{3}.", CONFLICT_FIELD_TEXT.get(str(conflict.get('field')), T('Der Wert')), value, who, stem)
 
 
 def _warning_line(warning: Mapping[str, Any]) -> str:
     if warning.get("code") == "NAME_MATCH":
-        return f"Hinweis: Ein Wertpapier mit gleichem Namen existiert bereits: {_who(warning)}. Bitte prüfen, ob es dasselbe ist."
+        return T("Hinweis: Ein Wertpapier mit gleichem Namen existiert bereits: {0}. Bitte prüfen, ob es dasselbe ist.", _who(warning))
     if warning.get("code") == "EXISTING_SECURITY_INACTIVE":
-        return "Das vorhandene Wertpapier ist deaktiviert. Es wird hier nicht verändert."
+        return T("Das vorhandene Wertpapier ist deaktiviert. Es wird hier nicht verändert.")
     return ""
 
 
@@ -131,27 +132,27 @@ def describe_onboarding(res_ok: bool, data: Any, fallback_error: str = "") -> Ou
     d = _d(data)
     result = str(d.get("result") or "")
     if not res_ok or not result:
-        return Outcome("", "blocker", f"Die Aktion ist fehlgeschlagen: {d.get('message') or fallback_error or 'unbekannter Fehler'} Es wurde nichts angelegt.", tooltip=_tooltip([str(d.get("error") or "")]))
+        return Outcome("", "blocker", T("Die Aktion ist fehlgeschlagen: {0} Es wurde nichts angelegt.", d.get('message') or fallback_error or T("unbekannter Fehler")), tooltip=_tooltip([str(d.get("error") or "")]))
     warnings = [line for line in (_warning_line(_d(w)) for w in _l(d.get("warnings"))) if line]
     if result == "READY":
-        return Outcome(result, "info", "Keine Konflikte gefunden.", [*_summary(_d(d.get("planned"))), *warnings], _tooltip([result]), can_create=True)
+        return Outcome(result, "info", T("Keine Konflikte gefunden."), [*_summary(_d(d.get("planned"))), *warnings], _tooltip([result]), can_create=True)
     if result == "CREATED":
         who = _who({"symbol": d.get("symbol"), "name": d.get("name"), "security_id": d.get("security_id")})
-        watch = " und zur Watchlist hinzugefügt" if isinstance(d.get("watchlist"), dict) else ""
-        return Outcome(result, "info", f"{who} wurde im Security Master angelegt{watch}. Marktdaten werden beim nächsten regulären Lauf ergänzt.", warnings, _tooltip([result]), created=True)
+        watch = T(" und zur Watchlist hinzugefügt") if isinstance(d.get("watchlist"), dict) else ""
+        return Outcome(result, "info", T("{0} wurde im Security Master angelegt{1}. Marktdaten werden beim nächsten regulären Lauf ergänzt.", who, watch), warnings, _tooltip([result]), created=True)
     if result == "INVALID_INPUT":
-        lines = [f"{FIELD_TEXT.get(str(e.get('field')), str(e.get('field')))} {REASON_TEXT.get(str(e.get('reason')), 'ist ungültig.')}" for e in _l(d.get("errors")) if isinstance(e, dict)]
-        return Outcome(result, "warning", "Bitte die Eingaben korrigieren.", lines, _tooltip([result, *[str(_d(e).get("reason")) for e in _l(d.get("errors"))]]))
+        lines = [f"{FIELD_TEXT.get(str(e.get('field')), str(e.get('field')))} {REASON_TEXT.get(str(e.get('reason')), T('ist ungültig.'))}" for e in _l(d.get("errors")) if isinstance(e, dict)]
+        return Outcome(result, "warning", T("Bitte die Eingaben korrigieren."), lines, _tooltip([result, *[str(_d(e).get("reason")) for e in _l(d.get("errors"))]]))
     if result == "ERROR":
-        return Outcome(result, "blocker", f"Das Wertpapier konnte nicht angelegt werden: {d.get('message') or fallback_error or 'unbekannter Fehler'} Es wurde nichts angelegt.", tooltip=_tooltip([str(d.get("error") or "")]))
+        return Outcome(result, "blocker", T("Das Wertpapier konnte nicht angelegt werden: {0} Es wurde nichts angelegt.", d.get('message') or fallback_error or T("unbekannter Fehler")), tooltip=_tooltip([str(d.get("error") or "")]))
     conflicts = [_d(c) for c in _l(d.get("conflicts"))]
     codes = [result, *[str(c.get("code")) for c in conflicts]]
     if result == "ALREADY_EXISTS":
         existing = {**_d(d.get("existing")), "on_watchlist": bool(d.get("on_watchlist"))}
         lines = [f"Symbol: {existing.get('symbol') or DASH}", f"Name: {existing.get('name') or DASH}", f"security_id: {existing.get('security_id', DASH)}"]
-        lines.append("Auf der Watchlist: " + ("ja" if existing["on_watchlist"] else "nein"))
+        lines.append(T("Auf der Watchlist: ") + (T("ja") if existing["on_watchlist"] else T("nein")))
         lines += [line for line in (_conflict_line(c) for c in conflicts if c.get("code") != "ALREADY_EXISTS") if line] + warnings
-        return Outcome(result, "warning", "Wertpapier ist bereits im Security Master.", lines, _tooltip(codes), existing=existing)
+        return Outcome(result, "warning", T("Wertpapier ist bereits im Security Master."), lines, _tooltip(codes), existing=existing)
     if result in ("ISIN_CONFLICT", "SYMBOL_CONFLICT", "WKN_CONFLICT", "ALIAS_CONFLICT"):
-        return Outcome(result, "blocker", "Das Wertpapier kann so nicht angelegt werden:", [*[_conflict_line(c) for c in conflicts], *warnings], _tooltip(codes))
-    return Outcome(result, "blocker", f"Unerwartetes Ergebnis: {format_reason_code(result)}", tooltip=_tooltip([result]))
+        return Outcome(result, "blocker", T("Das Wertpapier kann so nicht angelegt werden:"), [*[_conflict_line(c) for c in conflicts], *warnings], _tooltip(codes))
+    return Outcome(result, "blocker", T("Unerwartetes Ergebnis: {0}", format_reason_code(result)), tooltip=_tooltip([result]))

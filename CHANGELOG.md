@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-29
+
+English user interface. German stays the default; English is a choice in the settings. No schema change, no new dependency.
+
+### Added
+- Setting `language` (`de` or `en`, page **Einstellungen**, field **Sprache / Language**): menus, tables, messages, status texts, numbers and dates in the chosen language (English: 1,234.56 € and 29 Dec 2026). The page reloads after a change; the handbook opens in the same language.
+- Translation table `viper_ai/shared/en.json` (German text → English, about 2,700 entries) shared by the server and the browser (`GET /api/i18n`), and `viper_ai/shared/i18n.py` (`T`, number, date and input formats of the chosen language). A text without an entry stays German. Module constants stay German and are translated where they are used; codes, database values and broker import formats are never translated.
+- Engine messages shown on the pages (manual transactions, master data, universal import, depot strategy, watchlist, broker reconciliation, risk profile, stress tests, investment review, depot history) go through `tools/trading/engine_i18n.py` (in the deploy manifest); without the `viper_ai` package the engine stays German.
+- Chat and Intelligence answer in the chosen language. Stored analyses and chat histories keep their language.
+- Test `tests/test_i18n.py`: every literal text passed to `T` in Python and JavaScript has an English entry with the same placeholders.
+
+### Changed
+- Form input follows the language (`parse_number` / `parseNumber`): German with a decimal comma (a point is accepted too), English with a decimal point and optional thousands commas.
+- Task status: the severity of a task result comes from its result code and data level instead of the German text.
+- Version 1.12.0. The command line, task logs and the MCP server for external clients stay German.
+
 ## [1.11.0] - 2026-12-29
 
 Watchlist with price, valuation and risk instead of the momentum score, the language model provider as a setting, and the fixes of the v1.10.0 audit. No schema change; the extra `web` gains the optional dependencies `openai` and `anthropic`.

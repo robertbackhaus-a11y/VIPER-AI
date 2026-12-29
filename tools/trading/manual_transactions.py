@@ -34,11 +34,12 @@ from typing import Any, Callable, Mapping, Optional
 import portfolio_scope
 import transaction_import as ti
 from corporate_actions import cumulative_split_factor, load_corporate_actions
+from engine_i18n import T, Texts
 
 KINDS = ("BUY", "SELL", "DIVIDEND", "TRANSFER", "OPENING")
 OPENING_FLAG = "opening_takeover"  # notes key of an opening holding (stored as TRANSFERIN): history before the takeover day is not recorded
 TAX_FIELDS = ("kapest", "soli", "kist", "withholding_tax")
-TAX_LABELS = {"kapest": "KapESt", "soli": "Soli", "kist": "KiSt", "withholding_tax": "Quellensteuer"}
+TAX_LABELS = Texts({"kapest": "KapESt", "soli": "Soli", "kist": "KiSt", "withholding_tax": "Quellensteuer"})
 TOLERANCE = 0.02  # EUR / currency units: rounding of broker statements
 CASH_SOURCE = "manual_transaction"
 _EPS = 1e-9
@@ -55,18 +56,18 @@ def _number(values: Mapping[str, Any], key: str, label: str, *, required: bool =
     raw = values.get(key)
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         if required:
-            raise ManualTransactionError(f"{label} fehlt")
+            raise ManualTransactionError(T("{0} fehlt", label))
         return None
     try:
         number = float(str(raw).strip().replace(",", ".")) if isinstance(raw, str) else float(raw)
     except (TypeError, ValueError):
-        raise ManualTransactionError(f"{label}: keine Zahl ({raw!r})") from None
+        raise ManualTransactionError(T("{0}: keine Zahl ({1})", label, f"{raw!r}")) from None
     if number != number or number in (float("inf"), float("-inf")):
-        raise ManualTransactionError(f"{label}: keine Zahl")
+        raise ManualTransactionError(T("{0}: keine Zahl", label))
     if positive and number <= 0:
-        raise ManualTransactionError(f"{label} muss größer als 0 sein")
+        raise ManualTransactionError(T("{0} muss größer als 0 sein", label))
     if minimum is not None and number < minimum:
-        raise ManualTransactionError(f"{label} darf nicht negativ sein")
+        raise ManualTransactionError(T("{0} darf nicht negativ sein", label))
     return number
 
 
@@ -78,13 +79,13 @@ def _text(values: Mapping[str, Any], key: str, limit: int = 500) -> Optional[str
 def _day(values: Mapping[str, Any]) -> str:
     text = _text(values, "trade_date", 10)
     if not text:
-        raise ManualTransactionError("Handelstag fehlt")
+        raise ManualTransactionError(T("Handelstag fehlt"))
     try:
         day = date.fromisoformat(text)
     except ValueError:
-        raise ManualTransactionError(f"Handelstag ungültig: {text} (JJJJ-MM-TT)") from None
+        raise ManualTransactionError(T("Handelstag ungültig: {0} (JJJJ-MM-TT)", text)) from None
     if day > datetime.now(timezone.utc).date() + timedelta(days=1):
-        raise ManualTransactionError("Der Handelstag liegt in der Zukunft: erfasst werden nur ausgeführte Transaktionen")
+        raise ManualTransactionError(T("Der Handelstag liegt in der Zukunft: erfasst werden nur ausgeführte Transaktionen"))
     return day.isoformat()
 
 
@@ -93,7 +94,7 @@ def _clock(values: Mapping[str, Any]) -> str:
     try:
         parsed = datetime.strptime(text if text.count(":") == 2 else text + ":00", "%H:%M:%S")
     except ValueError:
-        raise ManualTransactionError(f"Uhrzeit ungültig: {text} (HH:MM)") from None
+        raise ManualTransactionError(T("Uhrzeit ungültig: {0} (HH:MM)", text)) from None
     return parsed.strftime("%H:%M:%S")
 
 
@@ -130,21 +131,21 @@ def _security(conn: sqlite3.Connection, values: Mapping[str, Any]) -> tuple[Opti
     if security_id not in (None, ""):
         row = conn.execute("SELECT id, isin, symbol, name, asset_type FROM main.security WHERE id = ?", (int(security_id),)).fetchone()
         if row is None:
-            raise ManualTransactionError(f"Wertpapier {security_id} unbekannt")
+            raise ManualTransactionError(T("Wertpapier {0} unbekannt", security_id))
         if not row["isin"] and not row["symbol"]:
-            raise ManualTransactionError("Das Wertpapier hat weder ISIN noch Symbol; bitte zuerst in den Stammdaten ergänzen")
+            raise ManualTransactionError(T("Das Wertpapier hat weder ISIN noch Symbol; bitte zuerst in den Stammdaten ergänzen"))
         return int(row["id"]), row["isin"], row["symbol"], row["name"], row["asset_type"]
     isin = (_text(values, "isin", 12) or "").upper()
     if not isin:
-        raise ManualTransactionError("Wertpapier oder ISIN fehlt")
+        raise ManualTransactionError(T("Wertpapier oder ISIN fehlt"))
     row = conn.execute("SELECT id, isin, symbol, name, asset_type FROM main.security WHERE upper(isin) = ? ORDER BY id", (isin,)).fetchall()
     if len(row) == 1:
         return int(row[0]["id"]), row[0]["isin"], row[0]["symbol"], row[0]["name"], row[0]["asset_type"]
     if len(row) > 1:
-        raise ManualTransactionError(f"Die ISIN {isin} ist mehreren Wertpapieren zugeordnet; bitte das Wertpapier auswählen")
+        raise ManualTransactionError(T("Die ISIN {0} ist mehreren Wertpapieren zugeordnet; bitte das Wertpapier auswählen", isin))
     name = _text(values, "name", 200)
     if not name:
-        raise ManualTransactionError(f"Die ISIN {isin} ist noch unbekannt: für ein neues Wertpapier wird auch der Name gebraucht")
+        raise ManualTransactionError(T("Die ISIN {0} ist noch unbekannt: für ein neues Wertpapier wird auch der Name gebraucht", isin))
     asset_type = (_text(values, "asset_type", 20) or "stock").lower()
     return None, isin, (_text(values, "symbol", 20) or "").upper() or None, name, asset_type
 
@@ -161,10 +162,10 @@ def build_booking(conn: sqlite3.Connection, values: Mapping[str, Any], *, kind: 
     """Validate the form values and derive the booking (no write).  ``kind`` overrides the form's type (the two halves of a transfer)."""
     kind = (kind or str(values.get("transaction_type") or "")).upper()
     if kind not in ("BUY", "SELL", "DIVIDEND", "TRANSFEROUT", "TRANSFERIN", "OPENING"):
-        raise ManualTransactionError(f"Transaktionsart unbekannt: {kind or '–'}")
+        raise ManualTransactionError(T("Transaktionsart unbekannt: {0}", kind or '–'))
     portfolio_id = values.get("portfolio_id")
     if portfolio_id in (None, "", "all"):
-        raise ManualTransactionError("Zieldepot fehlt: eine Transaktion gehört immer zu genau einem Depot")
+        raise ManualTransactionError(T("Zieldepot fehlt: eine Transaktion gehört immer zu genau einem Depot"))
     try:
         portfolio_id = portfolio_scope.require_portfolio(conn, int(portfolio_id))
     except ValueError as exc:
@@ -173,36 +174,36 @@ def build_booking(conn: sqlite3.Connection, values: Mapping[str, Any], *, kind: 
     day, clock = _day(values), _clock(values)
     trade_currency = (_text(values, "currency", 3) or "EUR").upper()
     if len(trade_currency) != 3 or not trade_currency.isalpha():
-        raise ManualTransactionError(f"Handelswährung ungültig: {trade_currency}")
-    fx_rate = _number(values, "fx_rate", "Devisenkurs", positive=True)
+        raise ManualTransactionError(T("Handelswährung ungültig: {0}", trade_currency))
+    fx_rate = _number(values, "fx_rate", T("Devisenkurs"), positive=True)
     if trade_currency == "EUR":
         fx_rate = None
     booking_currency = "EUR" if fx_rate else trade_currency
-    fees = _number(values, "fees", "Gebühren") or 0.0
+    fees = _number(values, "fees", T("Gebühren")) or 0.0
     taxes = {key: _number(values, key, TAX_LABELS[key]) or 0.0 for key in TAX_FIELDS}
     tax_total = round(sum(taxes.values()), 2)
-    shares = _number(values, "shares", "Stückzahl", required=kind != "DIVIDEND", positive=kind != "DIVIDEND") or 0.0
-    price_trade = _number(values, "price", "Kurs", required=kind in ("BUY", "SELL"), positive=kind in ("BUY", "SELL", "OPENING"))
-    gross_trade = _number(values, "gross", "Bruttobetrag", positive=kind == "OPENING")
+    shares = _number(values, "shares", T("Stückzahl"), required=kind != "DIVIDEND", positive=kind != "DIVIDEND") or 0.0
+    price_trade = _number(values, "price", T("Kurs"), required=kind in ("BUY", "SELL"), positive=kind in ("BUY", "SELL", "OPENING"))
+    gross_trade = _number(values, "gross", T("Bruttobetrag"), positive=kind == "OPENING")
     if kind == "OPENING":
         # takeover of an existing holding: shares and cost basis are required; the average price and the cost basis derive from each other, never 0
         if gross_trade is None:
             if price_trade is None:
-                raise ManualTransactionError("Einstandswert fehlt: bei der Übernahme den Einstandswert oder den durchschnittlichen Kaufkurs angeben")
+                raise ManualTransactionError(T("Einstandswert fehlt: bei der Übernahme den Einstandswert oder den durchschnittlichen Kaufkurs angeben"))
             gross_trade = round(shares * price_trade, 2)
         elif price_trade is None:
             price_trade = round(gross_trade / shares, 6)
         elif abs(gross_trade - shares * price_trade) > max(TOLERANCE, abs(shares * price_trade) * 0.0005):
-            raise ManualTransactionError(f"Einstandswert {gross_trade:.2f} passt nicht zu Stückzahl × Ø Kaufkurs = {shares * price_trade:.2f} {trade_currency}")
+            raise ManualTransactionError(T("Einstandswert {0} passt nicht zu Stückzahl × Ø Kaufkurs = {1} {2}", f"{gross_trade:.2f}", f"{shares * price_trade:.2f}", trade_currency))
     if kind in ("BUY", "SELL"):
         expected = shares * price_trade
         if gross_trade is None:
             gross_trade = round(expected, 2)
         elif abs(gross_trade - expected) > max(TOLERANCE, abs(expected) * 0.0005):
-            raise ManualTransactionError(f"Bruttobetrag {gross_trade:.2f} passt nicht zu Stückzahl × Kurs = {expected:.2f} {trade_currency}")
+            raise ManualTransactionError(T("Bruttobetrag {0} passt nicht zu Stückzahl × Kurs = {1} {2}", f"{gross_trade:.2f}", f"{expected:.2f}", trade_currency))
     elif kind == "DIVIDEND":
         if not gross_trade:
-            raise ManualTransactionError("Bruttobetrag der Dividende fehlt")
+            raise ManualTransactionError(T("Bruttobetrag der Dividende fehlt"))
         price_trade = None
     if kind in ("TRANSFEROUT", "TRANSFERIN", "OPENING"):  # a takeover's cost basis already contains what the purchases cost
         fees, taxes, tax_total = 0.0, {key: 0.0 for key in TAX_FIELDS}, 0.0
@@ -214,18 +215,16 @@ def build_booking(conn: sqlite3.Connection, values: Mapping[str, Any], *, kind: 
         net_expected = amount - fees - tax_total
     else:
         net_expected = 0.0
-    net = _number(values, "net", "Nettobetrag", minimum=None)
+    net = _number(values, "net", T("Nettobetrag"), minimum=None)
     if net is None or kind in ("TRANSFEROUT", "TRANSFERIN", "OPENING"):
         net = round(net_expected, 2)
     elif abs(net - net_expected) > TOLERANCE:
         sign = "+" if kind == "BUY" else "−"
-        raise ManualTransactionError(f"Nettobetrag {net:.2f} passt nicht zu Brutto {amount:.2f} {sign} Gebühren {fees:.2f} {sign} Steuern {tax_total:.2f} = "
-                                     f"{net_expected:.2f} {booking_currency}. Bitte Beträge prüfen (Abweichung über {TOLERANCE:.2f}).")
+        raise ManualTransactionError(T("Nettobetrag {0} passt nicht zu Brutto {1} {2} Gebühren {3} {4} Steuern {5} = {6} {7}. Bitte Beträge prüfen (Abweichung über {8}).", f"{net:.2f}", f"{amount:.2f}", sign, f"{fees:.2f}", sign, f"{tax_total:.2f}", f"{net_expected:.2f}", booking_currency, f"{TOLERANCE:.2f}"))
     held = _position_currency(conn, portfolio_id, security_id, exclude)
     if held and held != booking_currency and kind != "TRANSFERIN":
-        hint = "ohne Devisenkurs (Buchung in der Handelswährung)" if booking_currency == "EUR" else "mit Devisenkurs (Buchung in EUR)"
-        raise ManualTransactionError(f"Die Position wird in {held} geführt, die Eingabe ergäbe eine Buchung in {booking_currency}. Bitte {hint} erfassen, "
-                                     "sonst wären Einstand und Ergebnis der Position falsch.")
+        hint = T("ohne Devisenkurs (Buchung in der Handelswährung)") if booking_currency == "EUR" else T("mit Devisenkurs (Buchung in EUR)")
+        raise ManualTransactionError(T("Die Position wird in {0} geführt, die Eingabe ergäbe eine Buchung in {1}. Bitte {2} erfassen, sonst wären Einstand und Ergebnis der Position falsch.", held, booking_currency, hint))
     details = {
         "manual_entry": True, "entry_kind": str(values.get("transaction_type") or kind).upper(),
         "trade_currency": trade_currency, "price_trade": price_trade, "gross_trade": gross_trade, "fx_rate": fx_rate,
@@ -245,9 +244,9 @@ def _opening_details(values: Mapping[str, Any], day: str) -> dict[str, Any]:
         try:
             original = date.fromisoformat(original).isoformat()
         except ValueError:
-            raise ManualTransactionError(f"Ursprüngliches Kaufdatum ungültig: {original} (JJJJ-MM-TT)") from None
+            raise ManualTransactionError(T("Ursprüngliches Kaufdatum ungültig: {0} (JJJJ-MM-TT)", original)) from None
         if original > day:
-            raise ManualTransactionError("Das ursprüngliche Kaufdatum liegt nach dem Übernahmestichtag")
+            raise ManualTransactionError(T("Das ursprüngliche Kaufdatum liegt nach dem Übernahmestichtag"))
     return {OPENING_FLAG: True, "takeover_date": day, "original_purchase_date": original}
 
 
@@ -259,12 +258,10 @@ def _check_opening(conn: sqlite3.Connection, booking: Booking) -> None:
     rows = conn.execute("SELECT transaction_date, transaction_type, notes FROM main.transactions WHERE portfolio_id = ? AND security_id = ? ORDER BY transaction_date",
                         (booking.portfolio_id, booking.security_id)).fetchall()
     if any(_notes(r["notes"]).get(OPENING_FLAG) for r in rows):
-        raise ManualTransactionError("Für dieses Wertpapier gibt es im Depot bereits einen übernommenen Anfangsbestand; bitte diesen stornieren und neu erfassen")
+        raise ManualTransactionError(T("Für dieses Wertpapier gibt es im Depot bereits einen übernommenen Anfangsbestand; bitte diesen stornieren und neu erfassen"))
     earlier = [r for r in rows if str(r["transaction_date"])[:10] <= booking.day]
     if earlier:
-        raise ManualTransactionError(f"Im Depot liegen für dieses Wertpapier schon {len(earlier)} Transaktion(en) bis zum Übernahmestichtag (erste am "
-                                     f"{str(earlier[0]['transaction_date'])[:10]}): der Bestand wäre doppelt gezählt. Den Stichtag nach der letzten erfassten "
-                                     "Transaktion wählen oder die Position über die Transaktionen erfassen.")
+        raise ManualTransactionError(T("Im Depot liegen für dieses Wertpapier schon {0} Transaktion(en) bis zum Übernahmestichtag (erste am {1}): der Bestand wäre doppelt gezählt. Den Stichtag nach der letzten erfassten Transaktion wählen oder die Position über die Transaktionen erfassen.", len(earlier), str(earlier[0]['transaction_date'])[:10]))
 
 
 def _canonical_date(day: str, clock: str) -> str:
@@ -285,7 +282,7 @@ def _free_moment(conn: sqlite3.Connection, booking: Booking, exclude: Optional[i
         if not taken:
             return stored
         moment += timedelta(seconds=1)
-    raise ManualTransactionError("Für diesen Tag gibt es bereits zu viele gleichartige Buchungen; bitte eine Uhrzeit angeben")
+    raise ManualTransactionError(T("Für diesen Tag gibt es bereits zu viele gleichartige Buchungen; bitte eine Uhrzeit angeben"))
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -328,8 +325,7 @@ def _replay(conn: sqlite3.Connection, portfolio_id: int, security_id: int, extra
 def _check_quantities(steps: list[dict[str, Any]], label: str) -> None:
     for step in steps:
         if step["transaction_type"] in ("SELL", "TRANSFEROUT") and step["quantity"] > step["shares_before"] + 1e-6:
-            raise ManualTransactionError(f"{label}: am {str(step['transaction_date'])[:10]} würden {step['quantity']:g} Stück abgehen, im Depot lagen aber nur "
-                                         f"{step['shares_before']:g} Stück. Bitte Stückzahl und Datum prüfen.")
+            raise ManualTransactionError(T("{0}: am {1} würden {2} Stück abgehen, im Depot lagen aber nur {3} Stück. Bitte Stückzahl und Datum prüfen.", label, str(step['transaction_date'])[:10], f"{step['quantity']:g}", f"{step['shares_before']:g}"))
 
 
 def _gain(step: dict[str, Any]) -> float:
@@ -414,15 +410,15 @@ def cash_plan(conn: sqlite3.Connection, portfolio_id: int, day: str, effect: Opt
     """What a cash adjustment would do: the latest cash state, the new value and whether the adjustment is suggested (booking not older than that state)."""
     latest = _latest_cash(conn, portfolio_id)
     if effect is None:
-        return {"possible": False, "reason": "Die Buchung ist nicht in EUR: der Cash wird nicht automatisch angepasst."}
+        return {"possible": False, "reason": T("Die Buchung ist nicht in EUR: der Cash wird nicht automatisch angepasst.")}
     if not effect:
-        return {"possible": False, "reason": "Die Buchung verändert den Cash nicht."}
+        return {"possible": False, "reason": T("Die Buchung verändert den Cash nicht.")}
     if latest is None or latest["cash_available"] is None:
-        return {"possible": False, "reason": "Für das Depot ist noch kein Cash-Stand erfasst (Einstellungen → Depots)."}
+        return {"possible": False, "reason": T("Für das Depot ist noch kein Cash-Stand erfasst (Einstellungen → Depots).")}
     suggested = day >= str(latest["as_of"])[:10]
     return {"possible": True, "effect_eur": effect, "before_eur": round(float(latest["cash_available"]), 2), "after_eur": round(float(latest["cash_available"]) + effect, 2),
             "state_as_of": latest["as_of"], "suggested": suggested,
-            "reason": None if suggested else f"Der letzte Cash-Stand vom {str(latest['as_of'])[:10]} ist jünger als die Buchung und enthält sie vermutlich schon."}
+            "reason": None if suggested else T("Der letzte Cash-Stand vom {0} ist jünger als die Buchung und enthält sie vermutlich schon.", str(latest['as_of'])[:10])}
 
 
 def _adjust_cash(conn: sqlite3.Connection, portfolio_id: int, effect: Optional[float], note: str) -> Optional[dict[str, Any]]:
@@ -484,7 +480,7 @@ def _blocked(plan: dict[str, Any]) -> Optional[str]:
         if record["classification"] in (ti.CLASS_INVALID, ti.CLASS_UNKNOWN_SECURITY, ti.CLASS_CONFLICT):
             return f"{record['classification']}: {record['classification_reason']}"
         if record["classification"] == ti.CLASS_DUPLICATE:
-            return f"Diese Transaktion ist bereits gebucht ({record['classification_reason']})"
+            return T("Diese Transaktion ist bereits gebucht ({0})", record['classification_reason'])
     return None
 
 
@@ -505,7 +501,7 @@ def _run(conn: sqlite3.Connection, booking: Booking, *, strategy: Optional[str],
                 sid = booking.security_id or next((c["security_id"] for c in planned.get("created_securities", [])), None)
                 if sid is None or not planned.get("inserted_transaction_ids"):
                     return
-                _check_quantities(_replay(copy, booking.portfolio_id, sid), "Bestand")
+                _check_quantities(_replay(copy, booking.portfolio_id, sid), T("Bestand"))
                 copy.execute("BEGIN")
                 recompute_manual_results(copy, booking.portfolio_id, sid)
                 copy.execute("COMMIT")
@@ -526,13 +522,13 @@ def _run(conn: sqlite3.Connection, booking: Booking, *, strategy: Optional[str],
             raise ManualTransactionError(blocked)
         def finish(target: sqlite3.Connection, inserted: list[int]) -> dict[str, Any]:
             if not inserted:
-                raise ManualTransactionError("Nichts gebucht: die Prüfung hat keine neue Transaktion ergeben")
+                raise ManualTransactionError(T("Nichts gebucht: die Prüfung hat keine neue Transaktion ergeben"))
             sid = int(target.execute("SELECT security_id FROM main.transactions WHERE id = ?", (inserted[0],)).fetchone()[0])
             return {"transaction_id": inserted[0], "security_id": sid, **(before_commit(target, inserted[0], sid) if before_commit else {})}
 
         result = ti.apply_import_plan(conn, plan, expected_plan_token=plan.plan_token, include_historical=True, before_commit=finish)
         if not result["before_commit"]:
-            raise ManualTransactionError("Nichts gebucht: die Prüfung hat keine neue Transaktion ergeben")
+            raise ManualTransactionError(T("Nichts gebucht: die Prüfung hat keine neue Transaktion ergeben"))
         return {**result["before_commit"], "moment": moment, "before": before, "open_items": result.get("open_items", []),
                 "created_securities": result.get("created_securities", []), "campaigns_created": result.get("campaigns_created", [])}
     finally:
@@ -543,7 +539,7 @@ def _finish(conn: sqlite3.Connection, portfolio_id: int, security_id: int, *, ca
             opening_cash: Optional[tuple[str, float]] = None) -> dict[str, Any]:
     """Inside the write transaction of the booking: check the quantities, recompute the manual results of the position, optionally record the cash.
     ``opening_cash`` = (takeover day, cash): the cash of the depot at the takeover day as its capital state (a balance, not a booking)."""
-    _check_quantities(_replay(conn, portfolio_id, security_id), "Bestand")
+    _check_quantities(_replay(conn, portfolio_id, security_id), T("Bestand"))
     delta = recompute_manual_results(conn, portfolio_id, security_id)
     adjusted = _adjust_cash(conn, portfolio_id, cash, cash_note) if cash is not None else None
     if opening_cash is not None:
@@ -576,32 +572,31 @@ def _opening_inputs(conn: sqlite3.Connection, booking: Booking, values: Mapping[
     _check_opening(conn, booking)
     strategy = (_text(values, "strategy", 12) or "").lower()
     if strategy not in ti.IMPORT_STRATEGIES:
-        raise ManualTransactionError("Strategie fehlt: einen übernommenen Bestand als Long-Term oder Swing zuordnen")
+        raise ManualTransactionError(T("Strategie fehlt: einen übernommenen Bestand als Long-Term oder Swing zuordnen"))
     campaign = _text(values, "campaign_opened_at", 10)
     if strategy == "swing":
         if not campaign:
-            raise ManualTransactionError("Swing braucht einen ausdrücklichen Kampagnenstart (frühestens der Übernahmestichtag)")
+            raise ManualTransactionError(T("Swing braucht einen ausdrücklichen Kampagnenstart (frühestens der Übernahmestichtag)"))
         try:
             campaign = date.fromisoformat(campaign).isoformat()
         except ValueError:
-            raise ManualTransactionError(f"Kampagnenstart ungültig: {campaign} (JJJJ-MM-TT)") from None
+            raise ManualTransactionError(T("Kampagnenstart ungültig: {0} (JJJJ-MM-TT)", campaign)) from None
         if campaign < booking.day:
-            raise ManualTransactionError("Der Kampagnenstart liegt vor dem Übernahmestichtag: davor ist kein Bestand erfasst")
+            raise ManualTransactionError(T("Der Kampagnenstart liegt vor dem Übernahmestichtag: davor ist kein Bestand erfasst"))
     else:
         campaign = None
-    cash = _number(values, "opening_cash", "Cash zum Stichtag")
+    cash = _number(values, "opening_cash", T("Cash zum Stichtag"))
     if cash is not None and not portfolio_scope.cash_available(conn):
-        raise ManualTransactionError("Der Cash je Depot ist in dieser Datenbank nicht eingerichtet (Migration Migrate-TradingPortfolioCash.py)")
+        raise ManualTransactionError(T("Der Cash je Depot ist in dieser Datenbank nicht eingerichtet (Migration Migrate-TradingPortfolioCash.py)"))
     latest = _latest_cash(conn, booking.portfolio_id) if cash is not None else None
     if latest is not None and str(latest["as_of"])[:10] > booking.day:
-        raise ManualTransactionError(f"Für das Depot gibt es schon einen jüngeren Cash-Stand vom {str(latest['as_of'])[:10]}: den Cash zum Stichtag leer lassen "
-                                     "oder auf der Seite Kapital pflegen")
+        raise ManualTransactionError(T("Für das Depot gibt es schon einen jüngeren Cash-Stand vom {0}: den Cash zum Stichtag leer lassen oder auf der Seite Kapital pflegen", str(latest['as_of'])[:10]))
     return strategy, campaign, cash
 
 
 def _refuse_open_campaign(result: dict[str, Any], strategy: str) -> None:
     if strategy == "swing" and any(item.get("code") == ti.CAMPAIGN_INITIALIZATION_REQUIRED for item in result.get("open_items", [])):
-        raise ManualTransactionError("Die Swing-Kampagne lässt sich zu diesem Kampagnenstart nicht eindeutig anlegen; bitte den Kampagnenstart prüfen")
+        raise ManualTransactionError(T("Die Swing-Kampagne lässt sich zu diesem Kampagnenstart nicht eindeutig anlegen; bitte den Kampagnenstart prüfen"))
 
 
 def preview(conn: sqlite3.Connection, values: Mapping[str, Any]) -> dict[str, Any]:
@@ -610,14 +605,14 @@ def preview(conn: sqlite3.Connection, values: Mapping[str, Any]) -> dict[str, An
         return _transfer(conn, values, write=False)
     booking = build_booking(conn, values)
     if booking.kind in ("SELL",) and booking.security_id is None:
-        raise ManualTransactionError("Ein Verkauf braucht ein Wertpapier, das im Depot liegt")
+        raise ManualTransactionError(T("Ein Verkauf braucht ein Wertpapier, das im Depot liegt"))
     if booking.kind == "OPENING":
         strategy, campaign, cash = _opening_inputs(conn, booking, values)
         result = _run(conn, booking, strategy=strategy, write=False, campaign=campaign)
         _refuse_open_campaign(result, strategy)
-        plan = {"possible": False, "reason": "Die Übernahme verändert den Cash nicht."}
+        plan = {"possible": False, "reason": T("Die Übernahme verändert den Cash nicht.")}
         if cash is not None:
-            plan = {"possible": False, "opening_cash": cash, "reason": f"Cash des Depots zum Stichtag {booking.day}: {cash:.2f} EUR (wird als Kapitalstand erfasst)."}
+            plan = {"possible": False, "opening_cash": cash, "reason": T("Cash des Depots zum Stichtag {0}: {1} EUR (wird als Kapitalstand erfasst).", booking.day, f"{cash:.2f}")}
         return {"ok": True, "kind": booking.kind, "booking": _booking_view(booking), **result, "cash_effect_eur": 0.0, "cash": plan}
     result = _run(conn, booking, strategy=_text(values, "strategy", 12), write=False)
     effect = cash_effect(booking.kind, booking.net, booking.currency)
@@ -631,9 +626,9 @@ def create(conn: sqlite3.Connection, values: Mapping[str, Any]) -> dict[str, Any
         return _transfer(conn, values, write=True)
     booking = build_booking(conn, values)
     if booking.kind == "SELL" and booking.security_id is None:
-        raise ManualTransactionError("Ein Verkauf braucht ein Wertpapier, das im Depot liegt")
+        raise ManualTransactionError(T("Ein Verkauf braucht ein Wertpapier, das im Depot liegt"))
     if booking.security_id is not None and booking.kind in ("SELL",):
-        _check_quantities(_replay(conn, booking.portfolio_id, booking.security_id, extra=_hypothetical(booking)), "Verkauf")
+        _check_quantities(_replay(conn, booking.portfolio_id, booking.security_id, extra=_hypothetical(booking)), T("Verkauf"))
     strategy, campaign, opening_cash = _text(values, "strategy", 12), None, None
     if booking.kind == "OPENING":
         strategy, campaign, opening_cash = _opening_inputs(conn, booking, values)
@@ -642,7 +637,7 @@ def create(conn: sqlite3.Connection, values: Mapping[str, Any]) -> dict[str, Any
 
     def finish(target: sqlite3.Connection, transaction_id: int, security_id: int) -> dict[str, Any]:
         return _finish(target, booking.portfolio_id, security_id, cash=effect if values.get("adjust_cash") and booking.kind != "OPENING" else None,
-                       cash_note=f"Manuelle Transaktion {transaction_id} ({booking.kind} {booking.day})",
+                       cash_note=T("Manuelle Transaktion {0} ({1} {2})", transaction_id, booking.kind, booking.day),
                        opening_cash=(booking.day, opening_cash) if opening_cash is not None else None)
 
     result = _run(conn, booking, strategy=strategy, write=True, campaign=campaign, before_commit=finish)
@@ -666,35 +661,35 @@ def _booking_view(booking: Booking) -> dict[str, Any]:
 def _transfer(conn: sqlite3.Connection, values: Mapping[str, Any], *, write: bool) -> dict[str, Any]:
     target = values.get("target_portfolio_id")
     if target in (None, ""):
-        raise ManualTransactionError("Ziel des Depotübertrags fehlt")
+        raise ManualTransactionError(T("Ziel des Depotübertrags fehlt"))
     out = build_booking(conn, values, kind="TRANSFEROUT")
     if out.security_id is None:
-        raise ManualTransactionError("Übertragen werden kann nur ein Wertpapier, das im Quelldepot liegt")
+        raise ManualTransactionError(T("Übertragen werden kann nur ein Wertpapier, das im Quelldepot liegt"))
     try:
         target = portfolio_scope.require_portfolio(conn, int(target))
     except ValueError as exc:
         raise ManualTransactionError(str(exc)) from exc
     if target == out.portfolio_id:
-        raise ManualTransactionError("Quell- und Zieldepot sind gleich")
+        raise ManualTransactionError(T("Quell- und Zieldepot sind gleich"))
     moment = _free_moment(conn, out)
     steps = _replay(conn, out.portfolio_id, out.security_id, extra=_hypothetical(out, moment))
-    _check_quantities(steps, "Depotübertrag")
+    _check_quantities(steps, T("Depotübertrag"))
     step = next(s for s in steps if s["id"] is None)
     basis = round(step["basis_removed"], 2)
     if basis <= 0:
-        raise ManualTransactionError("Die übertragenen Stücke haben keinen Einstand im Quelldepot")
+        raise ManualTransactionError(T("Die übertragenen Stücke haben keinen Einstand im Quelldepot"))
     link = {"transfer_from": out.portfolio_id, "transfer_to": target, "transfer_cost_basis": basis}
     out = Booking(**{**out.__dict__, "amount": basis, "price": basis / out.shares, "details": {**out.details, **link, "net": 0.0}})
     held = _position_currency(conn, target, out.security_id)
     if held and held != out.currency:
-        raise ManualTransactionError(f"Im Zieldepot wird die Position in {held} geführt, im Quelldepot in {out.currency}: ein Übertrag würde Einstände vermischen")
+        raise ManualTransactionError(T("Im Zieldepot wird die Position in {0} geführt, im Quelldepot in {1}: ein Übertrag würde Einstände vermischen", held, out.currency))
     inn = Booking(**{**out.__dict__, "kind": "TRANSFERIN", "portfolio_id": target})
     strategy = _text(values, "strategy", 12) or _strategy_of(conn, out.portfolio_id, out.security_id)
     if not write:
         source = _run(conn, out, strategy=None, write=False)
         target_result = _run(conn, inn, strategy=strategy, write=False)
         return {"ok": True, "kind": "TRANSFER", "cost_basis": basis, "currency": out.currency, "source": source, "target": target_result,
-                "booking": _booking_view(out), "cash_effect_eur": 0.0, "cash": {"possible": False, "reason": "Ein Depotübertrag verändert den Cash nicht."}}
+                "booking": _booking_view(out), "cash_effect_eur": 0.0, "cash": {"possible": False, "reason": T("Ein Depotübertrag verändert den Cash nicht.")}}
     first = _run(conn, out, strategy=None, write=True)
 
     def pair(target: sqlite3.Connection, transaction_id: int, _security_id: int) -> dict[str, Any]:
@@ -729,7 +724,7 @@ def _stored(conn: sqlite3.Connection, transaction_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT t.*, s.isin, s.symbol, s.name FROM main.transactions t JOIN main.security s ON s.id = t.security_id WHERE t.id = ?",
                        (int(transaction_id),)).fetchone()
     if row is None:
-        raise ManualTransactionError(f"Transaktion {transaction_id} gibt es nicht")
+        raise ManualTransactionError(T("Transaktion {0} gibt es nicht", transaction_id))
     return row
 
 
@@ -772,13 +767,12 @@ def _correction(conn: sqlite3.Connection, transaction_id: int, values: Mapping[s
     row = _stored(conn, transaction_id)
     kind = row["transaction_type"]
     if kind in ("TRANSFERIN", "TRANSFEROUT", "COST"):
-        raise ManualTransactionError("Depotüberträge und Kostenbuchungen werden storniert und neu erfasst, nicht geändert")
+        raise ManualTransactionError(T("Depotüberträge und Kostenbuchungen werden storniert und neu erfasst, nicht geändert"))
     merged = {**form_values(conn, transaction_id), **{k: v for k, v in values.items() if k not in ("portfolio_id", "security_id", "isin", "transaction_type")}}
     booking = build_booking(conn, merged, kind=kind, exclude=int(row["id"]))
     events = _campaign_events(conn, int(row["id"]))
     if events and (abs(float(row["shares"] or 0.0) - booking.shares) > _EPS or str(row["transaction_date"])[:10] != booking.day):
-        raise ManualTransactionError("Die Transaktion ist mit einer Swing-Kampagne verknüpft: Stückzahl und Datum bleiben, damit die Kampagne stimmt. "
-                                     "Andere Angaben können geändert werden.")
+        raise ManualTransactionError(T("Die Transaktion ist mit einer Swing-Kampagne verknüpft: Stückzahl und Datum bleiben, damit die Kampagne stimmt. Andere Angaben können geändert werden."))
     moment = row["transaction_date"] if str(row["transaction_date"])[:10] == booking.day and not values.get("trade_time") else _free_moment(conn, booking, exclude=int(row["id"]))
     return row, booking, moment
 
@@ -804,7 +798,7 @@ def _apply_correction(conn: sqlite3.Connection, row: sqlite3.Row, booking: Booki
     if imported_result:
         conn.execute("UPDATE main.portfolio_position SET realized_gain = COALESCE(realized_gain, 0) - ? WHERE portfolio_id = ? AND security_id = ?",
                      (imported_result, int(row["portfolio_id"]), int(row["security_id"])))
-    _check_quantities(_replay(conn, int(row["portfolio_id"]), int(row["security_id"])), "Bestand nach der Korrektur")
+    _check_quantities(_replay(conn, int(row["portfolio_id"]), int(row["security_id"])), T("Bestand nach der Korrektur"))
     return {"realized_change": recompute_manual_results(conn, int(row["portfolio_id"]), int(row["security_id"])) - imported_result}
 
 
@@ -837,8 +831,7 @@ def correct(conn: sqlite3.Connection, transaction_id: int, values: Mapping[str, 
         return {**change, "after": {"position": _position(target, pid, sid), "dividends_net": _dividends(target, pid, sid)}, "realized_gain": stored.get("realized_gain")}
 
     imported = not _notes(row["notes"]).get("manual_entry")
-    warning = ("Die Transaktion stammt aus einem Import. Nach der Korrektur weicht sie von der Importdatei ab: ein erneuter Import derselben Datei meldet sie als "
-               "Konflikt, bis die Quelle ebenfalls korrigiert ist.") if imported else None
+    warning = (T("Die Transaktion stammt aus einem Import. Nach der Korrektur weicht sie von der Importdatei ab: ein erneuter Import derselben Datei meldet sie als Konflikt, bis die Quelle ebenfalls korrigiert ist.")) if imported else None
     if not write:
         result = _simulate(conn, work)
         return {"ok": True, "transaction_id": int(transaction_id), "booking": _booking_view(booking), "before": before, **result, "cash_effect_eur": effect,
@@ -846,7 +839,7 @@ def correct(conn: sqlite3.Connection, transaction_id: int, values: Mapping[str, 
     conn.execute("BEGIN IMMEDIATE")
     try:
         result = work(conn)
-        cash = _adjust_cash(conn, pid, effect, f"Korrektur Transaktion {transaction_id}") if values.get("adjust_cash") else None
+        cash = _adjust_cash(conn, pid, effect, T("Korrektur Transaktion {0}", transaction_id)) if values.get("adjust_cash") else None
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -868,12 +861,11 @@ def cancel(conn: sqlite3.Connection, transaction_id: int, *, write: bool, adjust
     row = _stored(conn, transaction_id)
     notes = _notes(row["notes"])
     if not notes.get("manual_entry"):
-        raise ManualTransactionError("Nur manuell erfasste Transaktionen können storniert werden; eine importierte wird in der Quelle korrigiert oder hier geändert")
+        raise ManualTransactionError(T("Nur manuell erfasste Transaktionen können storniert werden; eine importierte wird in der Quelle korrigiert oder hier geändert"))
     ids = [int(row["id"])] + ([int(notes["transfer_pair_id"])] if notes.get("transfer_pair_id") else [])
     for tid in ids:
         if _campaign_events(conn, tid, own_events=False):
-            raise ManualTransactionError(f"Transaktion {tid} hat die Swing-Kampagne eröffnet oder ist mit einem eigens erfassten Kampagnenereignis verknüpft; "
-                                         "erst die Kampagne bearbeiten (viper-ai run Manage-TradingSwingCampaigns.py)")
+            raise ManualTransactionError(T("Transaktion {0} hat die Swing-Kampagne eröffnet oder ist mit einem eigens erfassten Kampagnenereignis verknüpft; erst die Kampagne bearbeiten (viper-ai run Manage-TradingSwingCampaigns.py)", tid))
     effect = cash_effect(row["transaction_type"], _stored_net(row), row["currency"] or "EUR")
     effect = -effect if effect else effect
     pairs = [(int(r["portfolio_id"]), int(r["security_id"])) for r in (_stored(conn, tid) for tid in ids)]
@@ -891,7 +883,7 @@ def cancel(conn: sqlite3.Connection, transaction_id: int, *, write: bool, adjust
                 target.execute("UPDATE main.portfolio_position SET realized_gain = COALESCE(realized_gain, 0) - ? WHERE portfolio_id = ? AND security_id = ?",
                                (float(stored["realized_gain"]), pid, sid))
         for pid, sid in sorted(set(pairs)):
-            _check_quantities(_replay(target, pid, sid), "Bestand nach dem Storno")
+            _check_quantities(_replay(target, pid, sid), T("Bestand nach dem Storno"))
             recompute_manual_results(target, pid, sid)
         return {"after": {f"{pid}:{sid}": _position(target, pid, sid) for pid, sid in sorted(set(pairs))}}
 
@@ -902,7 +894,7 @@ def cancel(conn: sqlite3.Connection, transaction_id: int, *, write: bool, adjust
     conn.execute("BEGIN IMMEDIATE")
     try:
         result = work(conn)
-        cash = _adjust_cash(conn, pairs[0][0], effect, f"Storno Transaktion {transaction_id}") if adjust_cash else None
+        cash = _adjust_cash(conn, pairs[0][0], effect, T("Storno Transaktion {0}", transaction_id)) if adjust_cash else None
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -940,11 +932,10 @@ def _batch_values(rows: list[Mapping[str, Any]], common: Mapping[str, Any]) -> l
         try:
             kind = BATCH_KINDS.get(str(row.get("transaction_type") or "").strip().upper())
             if kind is None:
-                raise ManualTransactionError(f"Art unbekannt: {row.get('transaction_type') or '–'} (Kauf, Verkauf, Dividende oder Anfangsbestand; "
-                                             "Depotüberträge einzeln erfassen)")
+                raise ManualTransactionError(T("Art unbekannt: {0} (Kauf, Verkauf, Dividende oder Anfangsbestand; Depotüberträge einzeln erfassen)", row.get('transaction_type') or '–'))
             strategy = str(row.get("strategy") or "").strip().upper()
             if strategy not in BATCH_STRATEGIES:
-                raise ManualTransactionError(f"Strategie unbekannt: {row.get('strategy')} (Long-Term oder Swing)")
+                raise ManualTransactionError(T("Strategie unbekannt: {0} (Long-Term oder Swing)", row.get('strategy')))
             values.update(transaction_type=kind, strategy=BATCH_STRATEGIES[strategy])
             values["trade_date"], values["original_purchase_date"] = _batch_date(values["trade_date"]), _batch_date(values["original_purchase_date"]) or None
             for key in BATCH_NUMBERS:
@@ -995,7 +986,7 @@ def _refuse_rebooking(conn: sqlite3.Connection, portfolio_id: int, lines: list[d
                              "AND abs(COALESCE(shares, 0) - ?) < 1e-9 AND abs(COALESCE(amount, 0) - ?) < 0.005 LIMIT 1",
                              (portfolio_id, line["security_id"], stored_type(line["kind"]), line["day"], line["shares"] or 0.0, line["amount"] or 0.0)).fetchone()
         if found:
-            line.update(ok=False, message=f"bereits gebucht (Transaktion {found[0]}): eine gleich große zweite Teilausführung einzeln mit Uhrzeit erfassen")
+            line.update(ok=False, message=T("bereits gebucht (Transaktion {0}): eine gleich große zweite Teilausführung einzeln mit Uhrzeit erfassen", found[0]))
 
 
 def batch(conn: sqlite3.Connection, rows: list[Mapping[str, Any]], common: Mapping[str, Any], *, write: bool = False) -> dict[str, Any]:
@@ -1005,12 +996,12 @@ def batch(conn: sqlite3.Connection, rows: list[Mapping[str, Any]], common: Mappi
     the same way and books only when every row is bookable; if a row still fails on the real database, the booking tables are restored to their state
     before the batch (``_restore_booking``; what scheduled tasks wrote meanwhile stays).  The depot is that of the batch, always named explicitly."""
     if common.get("portfolio_id") in (None, "", "all"):
-        raise ManualTransactionError("Zieldepot fehlt: die Mehrfacherfassung bucht immer in genau ein gewähltes Depot")
+        raise ManualTransactionError(T("Zieldepot fehlt: die Mehrfacherfassung bucht immer in genau ein gewähltes Depot"))
     rows = [r for r in rows if any(str(v or "").strip() for v in r.values())]
     if not rows:
-        raise ManualTransactionError("Keine Zeilen erfasst")
+        raise ManualTransactionError(T("Keine Zeilen erfasst"))
     if len(rows) > BATCH_LIMIT:
-        raise ManualTransactionError(f"Höchstens {BATCH_LIMIT} Zeilen auf einmal")
+        raise ManualTransactionError(T("Höchstens {0} Zeilen auf einmal", BATCH_LIMIT))
     entries = _batch_values(rows, common)
     copy = _copy(conn)
     try:
@@ -1032,7 +1023,7 @@ def batch(conn: sqlite3.Connection, rows: list[Mapping[str, Any]], common: Mappi
                 lines[number - 1]["transaction_id"] = create(conn, values)["transaction_id"]
             except Exception as exc:
                 _restore_booking(conn, snapshot)  # all or nothing: the rows booked before this one go again
-                raise ManualTransactionError(f"Zeile {number}: {exc} – nichts gebucht") from exc
+                raise ManualTransactionError(T("Zeile {0}: {1} – nichts gebucht", number, exc)) from exc
     finally:
         snapshot.close()
     return {**result, "written": True}

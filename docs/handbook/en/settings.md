@@ -9,11 +9,19 @@ The **Einstellungen und Diagnose** (settings and diagnostics) page (gear at the 
 ![Settings](../images/settings.png)
 
 1. **Diagnose** (diagnostics): database and status, log folder, task definitions, settings file, engine folder, Ollama URL, model, reachability, version
-2. **Einstellungen** (settings): language model provider (Ollama, Basalt, OpenAI, Anthropic), URL and model per provider (chosen from the models of the active provider), database, refresh (seconds), thinking in chat
+2. **Einstellungen** (settings): language (Deutsch or English), language model provider (Ollama, Basalt, OpenAI, Anthropic), URL and model per provider (chosen from the models of the active provider), database, refresh (seconds), thinking in chat
 3. **Depots**: name, transactions, positions, status; rename, deactivate/activate, delete; create a new depot
 4. **Tool-Klassifikation** (tool classification): which tools are read-only and which actions the interface may perform
 
 ## Step by step
+
+### Choosing the language
+
+1. Under **Sprache / Language** choose Deutsch or English.
+2. **Save.** The page reloads and shows menus, tables, messages, numbers and dates in the chosen language (German: 1.234,56 € and 29.12.2026, English: 1,234.56 € and 29 Dec 2026). The user guide opens in the same language.
+3. Chat and Intelligence answer in the chosen language. Stored analyses and chat histories stay in the language they were created in.
+
+Input follows the language: German with a decimal comma (a point is accepted too), English with a decimal point and optional thousands commas. Import files keep their own number format chosen per column. The command line, the logs of the scheduled tasks and the MCP server for external clients stay German.
 
 ### Choosing the Ollama model
 

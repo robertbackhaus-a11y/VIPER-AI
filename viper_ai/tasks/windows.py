@@ -29,6 +29,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Protocol
 from xml.sax.saxutils import escape
+from ..shared.i18n import T, Texts, texts
 
 LOG = logging.getLogger(__name__)  # without a configured handler: stderr, i.e. the console or web.log
 
@@ -63,7 +64,7 @@ def powershell_args(script: str) -> list[str]:
 
 def _quote(text: str) -> str:
     if "'" in text:
-        raise ValueError(f"unzulässiges Zeichen in {text!r}")
+        raise ValueError(T("unzulässiges Zeichen in {0}", f"{text!r}"))
     return f"'{text}'"
 
 
@@ -138,8 +139,8 @@ def summary(xml_text: str) -> dict:
     }
 
 
-DRIFT_TEXT = {"command": "Programm", "arguments": "Argumente", "workdir": "Arbeitsverzeichnis", "triggers": "Zeitplan", "enabled": "Aktiviert",
-              "multiple_instances": "Mehrfachstart", "start_when_available": "Nachholen", "time_limit": "Zeitlimit"}
+DRIFT_TEXT = Texts({"command": "Programm", "arguments": "Argumente", "workdir": "Arbeitsverzeichnis", "triggers": "Zeitplan", "enabled": "Aktiviert",
+              "multiple_instances": "Mehrfachstart", "start_when_available": "Nachholen", "time_limit": "Zeitlimit"})
 
 
 def drift(registered_xml: str, wanted_xml: str) -> list[str]:
@@ -201,7 +202,7 @@ class WindowsBackend:
         if code != 0:
             # the raw PowerShell error can quote the script, task XML or paths: it goes to the log, the caller (page, CLI) gets a fixed text
             LOG.warning("PowerShell exit code %s: %s", code, err.strip() or "no message")
-            raise RuntimeError(f"Die Windows-Aufgabenplanung hat den Befehl abgelehnt (PowerShell-Code {code}; Details im Log)")
+            raise RuntimeError(T("Die Windows-Aufgabenplanung hat den Befehl abgelehnt (PowerShell-Code {0}; Details im Log)", code))
         return out
 
     def wanted_xml(self, task: TaskDefinition, name: str, command) -> str:
@@ -233,17 +234,17 @@ class WindowsBackend:
             try:
                 info.drift = drift(str(item.get("xml") or ""), self.wanted_xml(task, name, command))
             except ET.ParseError:
-                info.drift = ["Definition nicht lesbar"]
+                info.drift = [T("Definition nicht lesbar")]
             infos[name] = info
         return infos
 
     def deploy(self, name: str, task: TaskDefinition, command, current: Optional[TaskInfo], dry_run: bool = False) -> str:
         """Register the task when it is missing or differs from the definition; returns ``angelegt`` / ``aktualisiert`` / ``unverändert``."""
         if current is not None and current.found and not current.drift:
-            return "unverändert"
-        action = "aktualisiert" if current is not None and current.found else "angelegt"
+            return T("unverändert")
+        action = T("aktualisiert") if current is not None and current.found else T("angelegt")
         if dry_run:
-            return action + " (Probelauf)"
+            return action + T(" (Probelauf)")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "task.xml"
             path.write_text(self.wanted_xml(task, name, command), encoding="utf-16")
@@ -253,10 +254,10 @@ class WindowsBackend:
     def remove(self, name: str, dry_run: bool = False) -> str:
         out = self._ps(f"if (Get-ScheduledTask -TaskName {_quote(name)} -ErrorAction SilentlyContinue) {{ 'found' }}")
         if "found" not in out:
-            return "nicht vorhanden"
+            return T("nicht vorhanden")
         if not dry_run:
             self._ps(f"Unregister-ScheduledTask -TaskName {_quote(name)} -Confirm:$false")
-        return "gelöscht" + (" (Probelauf)" if dry_run else "")
+        return T("gelöscht") + (T(" (Probelauf)") if dry_run else "")
 
     def run(self, name: str) -> None:
         self._ps(f"Start-ScheduledTask -TaskName {_quote(name)}")
@@ -273,6 +274,5 @@ class WindowsBackend:
             configured = ""
         effective = Path(configured) if configured else default_root
         if os.path.normcase(str(effective)) != os.path.normcase(str(root)):
-            return (f"Die Tasks liefen mit dem Runtime-Root {effective} (Benutzer-Umgebungsvariable VIPER_TRADING_ROOT"
-                    f"{'' if configured else ' nicht gesetzt'}), deployt wird für {root}")
+            return (T("Die Tasks liefen mit dem Runtime-Root {0} (Benutzer-Umgebungsvariable VIPER_TRADING_ROOT{1}), deployt wird für {2}", effective, '' if configured else T(" nicht gesetzt"), root))
         return None

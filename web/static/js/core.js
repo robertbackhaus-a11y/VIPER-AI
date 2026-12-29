@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared helpers of the pages: API calls, number formatting (display only, never a calculation), DOM building, tables, tooltips.
 
+import { LANG, LOCALE, T } from "./i18n.js";
+
+export { LANG, LOCALE, T };
 export const DASH = "—";
 
 // The depot chosen in the header: the portfolio context of every request of this browser tab (sessionStorage = this web session only).
@@ -34,17 +37,24 @@ export const action = (tool, args = {}) => post(`/api/action/${tool}`, args);
 // -- formatting ----------------------------------------------------------------------------------------------------------------------
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 export function num(v, digits = 2) {
-  return isNum(v) ? v.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits }) : DASH;
+  return isNum(v) ? v.toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits }) : DASH;
 }
 export const eur = (v, digits = 0) => (isNum(v) ? `${num(v, digits)} €` : DASH);
 export const pct = (v, digits = 1) => (isNum(v) ? `${num(v, digits)} %` : DASH);
 export const signed = (v, fmt) => (isNum(v) ? (v > 0 ? "+" : "") + fmt(v) : DASH);
 export const qty = (v) => (isNum(v) ? num(v, Number.isInteger(v) ? 0 : 2) : DASH);
 export const tone = (v) => (isNum(v) ? (v > 0 ? "up" : v < 0 ? "down" : "") : "");
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export function day(text) {
   if (!text) return DASH;
   const d = String(text).slice(0, 10).split("-");
-  return d.length === 3 ? `${d[2]}.${d[1]}.${d[0]}` : String(text);
+  if (d.length !== 3) return String(text);
+  return LANG === "en" ? `${d[2]} ${MONTHS[Number(d[1]) - 1] || d[1]} ${d[0]}` : `${d[2]}.${d[1]}.${d[0]}`;
+}
+/** A number typed into a form: decimal comma (de, a dot is accepted too) or decimal point with optional thousands commas (en); NaN if none. */
+export function parseNumber(text) {
+  const s = String(text ?? "").trim();
+  return s ? Number(LANG === "en" ? s.replace(/,/g, "") : s.replace(",", ".")) : NaN;
 }
 
 // -- DOM -------------------------------------------------------------------------------------------------------------------------------
@@ -83,7 +93,7 @@ export function notes(items) {
 }
 
 /** A view-model Table {headers, rows, levels} (optionally numeric columns by index). */
-export function vmTable(table, { numeric = [], onRow = null, empty = "Keine Einträge" } = {}) {
+export function vmTable(table, { numeric = [], onRow = null, empty = T("Keine Einträge") } = {}) {
   if (!table || !table.rows || !table.rows.length) return el("p", { class: "muted" }, empty);
   return el("div", { class: "table-wrap" }, el("table", {},
     el("thead", {}, el("tr", {}, table.headers.map((h, i) => el("th", { class: numeric.includes(i) ? "num" : "" }, h)))),
@@ -92,7 +102,7 @@ export function vmTable(table, { numeric = [], onRow = null, empty = "Keine Eint
 }
 
 /** A sortable table from column specs {key, label, fmt, num, cls, sort}. */
-export function dataTable(rows, columns, { onRow = null, sortKey = null, desc = true, rowClass = null, empty = "Keine Einträge" } = {}) {
+export function dataTable(rows, columns, { onRow = null, sortKey = null, desc = true, rowClass = null, empty = T("Keine Einträge") } = {}) {
   const wrap = el("div", { class: "table-wrap" });
   let key = sortKey, down = desc;
   const render = () => {
@@ -126,12 +136,12 @@ export function panel(title, ...children) {
   return el("section", { class: "panel" }, title ? el("h2", {}, title) : null, ...children);
 }
 
-export function loading(target, label = "lädt …") {
+export function loading(target, label = T("lädt …")) {
   target.replaceChildren(el("div", { class: "loading" }, label));
 }
 
 export function failure(target, error) {
-  target.replaceChildren(el("div", { class: "note error" }, `Fehler: ${error.message || error}`));
+  target.replaceChildren(el("div", { class: "note error" }, T("Fehler: {0}", error.message || error)));
 }
 
 // -- tooltips (rich texts of the reason codes arrive as plain text with line breaks) -------------------------------------------

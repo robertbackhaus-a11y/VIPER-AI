@@ -3,16 +3,16 @@
 // Chat: questions to the language model of the settings, which reads through the READ tools only (/api/chat, streamed as Server-Sent Events).
 // The transcript shows user, answer, thinking, tool calls and errors separately; tool results are never shown, only name, duration and size.
 
-import { el, get, portfolioHeaders, post } from "./core.js";
+import { el, get, portfolioHeaders, post, T } from "./core.js";
 
 export async function render(target) {
   const status = await get("/api/chat/status");
   const log = el("div", { class: "chat-log" });
-  const input = el("textarea", { rows: 3, placeholder: "Frage zum Depot, zum Planner, zu Nachrichten … (Strg+Enter sendet)", style: "width:100%" });
-  const send = el("button", { class: "primary" }, "Senden");
-  const stop = el("button", { disabled: true }, "Stopp");
-  const reset = el("button", {}, "Neuer Chat");
-  const state = el("span", { class: "muted small" }, `Modell ${status.model} · Thinking ${status.think ? "an" : "aus"}${status.turns ? ` · ${status.turns} Fragen im Verlauf` : ""}`);
+  const input = el("textarea", { rows: 3, placeholder: T("Frage zum Depot, zum Planner, zu Nachrichten … (Strg+Enter sendet)"), style: "width:100%" });
+  const send = el("button", { class: "primary" }, T("Senden"));
+  const stop = el("button", { disabled: true }, T("Stopp"));
+  const reset = el("button", {}, T("Neuer Chat"));
+  const state = el("span", { class: "muted small" }, T("Modell {0} · Thinking {1}{2}", status.model, status.think ? T("an") : T("aus"), status.turns ? T(" · {0} Fragen im Verlauf", status.turns) : ""));
 
   const add = (cls, text) => { const node = el("div", { class: `msg ${cls}` }, text); log.append(node); log.scrollTop = log.scrollHeight; return node; };
 
@@ -42,11 +42,11 @@ export async function render(target) {
           if (kind === "content") { answer = answer || add("assistant", ""); answer.textContent += payload.text; }
           else if (kind === "thinking") { thinking = thinking || add("thinking", ""); thinking.textContent += payload.text; }
           else if (kind === "status") statusLine.textContent = payload.text;
-          else if (kind === "tool_call") add("tool", `${payload.data.allowed ? "Tool" : "Abgelehnt"}: ${payload.text}(${JSON.stringify(payload.data.arguments || {})})`);
+          else if (kind === "tool_call") add("tool", `${payload.data.allowed ? T("Tool") : T("Abgelehnt")}: ${payload.text}(${JSON.stringify(payload.data.arguments || {})})`);
           else if (kind === "tool_result") add("tool", `${payload.text}: ${payload.data.ok ? "ok" : payload.data.kind} · ${payload.data.seconds} s · ${payload.data.chars} Zeichen${payload.data.note ? ` · ${payload.data.note}` : ""}`);
           else if (kind === "warning") add("warning", payload.text);
           else if (kind === "error") add("error", payload.text);
-          else if (kind === "done") statusLine.textContent = { done: "fertig", cancelled: "abgebrochen", error: "Fehler", round_limit: "Rundenlimit erreicht" }[payload.data.outcome] || payload.data.outcome;
+          else if (kind === "done") statusLine.textContent = { done: T("fertig"), cancelled: T("abgebrochen"), error: T("Fehler"), round_limit: T("Rundenlimit erreicht") }[payload.data.outcome] || payload.data.outcome;
           if (kind === "content" || kind === "tool_call") { thinking = null; }
           if (kind === "tool_result") answer = null;
           log.scrollTop = log.scrollHeight;
@@ -65,7 +65,7 @@ export async function render(target) {
   reset.addEventListener("click", async () => { const r = await post("/api/chat/reset"); if (r.ok) log.replaceChildren(); });
 
   target.replaceChildren(
-    el("div", { class: "head" }, el("div", {}, el("h1", {}, "Chat"), el("div", { class: "muted small" }, "Lokales Modell, nur lesende Tools; kann nichts kaufen, verkaufen, ändern oder starten")),
+    el("div", { class: "head" }, el("div", {}, el("h1", {}, T("Chat")), el("div", { class: "muted small" }, T("Lokales Modell, nur lesende Tools; kann nichts kaufen, verkaufen, ändern oder starten"))),
       el("div", { class: "right" }, state)),
     el("section", { class: "panel" }, log, input, el("div", { class: "head", style: "margin-top:8px" }, send, stop, reset)));
 }

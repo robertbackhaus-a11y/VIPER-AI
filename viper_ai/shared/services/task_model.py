@@ -34,6 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Optional
+from ..i18n import T, day, stamp, Texts, texts
 
 # freshness levels
 OK, AGING, STALE, UNKNOWN = "ok", "aging", "stale", "unknown"
@@ -96,9 +97,9 @@ SPECS: dict[str, TaskSpec] = {
                  "Sektoren von Invesco mit einigen Wochen Verzug). Bei einem Fehler bleiben die alten gültigen Dateien bestehen."),
 }
 
-SOURCE_TEXT = {MARKET_DATA: "Marktdaten", FX: "FX-Kurse", EVENTS_NEWS: "Events / News", FUNDAMENTALS: "Fundamentals", DISCOVERY: "Discovery-Report", INTELLIGENCE: "Intelligence-Report",
-               ETF_DATA: "ETF-Daten"}
-LEVEL_TEXT = {OK: "aktuell", AGING: "älter", STALE: "veraltet", UNKNOWN: "unbekannt"}
+SOURCE_TEXT = Texts({MARKET_DATA: "Marktdaten", FX: "FX-Kurse", EVENTS_NEWS: "Events / News", FUNDAMENTALS: "Fundamentals", DISCOVERY: "Discovery-Report", INTELLIGENCE: "Intelligence-Report",
+               ETF_DATA: "ETF-Daten"})
+LEVEL_TEXT = Texts({OK: "aktuell", AGING: "älter", STALE: "veraltet", UNKNOWN: "unbekannt"})
 NO_ERROR_RESULTS = (0, 267009, 267011)  # OK, running, never run
 
 
@@ -151,11 +152,11 @@ def business_days_between(start: date, end: date) -> int:
 
 
 def fmt_dt(value: Optional[datetime]) -> str:
-    return "—" if value is None else value.strftime("%d.%m.%Y %H:%M")
+    return "—" if value is None else stamp(value)
 
 
 def fmt_day(value: Optional[date]) -> str:
-    return "—" if value is None else value.strftime("%d.%m.%Y")
+    return "—" if value is None else day(value)
 
 
 def _age_hours(then: Optional[datetime], now: datetime) -> Optional[float]:
@@ -165,7 +166,7 @@ def _age_hours(then: Optional[datetime], now: datetime) -> Optional[float]:
 def _age_text(hours: Optional[float]) -> str:
     if hours is None:
         return "—"
-    return f"{hours:.0f} h" if hours < 48 else f"{hours / 24:.0f} Tage"
+    return f"{hours:.0f} h" if hours < 48 else T("{0} Tage", f"{hours / 24:.0f}")
 
 
 def _by_hours(source: str, then: Optional[datetime], now: datetime, fresh_h: float, stale_h: float, rule: str) -> tuple[str, Optional[float]]:
@@ -192,10 +193,10 @@ def evaluate(source: str, payload: Optional[Mapping[str, Any]], now: datetime, r
     if source == FUNDAMENTALS and run is not None:  # judged by the task's own rhythm, not by the data (see below); the data only inform
         return _fundamentals(facts=sources.get(source) if isinstance(sources.get(source), Mapping) else None, run=run, now=now)
     if facts is None:
-        result.detail = "Kein Datenstand verfügbar (MCP nicht verbunden oder Quelle nicht gemeldet)."
+        result.detail = T("Kein Datenstand verfügbar (MCP nicht verbunden oder Quelle nicht gemeldet).")
         return result
     if facts.get("available") is False:
-        result.detail = f"Datenstand nicht lesbar: {facts.get('error') or 'unbekannter Fehler'}"
+        result.detail = T("Datenstand nicht lesbar: {0}", facts.get('error') or T("unbekannter Fehler"))
         return result
     today = now.date()
     if source == MARKET_DATA:
@@ -206,11 +207,9 @@ def evaluate(source: str, payload: Optional[Mapping[str, Any]], now: datetime, r
         result.as_of = fmt_day(stand) if stand else "—"
         fetched = _dt(facts.get("snapshot_fetched_at") or facts.get("bars_fetched_at"))
         result.last_success = fetched
-        result.detail = (f"Letzter Tageskurs im Bestand: {fmt_day(newest)}; ältester letzter Kurs einer gehaltenen Position: {fmt_day(oldest)} "
-                         f"({behind if behind is not None else '—'} Handelstage zurück); letzter Abruf: {fmt_dt(fetched)}. "
-                         f"Regel: aktuell bis 1 Handelstag, veraltet nach {limit} Kalendertagen (DataQualityConfig).")
+        result.detail = (T("Letzter Tageskurs im Bestand: {0}; ältester letzter Kurs einer gehaltenen Position: {1} ({2} Handelstage zurück); letzter Abruf: {3}. Regel: aktuell bis 1 Handelstag, veraltet nach {4} Kalendertagen (DataQualityConfig).", fmt_day(newest), fmt_day(oldest), behind if behind is not None else '—', fmt_dt(fetched), limit))
         if facts.get("held_without_bars"):
-            result.level, result.detail = STALE, result.detail + f" {facts['held_without_bars']} gehaltene Position(en) ohne Kurs."
+            result.level, result.detail = STALE, result.detail + T(" {0} gehaltene Position(en) ohne Kurs.", facts['held_without_bars'])
     elif source == FX:
         limit = int(rules.get("fx_max_age_days") or 5)
         oldest, newest = _day(facts.get("oldest_currency_date")), _day(facts.get("latest_rate_date"))
@@ -219,29 +218,24 @@ def evaluate(source: str, payload: Optional[Mapping[str, Any]], now: datetime, r
         result.as_of = fmt_day(stand) if stand else "—"
         fetched = _dt(facts.get("fetched_at"))
         result.last_success = fetched
-        result.detail = (f"Letzter Kurs: {fmt_day(newest)}; ältester letzter Kurs einer Währung: {fmt_day(oldest)}"
-                         f"{' (' + str(facts['oldest_currency']) + ')' if facts.get('oldest_currency') else ''}; {facts.get('currencies', '—')} Währungen; letzter Abruf: {fmt_dt(fetched)}. "
-                         f"Regel: aktuell bis 1 Handelstag, veraltet nach {limit} Kalendertagen (FXConfig).")
+        result.detail = (T("Letzter Kurs: {0}; ältester letzter Kurs einer Währung: {1}{2}; {3} Währungen; letzter Abruf: {4}. Regel: aktuell bis 1 Handelstag, veraltet nach {5} Kalendertagen (FXConfig).", fmt_day(newest), fmt_day(oldest), ' (' + str(facts['oldest_currency']) + ')' if facts.get('oldest_currency') else '', facts.get('currencies', '—'), fmt_dt(fetched), limit))
     elif source == EVENTS_NEWS:
         news = _dt(facts.get("news_fetched_at"))
         events = _dt(facts.get("events_created_at"))
         result.level, age = _by_hours(source, news, now, NEWS_FRESH_H, NEWS_STALE_H, "")
         result.as_of = fmt_dt(news)
         result.last_success = news
-        result.detail = (f"Letzte neue News gespeichert: {fmt_dt(news)} (jüngster Artikel: {fmt_dt(_dt(facts.get('latest_news_published_at')))}); "
-                         f"letztes SEC-Event gespeichert: {fmt_dt(events)} (Event vom {fmt_day(_day(facts.get('latest_event_date')))}). "
-                         f"Regel (aus dem Rhythmus): aktuell bis {NEWS_FRESH_H:.0f} h, veraltet nach {NEWS_STALE_H:.0f} h; SEC-Events erscheinen unregelmäßig und zählen nicht in die Bewertung. "
-                         "Es werden nur neue Zeilen geschrieben: ein Lauf ohne neue Artikel ändert den Stand nicht.")
+        result.detail = (T("Letzte neue News gespeichert: {0} (jüngster Artikel: {1}); letztes SEC-Event gespeichert: {2} (Event vom {3}). Regel (aus dem Rhythmus): aktuell bis {4} h, veraltet nach {5} h; SEC-Events erscheinen unregelmäßig und zählen nicht in die Bewertung. Es werden nur neue Zeilen geschrieben: ein Lauf ohne neue Artikel ändert den Stand nicht.", fmt_dt(news), fmt_dt(_dt(facts.get('latest_news_published_at'))), fmt_dt(events), fmt_day(_day(facts.get('latest_event_date'))), f"{NEWS_FRESH_H:.0f}", f"{NEWS_STALE_H:.0f}"))
     elif source == ETF_DATA:
         return _etf_freshness(facts, now)
     elif source == FUNDAMENTALS:  # without the scheduler facts only the information can be shown: the age of the newest filing says nothing about the health of the task
         result.as_of = "—"
-        result.detail = _fundamentals_info(facts) + " Ohne Scheduler-Daten ist keine Bewertung möglich (es werden nur neue Filings geschrieben)."
+        result.detail = _fundamentals_info(facts) + T(" Ohne Scheduler-Daten ist keine Bewertung möglich (es werden nur neue Filings geschrieben).")
     elif source in (DISCOVERY, INTELLIGENCE):
         if facts.get("status") != "AVAILABLE":
             result.level = STALE if facts.get("reason") else UNKNOWN
-            result.as_of = "kein Report"
-            result.detail = f"Kein gültiger Report ({facts.get('reason') or 'unbekannt'}). Er wird nur nach einem vollständigen, gültigen Lauf geschrieben."
+            result.as_of = T("kein Report")
+            result.detail = T("Kein gültiger Report ({0}). Er wird nur nach einem vollständigen, gültigen Lauf geschrieben.", facts.get('reason') or T("unbekannt"))
             return result
         generated = _dt(facts.get("generated_at"))
         result.last_success = generated
@@ -252,13 +246,11 @@ def evaluate(source: str, payload: Optional[Mapping[str, Any]], now: datetime, r
             limit = int(rules.get("discovery_report_max_age_days") or 5)
             evaluation_age = (today - evaluation).days if evaluation else None
             result.level = (UNKNOWN if age is None else STALE if evaluation_age is not None and evaluation_age > limit else OK if age <= DISCOVERY_FRESH_H else AGING)
-            result.detail = (f"Letzter erfolgreicher Lauf (Report erzeugt): {fmt_dt(generated)}, Stand der Auswertung {fmt_day(evaluation)}. "
-                             f"Regel: aktuell bis {DISCOVERY_FRESH_H:.0f} h, veraltet wenn der Stand älter als {limit} Tage ist (REPORT_STALE, wie get_candidate_discovery).")
+            result.detail = (T("Letzter erfolgreicher Lauf (Report erzeugt): {0}, Stand der Auswertung {1}. Regel: aktuell bis {2} h, veraltet wenn der Stand älter als {3} Tage ist (REPORT_STALE, wie get_candidate_discovery).", fmt_dt(generated), fmt_day(evaluation), f"{DISCOVERY_FRESH_H:.0f}", limit))
         else:
             limit_h = float(rules.get("intelligence_report_max_age_hours") or 24)
             result.level = UNKNOWN if age is None else OK if age <= INTELLIGENCE_FRESH_H else AGING if age <= limit_h else STALE
-            result.detail = (f"Letzter erfolgreicher Lauf (Report erzeugt): {fmt_dt(generated)}, Stand der Auswertung {fmt_day(evaluation)}. "
-                             f"Regel: aktuell bis {INTELLIGENCE_FRESH_H:.0f} h (längste reguläre Pause: die Nacht), veraltet nach {limit_h:.0f} h (report_max_age_hours, wie get_market_intelligence).")
+            result.detail = (T("Letzter erfolgreicher Lauf (Report erzeugt): {0}, Stand der Auswertung {1}. Regel: aktuell bis {2} h (längste reguläre Pause: die Nacht), veraltet nach {3} h (report_max_age_hours, wie get_market_intelligence).", fmt_dt(generated), fmt_day(evaluation), f"{INTELLIGENCE_FRESH_H:.0f}", f"{limit_h:.0f}"))
     return result
 
 
@@ -316,32 +308,30 @@ def etf_overall(datasets: list[EtfDataset]) -> str:
 
 
 def etf_label(d: EtfDataset) -> str:
-    return f"{d.symbol} {'Holdings' if d.dataset == 'holdings' else 'Sektoren'}" + (" (manuell)" if d.manual else "")
+    return f"{d.symbol} {'Holdings' if d.dataset == 'holdings' else T("Sektoren")}" + (T(" (manuell)") if d.manual else "")
 
 
 def _etf_freshness(facts: Optional[Mapping[str, Any]], now: datetime) -> Freshness:
     result = Freshness(ETF_DATA)
     datasets = etf_datasets(facts, now)
     if not datasets:
-        result.detail = "Kein ETF-Datenstand verfügbar (MCP nicht verbunden oder Quelle nicht gemeldet)."
+        result.detail = T("Kein ETF-Datenstand verfügbar (MCP nicht verbunden oder Quelle nicht gemeldet).")
         return result
     result.level = etf_overall(datasets)
     weekly = [d for d in datasets if not d.manual and d.as_of and not d.provider.lower().startswith("invesco")]
     monthly = [d for d in datasets if not d.manual and d.as_of and d.provider.lower().startswith("invesco")]
     oldest = min((d.as_of for d in weekly), default=None)
     result.as_of = (fmt_day(oldest) if oldest else "—") + "".join(f" · {d.symbol} {fmt_day(d.as_of)}" for d in monthly if oldest is None or d.as_of < oldest)
-    lines = [f"{etf_label(d)}: {fmt_day(d.as_of)} ({d.age_days} Tage alt, {LEVEL_TEXT[d.level]}{', ' + d.status if d.status not in ('APPLIED',) else ''})" if d.as_of
+    lines = [T("{0}: {1} ({2} Tage alt, {3}{4})", etf_label(d), fmt_day(d.as_of), d.age_days, LEVEL_TEXT[d.level], ', ' + d.status if d.status not in ('APPLIED',) else '') if d.as_of
              else f"{etf_label(d)}: {d.status}" for d in datasets]
-    result.detail = ("Stand je Datensatz: " + "; ".join(lines) + f". Regel: aktuell bis {ISHARES_FRESH_D} Tage (iShares, wöchentlicher Lauf) bzw. {INVESCO_FRESH_D} Tage (Invesco, monatliche Liste), "
-                     f"veraltet nach {int(facts.get('stale_after_days') or 120)} Tagen (Grenze der Loader, unverändert). Ein manuell gepflegter Sektor würde gezeigt, bestimmt aber weder den Stand noch den Task-Status.")
+    result.detail = (T("Stand je Datensatz: ") + "; ".join(lines) + T(". Regel: aktuell bis {0} Tage (iShares, wöchentlicher Lauf) bzw. {1} Tage (Invesco, monatliche Liste), veraltet nach {2} Tagen (Grenze der Loader, unverändert). Ein manuell gepflegter Sektor würde gezeigt, bestimmt aber weder den Stand noch den Task-Status.", ISHARES_FRESH_D, INVESCO_FRESH_D, int(facts.get('stale_after_days') or 120)))
     return result
 
 
 def _fundamentals_info(facts: Optional[Mapping[str, Any]]) -> str:
     if not isinstance(facts, Mapping) or facts.get("available") is False:
-        return "Fundamentals-Stand nicht lesbar."
-    return (f"Zuletzt gespeichert (neues Filing): {fmt_dt(_dt(facts.get('fetched_at')))}; jüngste Periode {fmt_day(_day(facts.get('latest_period_end')))}, "
-            f"jüngstes Filing {fmt_day(_day(facts.get('latest_filing_date')))}.")
+        return T("Fundamentals-Stand nicht lesbar.")
+    return (T("Zuletzt gespeichert (neues Filing): {0}; jüngste Periode {1}, jüngstes Filing {2}.", fmt_dt(_dt(facts.get('fetched_at'))), fmt_day(_day(facts.get('latest_period_end'))), fmt_day(_day(facts.get('latest_filing_date')))))
 
 
 def _fundamentals(facts: Optional[Mapping[str, Any]], run: RunFacts, now: datetime) -> Freshness:
@@ -356,21 +346,20 @@ def _fundamentals(facts: Optional[Mapping[str, Any]], run: RunFacts, now: dateti
     success = run.last_run if run.last_result == 0 else None
     result.last_success = success
     info = _fundamentals_info(facts)
-    rule = (f"Regel (wöchentlicher Task): aktuell bis {FUNDAMENTALS_FRESH_H / 24:.0f} Tage nach dem letzten erfolgreichen Lauf, veraltet nach {FUNDAMENTALS_STALE_H / 24:.0f} Tagen; "
-            "es werden nur neue Filings geschrieben, ein fehlendes neues Filing macht den Task nicht veraltet.")
+    rule = (T("Regel (wöchentlicher Task): aktuell bis {0} Tage nach dem letzten erfolgreichen Lauf, veraltet nach {1} Tagen; es werden nur neue Filings geschrieben, ein fehlendes neues Filing macht den Task nicht veraltet.", f"{FUNDAMENTALS_FRESH_H / 24:.0f}", f"{FUNDAMENTALS_STALE_H / 24:.0f}"))
     if success is None:
         never = run.last_result in (None, 267011)
         result.level = UNKNOWN if never else AGING
-        result.as_of = "noch nie gelaufen" if never else "letzter Lauf fehlgeschlagen"
-        result.detail = f"Letzter erfolgreicher Lauf: nicht bekannt ({'noch nie gelaufen' if never else 'der letzte Lauf ist fehlgeschlagen'}). {info} {rule}"
+        result.as_of = T("noch nie gelaufen") if never else T("letzter Lauf fehlgeschlagen")
+        result.detail = T("Letzter erfolgreicher Lauf: nicht bekannt ({0}). {1} {2}", T("noch nie gelaufen") if never else T("der letzte Lauf ist fehlgeschlagen"), info, rule)
         return result
     age = _age_hours(success, now)
     result.level = OK if age is not None and age <= FUNDAMENTALS_FRESH_H else AGING if age is not None and age <= FUNDAMENTALS_STALE_H else STALE
     if run.missed_runs and result.level == OK:
         result.level = AGING
-    result.as_of = "Lauf " + success.strftime("%d.%m.%Y")
-    result.detail = (f"Letzter erfolgreicher Lauf: {fmt_dt(success)} ({_age_text(age)} her)"
-                     + (f"; verpasste Läufe laut Scheduler: {run.missed_runs}" if run.missed_runs else "") + f". {info} {rule}")
+    result.as_of = T("Lauf ") + day(success)
+    result.detail = (T("Letzter erfolgreicher Lauf: {0} ({1} her)", fmt_dt(success), _age_text(age))
+                     + (T("; verpasste Läufe laut Scheduler: {0}", run.missed_runs) if run.missed_runs else "") + f". {info} {rule}")
     return result
 
 
@@ -384,18 +373,18 @@ def dependency_state(need: Need, freshness: Mapping[str, Freshness], results: Ma
     problems: list[str] = []
     code = results.get(need.task)
     if code not in (None, *NO_ERROR_RESULTS):
-        problems.append(f"letzter Lauf von {need.task.replace('Trading-', '')} fehlgeschlagen ({result_code(code)})")
+        problems.append(T("letzter Lauf von {0} fehlgeschlagen ({1})", need.task.replace('Trading-', ''), result_code(code)))
     elif code == 267011:
-        problems.append(f"{need.task.replace('Trading-', '')} ist noch nie gelaufen")
+        problems.append(T("{0} ist noch nie gelaufen", need.task.replace('Trading-', '')))
     if fresh is None or fresh.level == UNKNOWN:
-        problems.append(f"{label}: Datenstand unbekannt")
+        problems.append(T("{0}: Datenstand unbekannt", label))
     elif fresh.level == STALE:
-        problems.append(f"{label} veraltet (Stand {fresh.as_of})")
+        problems.append(T("{0} veraltet (Stand {1})", label, fresh.as_of))
     elif fresh.level == AGING:
-        problems.append(f"{label} etwas älter (Stand {fresh.as_of})")
+        problems.append(T("{0} etwas älter (Stand {1})", label, fresh.as_of))
     if not problems:
-        return OK, f"{label}: {LEVEL_TEXT[OK]} (Stand {fresh.as_of if fresh else '—'})"
-    severe = any("fehlgeschlagen" in p or "veraltet" in p or "noch nie" in p for p in problems)
+        return OK, T("{0}: {1} (Stand {2})", label, LEVEL_TEXT[OK], fresh.as_of if fresh else '—')
+    severe = (code not in (None, *NO_ERROR_RESULTS) or code == 267011 or (fresh is not None and fresh.level == STALE))  # failed, never ran or stale
     if need.kind == HARD:
         return ("blocker" if severe else "warning"), "; ".join(problems)
     return "info", "; ".join(problems)

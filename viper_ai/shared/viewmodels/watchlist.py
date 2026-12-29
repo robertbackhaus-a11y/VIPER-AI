@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 from .portfolio import DASH, _de, fmt_pct, fmt_time
 from .reason_codes import Presented, format_reason_code, get_reason_presentation
+from ..i18n import T, Texts, parse_number, texts
 
 # the columns of the table, in order: (key, header).  The page addresses a column by its key, never by its position.
 COLUMNS = [("name", "Name"), ("price", "Kurs"), ("to_high", "Zum Hoch"), ("target", "Wunschkurs"), ("risk", "Risiko"), ("pe", "KGV"), ("fcf_yield", "FCF-Rendite"),
@@ -28,7 +29,7 @@ NUMERIC_COLUMNS = ("price", "to_high", "target", "risk", "pe", "fcf_yield", "deb
 DEFAULT_SORT = "risk"  # ascending; empty values always last
 NEWS_SYMBOL = {"NEWS_CLEAR": "✓", "NEWS_ATTENTION": "!", "NEWS_HIGH_ATTENTION": "‼", "NEWS_UNAVAILABLE": "?"}
 # why a figure is missing (the reason codes of watchlist_metrics.REASONS)
-NA_TEXT = {
+NA_TEXT = Texts({
     "NO_PRICE": "Kein Schlusskurs vorhanden.",
     "SHORT_HISTORY": "Zu wenige Kurse (mindestens 30).",
     "VOL_HISTORY": "Zu wenige Kurse für die Jahresschwankung (mindestens 253).",
@@ -42,11 +43,11 @@ NA_TEXT = {
     "NET_CASH": "Netto keine Schulden: Cash mindestens so hoch wie die Finanzschulden.",
     "NO_FCF": "Kein Überschuss: Free Cashflow (TTM) nicht positiv.",
     "FINANCIAL": "Bank oder Versicherer: Verschuldung in Jahren ist nicht aussagekräftig.",
-}
+})
 NO_FIGURES = "Kennzahlen nicht verfügbar."
 SPIN_MIN, SPIN_MAX = -(2**31), 2**31 - 1  # the range of a Qt number field (32-bit); not a business range: the schema has none
 ALL = "Alle"
-STRATEGY_TEXT = {"swing": "Swing", "long_term": "Long-Term", "tactical": "Taktisch", "mixed": "Mixed (je Depot verschieden)"}
+STRATEGY_TEXT = Texts({"swing": "Swing", "long_term": "Long-Term", "tactical": "Taktisch", "mixed": "Mixed (je Depot verschieden)"})
 NO_STRATEGY = "Ohne Strategie"
 MAX_NOTE_LINES = 6
 
@@ -129,11 +130,11 @@ def sector_text(value: Optional[str], source: str) -> str:
     """The sector cell: the group, marked "(lokal)" when it comes from the local map; "—" when not assigned."""
     if not value:
         return DASH
-    return f"{value} (lokal)" if source == "local" else value
+    return T("{0} (lokal)", value) if source == "local" else value
 
 
 def strategy_text(value: Any) -> str:
-    return NO_STRATEGY if not value else STRATEGY_TEXT.get(str(value), str(value).replace("_", " ").capitalize())
+    return T(NO_STRATEGY) if not value else STRATEGY_TEXT.get(str(value), str(value).replace("_", " ").capitalize())
 
 
 def _entry(row: dict) -> Presented:
@@ -145,7 +146,7 @@ def _entry(row: dict) -> Presented:
 def _na(item: dict, key: str, prefix: str = "") -> Presented:
     """"—" with the reason of the missing figure as its tooltip."""
     code = _d(item.get("na")).get(key)
-    reason = NA_TEXT.get(code, f"Kein Wert ({code})." if code else NO_FIGURES)
+    reason = NA_TEXT.get(code, T("Kein Wert ({0}).", code) if code else T(NO_FIGURES))
     return Presented(DASH, (prefix + " " if prefix else "") + reason)
 
 
@@ -155,14 +156,14 @@ def _figure(item: dict, key: str, text: Any, tip: str = "", prefix: str = "") ->
 
 
 def _valued(item: dict) -> str:
-    return f"Bewertung vom {_day(item.get('valuation_date'))}." if item.get("valuation_date") else ""
+    return T("Bewertung vom {0}.", _day(item.get('valuation_date'))) if item.get("valuation_date") else ""
 
 
 def _risk(item: dict) -> Presented:
     risk, volatility = _int(item.get("risk")), _num(item.get("volatility_pct"))
-    swing = f"Jahresschwankung {fmt_pct(volatility)}." if volatility is not None else ""
+    swing = T("Jahresschwankung {0}.", fmt_pct(volatility)) if volatility is not None else ""
     if risk is not None:
-        return Presented(str(risk), swing + " Rang unter den Aktien der Watchlist, 1 = ruhigste.")
+        return Presented(str(risk), swing + T(" Rang unter den Aktien der Watchlist, 1 = ruhigste."))
     shown = _na(item, "risk")
     return Presented(DASH, " ".join(x for x in (swing, shown.tip) if x))
 
@@ -172,19 +173,19 @@ def _pe(item: dict) -> tuple[Presented, Optional[float]]:
     if value is not None:
         return Presented(_de(value, 1), _valued(item)), value
     if _d(item.get("na")).get("pe") == "LOSS":
-        return Presented("Verlust", " ".join(x for x in (NA_TEXT["LOSS"], _valued(item)) if x)), None
+        return Presented(T("Verlust"), " ".join(x for x in (NA_TEXT["LOSS"], _valued(item)) if x)), None
     return _na(item, "pe"), None
 
 
 def _debt(item: dict) -> tuple[Presented, Optional[float]]:
     value = _num(item.get("debt_years"))
     if value is not None:
-        return Presented(f"{_de(value, 1)} J.", "(Finanzschulden - Cash) / Free Cashflow (TTM). " + _valued(item)), value
+        return Presented(f"{_de(value, 1)} J.", T("(Finanzschulden - Cash) / Free Cashflow (TTM). ") + _valued(item)), value
     code = _d(item.get("na")).get("debt_years")
     if code == "NET_CASH":
-        return Presented("netto keine", " ".join(x for x in (NA_TEXT[code], _valued(item)) if x)), 0.0  # no net debt sorts first
+        return Presented(T("netto keine"), " ".join(x for x in (NA_TEXT[code], _valued(item)) if x)), 0.0  # no net debt sorts first
     if code == "NO_FCF":
-        return Presented("kein Überschuss", " ".join(x for x in (NA_TEXT[code], _valued(item)) if x)), None
+        return Presented(T("kein Überschuss"), " ".join(x for x in (NA_TEXT[code], _valued(item)) if x)), None
     return _na(item, "debt_years"), None
 
 
@@ -192,7 +193,7 @@ def _price(item: dict) -> Presented:
     value, currency = _num(item.get("price")), item.get("price_currency")
     if value is None:
         return _na(item, "price")
-    return Presented(f"{_de(value, 2)} {currency or ''}".strip(), f"Schlusskurs vom {_day(item.get('price_date'))}" + ("" if currency else "; Währung unbekannt") + ".")
+    return Presented(f"{_de(value, 2)} {currency or ''}".strip(), T("Schlusskurs vom {0}", _day(item.get('price_date'))) + ("" if currency else T("; Währung unbekannt")) + ".")
 
 
 def _target(item: dict) -> tuple[Optional[float], Any, bool]:
@@ -201,10 +202,10 @@ def _target(item: dict) -> tuple[Optional[float], Any, bool]:
     if target is None or target <= 0:
         return None, DASH, False
     if gap is None:
-        return target, Presented(DASH, "Kein Kurs: Abstand nicht berechenbar."), False
+        return target, Presented(DASH, T("Kein Kurs: Abstand nicht berechenbar.")), False
     if gap <= 0:
-        return target, Presented("erreicht", f"Kurs liegt {fmt_pct(-gap)} unter dem Wunschkurs."), True
-    return target, Presented(f"+{fmt_pct(gap)}", "Abstand = (Kurs / Wunschkurs - 1) x 100."), False
+        return target, Presented(T("erreicht"), T("Kurs liegt {0} unter dem Wunschkurs.", fmt_pct(-gap))), True
+    return target, Presented(f"+{fmt_pct(gap)}", T("Abstand = (Kurs / Wunschkurs - 1) x 100.")), False
 
 
 def build_row(item: dict) -> WatchRow:
@@ -224,11 +225,11 @@ def build_row(item: dict) -> WatchRow:
     target, gap, reached = _target(item)
     pe, pe_key = _pe(item)
     debt, debt_key = _debt(item)
-    news_cell = Presented(NEWS_SYMBOL.get(str(item.get("news_status")), DASH), news.tip or str(news)) if item.get("news_status") else Presented(DASH, "Kein News-Status.")
+    news_cell = Presented(NEWS_SYMBOL.get(str(item.get("news_status")), DASH), news.tip or str(news)) if item.get("news_status") else Presented(DASH, T("Kein News-Status."))
     cells: dict[str, Any] = {
-        "name": Presented(name, f"ISIN {item['isin']}" if item.get("isin") else "Keine ISIN hinterlegt."),
+        "name": Presented(name, f"ISIN {item['isin']}" if item.get("isin") else T("Keine ISIN hinterlegt.")),
         "price": _price(item),
-        "to_high": _figure(item, "to_high_pct", fmt_pct, "Abstand zum höchsten Schlusskurs der letzten 52 Wochen (bereinigte Kurse)."),
+        "to_high": _figure(item, "to_high_pct", fmt_pct, T("Abstand zum höchsten Schlusskurs der letzten 52 Wochen (bereinigte Kurse).")),
         "target": DASH if target is None else _de(target, 2),
         "risk": _risk(item),
         "pe": pe,
@@ -248,11 +249,11 @@ def build_row(item: dict) -> WatchRow:
         "entry": None if entry == DASH else str(entry).lower(), "news": None if not item.get("news_status") else str(news).lower(),
     }
     needs_a_look = item.get("news_status") in ("NEWS_ATTENTION", "NEWS_HIGH_ATTENTION")
-    warning = f"Datenqualität: {quality}. {get_reason_presentation(item['quality']).description}".strip() if item.get("quality") and item.get("quality") != "OK" else ""
+    warning = T("Datenqualität: {0}. {1}", quality, get_reason_presentation(item['quality']).description).strip() if item.get("quality") and item.get("quality") != "OK" else ""
     return WatchRow(sid, symbol, name, held, bool(item.get("annotated")), priority, str(status), strategy, str(quality), cells, sort_keys,
                     " ".join(str(x) for x in (item.get("symbol"), item.get("name"), item.get("isin")) if x).lower(), "warning" if needs_a_look else "",
                     item.get("strategy") if isinstance(item.get("strategy"), str) else None, sector, source, public,
-                    target, gap, reached, warning, str(news) if item.get("news_status") else "Kein News-Status")
+                    target, gap, reached, warning, str(news) if item.get("news_status") else T("Kein News-Status"))
 
 
 def _notes(payload: dict) -> list[str]:
@@ -262,7 +263,7 @@ def _notes(payload: dict) -> list[str]:
             shown = format_reason_code(warning["code"])
             out.append(f"{shown}")
     if payload.get("truncated"):
-        out.append(f"Gekürzt: {_int(payload.get('returned')) or 0} von {_int(payload.get('matching')) or 0} Einträgen")
+        out.append(T("Gekürzt: {0} von {1} Einträgen", _int(payload.get('returned')) or 0, _int(payload.get('matching')) or 0))
     return out[:MAX_NOTE_LINES]
 
 
@@ -270,13 +271,13 @@ def build_watchlist(envelope: Any, refreshed: Optional[datetime] = None) -> Watc
     vm = WatchlistVM(refreshed=fmt_time(refreshed))
     env = _d(envelope)
     if not env:
-        vm.error = "Keine Daten"
+        vm.error = T("Keine Daten")
         return vm
     if env.get("ok") is False:
-        vm.error = str(env.get("message") or env.get("error") or "get_watchlist meldet einen Fehler")
+        vm.error = str(env.get("message") or env.get("error") or T("get_watchlist meldet einen Fehler"))
         return vm
     if not isinstance(env.get("rows"), list):
-        vm.error = "Antwort ohne Watchlist-Zeilen"
+        vm.error = T("Antwort ohne Watchlist-Zeilen")
         return vm
     vm.available = True
     vm.rows = [build_row(item) for item in env["rows"] if isinstance(item, dict)]
@@ -284,7 +285,7 @@ def build_watchlist(envelope: Any, refreshed: Optional[datetime] = None) -> Watc
     vm.sector_groups = [g for g in _l(env.get("sector_groups")) if isinstance(g, str)]
     counts = _d(env.get("counts"))
     held = _int(counts.get("held"))
-    vm.summary = f"{len(vm.rows)} Einträge" + (f" · davon {held} im Bestand" if held else "")
+    vm.summary = T("{0} Einträge", len(vm.rows)) + (T(" · davon {0} im Bestand", held) if held else "")
     vm.notes = _notes(env)
     return vm
 
@@ -308,9 +309,9 @@ def check_priority(value: Any) -> Optional[str]:
     if value in (None, ""):
         return None
     if isinstance(value, bool) or not isinstance(value, int):
-        return "Die Priorität muss eine ganze Zahl sein."
+        return T("Die Priorität muss eine ganze Zahl sein.")
     if not SPIN_MIN <= value <= SPIN_MAX:
-        return "Die Zahl ist für die Eingabe zu groß."
+        return T("Die Zahl ist für die Eingabe zu groß.")
     return None
 
 
@@ -319,11 +320,11 @@ def parse_target_entry(value: Any) -> tuple[Optional[float], Optional[str]]:
     else ``(None, reason)``."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return None, None
-    reason = "Der Wunschkurs muss eine Zahl größer als 0 sein (Komma oder Punkt als Dezimaltrennzeichen)."
+    reason = T("Der Wunschkurs muss eine Zahl größer als 0 sein (Komma oder Punkt als Dezimaltrennzeichen).")
     if isinstance(value, bool):
         return None, reason
     try:
-        number = float(value.strip().replace(",", ".")) if isinstance(value, str) else float(value)
+        number = parse_number(value) if isinstance(value, str) else float(value)
     except (TypeError, ValueError):
         return None, reason
     return (number, None) if math.isfinite(number) and number > 0 else (None, reason)
@@ -331,7 +332,7 @@ def parse_target_entry(value: Any) -> tuple[Optional[float], Optional[str]]:
 
 def _who(data: dict) -> str:
     symbol, name = data.get("symbol"), data.get("name")
-    return " – ".join(str(x) for x in (symbol, name) if x) or "Wertpapier"
+    return " – ".join(str(x) for x in (symbol, name) if x) or T("Wertpapier")
 
 
 def describe_action(res_ok: bool, data: Any, fallback_error: str = "") -> ActionMessage:
@@ -339,40 +340,40 @@ def describe_action(res_ok: bool, data: Any, fallback_error: str = "") -> Action
     d = _d(data)
     result = d.get("result")
     if not res_ok or not result:
-        return ActionMessage("blocker", f"Aktion fehlgeschlagen: {d.get('message') or fallback_error or 'unbekannter Fehler'}", False)
+        return ActionMessage("blocker", T("Aktion fehlgeschlagen: {0}", d.get('message') or fallback_error or T("unbekannter Fehler")), False)
     who = _who(d)
     if result == "ADDED":
-        return ActionMessage("info", f"{who} wurde zur Watchlist hinzugefügt.", True)
+        return ActionMessage("info", T("{0} wurde zur Watchlist hinzugefügt.", who), True)
     if result == "WOULD_ADD":
         isin = f" · ISIN {d['isin']}" if d.get("isin") else ""
-        return ActionMessage("info", f"Gefunden: {who}{isin}", False)
+        return ActionMessage("info", T("Gefunden: {0}{1}", who, isin), False)
     if result == "ALREADY_EXISTS":
-        return ActionMessage("warning", f"{who} steht bereits auf der Watchlist – nichts geändert.", False)
+        return ActionMessage("warning", T("{0} steht bereits auf der Watchlist – nichts geändert.", who), False)
     if result == "SECURITY_NOT_FOUND":
         if d.get("reason") == "SECURITY_INACTIVE":  # it exists: a second one must not be created
-            return ActionMessage("blocker", "Das Wertpapier ist im Security Master deaktiviert.\nDie Aufnahme eines vollständig neuen Wertpapiers ist ein separater Workflow.", False)
-        return ActionMessage("blocker", "Wertpapier ist noch nicht im Security Master.\nÜber „Neues Wertpapier aufnehmen“ kann es mit eigenen Angaben angelegt werden.", False, result)
+            return ActionMessage("blocker", T("Das Wertpapier ist im Security Master deaktiviert.\nDie Aufnahme eines vollständig neuen Wertpapiers ist ein separater Workflow."), False)
+        return ActionMessage("blocker", T("Wertpapier ist noch nicht im Security Master.\nÜber „Neues Wertpapier aufnehmen“ kann es mit eigenen Angaben angelegt werden."), False, result)
     if result == "AMBIGUOUS_IDENTIFIER":
         names = "; ".join(_who(c) + (f" (ID {c['security_id']})" if isinstance(c, dict) and c.get("security_id") else "") for c in _l(d.get("candidates")) if isinstance(c, dict))
-        return ActionMessage("warning", "Der Identifier ist mehrdeutig – bitte security_id oder ISIN verwenden." + (f"\nTreffer: {names}" if names else ""), False)
+        return ActionMessage("warning", T("Der Identifier ist mehrdeutig – bitte security_id oder ISIN verwenden.") + (T("\nTreffer: {0}", names) if names else ""), False)
     if result == "INVALID_IDENTIFIER":
-        return ActionMessage("warning", "Bitte einen gültigen Identifier angeben (Symbol, ISIN, WKN, security_id oder vollständiger Firmenname).", False)
+        return ActionMessage("warning", T("Bitte einen gültigen Identifier angeben (Symbol, ISIN, WKN, security_id oder vollständiger Firmenname)."), False)
     if result == "INVALID_PRIORITY":
-        return ActionMessage("warning", str(d.get("message") or "Ungültige Priorität."), False)
+        return ActionMessage("warning", str(d.get("message") or T("Ungültige Priorität.")), False)
     if result == "REMOVED":
-        held = " Die Position bleibt unverändert." if d.get("still_held") else ""
-        notes = " Einstiegsgrund, These oder Notizen des Eintrags wurden mit entfernt." if d.get("had_notes") else ""
-        return ActionMessage("info", f"{who} wurde von der Watchlist entfernt.{held}{notes}", True)
+        held = T(" Die Position bleibt unverändert.") if d.get("still_held") else ""
+        notes = T(" Einstiegsgrund, These oder Notizen des Eintrags wurden mit entfernt.") if d.get("had_notes") else ""
+        return ActionMessage("info", T("{0} wurde von der Watchlist entfernt.{1}{2}", who, held, notes), True)
     if result == "NOT_FOUND":
-        return ActionMessage("warning", "Das Wertpapier steht nicht (mehr) auf der Watchlist.", True)
+        return ActionMessage("warning", T("Das Wertpapier steht nicht (mehr) auf der Watchlist."), True)
     if result == "TARGET_ENTRY_SET":
         value = _num(d.get("target_entry"))
-        text = "Wunschkurs gelöscht." if value is None else f"Wunschkurs gesetzt: {_de(value, 2)}."
-        return ActionMessage("info", text if d.get("changed") else "Der Wunschkurs war bereits so gesetzt.", bool(d.get("changed")))
+        text = T("Wunschkurs gelöscht.") if value is None else T("Wunschkurs gesetzt: {0}.", _de(value, 2))
+        return ActionMessage("info", text if d.get("changed") else T("Der Wunschkurs war bereits so gesetzt."), bool(d.get("changed")))
     if result == "INVALID_TARGET_ENTRY":
-        return ActionMessage("warning", "Ungültiger Wunschkurs: eine Zahl größer als 0 oder leer zum Löschen.", False)
+        return ActionMessage("warning", T("Ungültiger Wunschkurs: eine Zahl größer als 0 oder leer zum Löschen."), False)
     if result == "PRIORITY_SET":
         changed = bool(d.get("changed"))
         value = d.get("priority")
-        return ActionMessage("info", (f"Priorität gesetzt: {DASH if value is None else value}." if changed else "Die Priorität war bereits so gesetzt."), changed)
-    return ActionMessage("blocker", f"Unerwartetes Ergebnis: {result}", False)
+        return ActionMessage("info", (T("Priorität gesetzt: {0}.", DASH if value is None else value) if changed else T("Die Priorität war bereits so gesetzt.")), changed)
+    return ActionMessage("blocker", T("Unerwartetes Ergebnis: {0}", result), False)

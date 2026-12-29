@@ -29,6 +29,7 @@ from typing import Any, Optional
 import fx_resolver
 import portfolio_scope
 from strategy_config import FXConfig, StrategyConfig
+from engine_i18n import T, Texts
 
 FEATURE_VERSION_KEY = "depot_strategy_schema_version"
 FEATURE_VERSION = "1"
@@ -59,14 +60,14 @@ _NAMES = tuple(p[0] for p in PARAMETERS)
 _COLUMNS = TEXT_FIELDS + ("horizon_years",) + _NAMES
 
 
-LABELS = {
+LABELS = Texts({
     "investment_goal": "Anlageziel", "orientation": "Investmentausrichtung", "principles": "Strategiegrundsätze", "horizon_years": "Anlagehorizont",
     "long_term_min_pct": "Long-Term mindestens", "long_term_max_pct": "Long-Term höchstens", "swing_min_pct": "Swing mindestens", "swing_max_pct": "Swing höchstens",
     "minimum_cash_reserve": "Cash-Reserve", "external_funding_available": "Externe Finanzierung", "max_security_weight": "Einzelwertgrenze",
     "max_initial_swing_weight": "Erstposition Swing", "max_sector_weight": "Sektorgrenze", "correlation_threshold": "Korrelationsschwelle",
     "max_add_pct_of_original": "Nachkauf höchstens", "max_add_count": "Anzahl Nachkäufe", "hard_stop_loss_pct": "Stop-Loss Swing",
     "tp1_gain_pct": "Gewinnziel 1 (TP1)", "tp2_gain_pct": "Gewinnziel 2 (TP2)",
-}  # the names of the page (error messages)
+})  # the names of the page (error messages)
 
 
 def _label(name: str) -> str:
@@ -297,22 +298,22 @@ def _number(name: str, kind: str, value: Any) -> Any:
             return 1
         if text in ("0", "false", "nein", "no"):
             return 0
-        raise DepotStrategyError(f"{_label(name)}: erwartet ja/nein")
+        raise DepotStrategyError(T("{0}: erwartet ja/nein", _label(name)))
     try:
         number = float(str(value).replace(",", ".")) if isinstance(value, str) else float(value)
     except (TypeError, ValueError) as exc:
-        raise DepotStrategyError(f"{_label(name)}: keine Zahl ({value!r})") from exc
+        raise DepotStrategyError(T("{0}: keine Zahl ({1})", _label(name), f"{value!r}")) from exc
     if kind == "count":
         if number != int(number) or not 0 <= number <= 10:
-            raise DepotStrategyError(f"{_label(name)}: ganze Zahl 0..10 erwartet")
+            raise DepotStrategyError(T("{0}: ganze Zahl 0..10 erwartet", _label(name)))
         return int(number)
     if kind == "eur":
         if number < 0:
-            raise DepotStrategyError(f"{_label(name)}: darf nicht negativ sein")
+            raise DepotStrategyError(T("{0}: darf nicht negativ sein", _label(name)))
         return round(number, 2)
     upper = 5.0 if kind == "gain" else 1.0
     if not 0.0 <= number <= upper:
-        raise DepotStrategyError(f"{_label(name)}: Anteil 0..{upper * 100:g} % erwartet")
+        raise DepotStrategyError(T("{0}: Anteil 0..{1} % erwartet", _label(name), f"{upper * 100:g}"))
     return number
 
 
@@ -320,12 +321,12 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
     """The cleaned row values (None = standard) or :class:`DepotStrategyError` naming the first problem."""
     unknown = sorted(set(values) - set(_COLUMNS))
     if unknown:
-        raise DepotStrategyError(f"unbekannte Felder: {', '.join(unknown)}")
+        raise DepotStrategyError(T("unbekannte Felder: {0}", ', '.join(unknown)))
     clean: dict[str, Any] = {}
     for key in TEXT_FIELDS:
         text = str(values.get(key) or "").strip()
         if len(text) > TEXT_MAX:
-            raise DepotStrategyError(f"{_label(key)}: höchstens {TEXT_MAX} Zeichen")
+            raise DepotStrategyError(T("{0}: höchstens {1} Zeichen", _label(key), TEXT_MAX))
         clean[key] = text or None
     horizon = values.get("horizon_years")
     if horizon in (None, ""):
@@ -334,38 +335,38 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
         try:
             clean["horizon_years"] = int(horizon)
         except (TypeError, ValueError) as exc:
-            raise DepotStrategyError("Anlagehorizont: ganze Zahl in Jahren erwartet") from exc
+            raise DepotStrategyError(T("Anlagehorizont: ganze Zahl in Jahren erwartet")) from exc
         if not 1 <= clean["horizon_years"] <= 99:
-            raise DepotStrategyError("Anlagehorizont: 1 bis 99 Jahre")
+            raise DepotStrategyError(T("Anlagehorizont: 1 bis 99 Jahre"))
     for name, _, _, kind, _ in PARAMETERS:
         clean[name] = _number(name, kind, values.get(name))
     effective = {**standard_values(), **{k: clean[k] for k in _NAMES if clean[k] is not None}}
     for low, high in (("long_term_min_pct", "long_term_max_pct"), ("swing_min_pct", "swing_max_pct"), ("tp1_gain_pct", "tp2_gain_pct")):
         if effective[low] > effective[high]:
-            raise DepotStrategyError(f"{_label(low)} ({effective[low] * 100:g} %) ist größer als {_label(high)} ({effective[high] * 100:g} %)")
+            raise DepotStrategyError(T("{0} ({1} %) ist größer als {2} ({3} %)", _label(low), f"{effective[low] * 100:g}", _label(high), f"{effective[high] * 100:g}"))
     if effective["long_term_min_pct"] + effective["swing_min_pct"] > 1.0 + 1e-9:
-        raise DepotStrategyError("Die Untergrenzen von Long-Term und Swing ergeben zusammen mehr als 100 %")
+        raise DepotStrategyError(T("Die Untergrenzen von Long-Term und Swing ergeben zusammen mehr als 100 %"))
     if effective["long_term_max_pct"] + effective["swing_max_pct"] < 1.0 - 1e-9:
-        raise DepotStrategyError("Die Obergrenzen von Long-Term und Swing ergeben zusammen weniger als 100 %: kein Depot könnte die Korridore einhalten")
+        raise DepotStrategyError(T("Die Obergrenzen von Long-Term und Swing ergeben zusammen weniger als 100 %: kein Depot könnte die Korridore einhalten"))
     if effective["max_initial_swing_weight"] > effective["max_security_weight"]:
-        raise DepotStrategyError("Die Erstposition Swing darf nicht größer sein als die Einzelwertgrenze")
+        raise DepotStrategyError(T("Die Erstposition Swing darf nicht größer sein als die Einzelwertgrenze"))
     if effective["correlation_threshold"] <= 0:
-        raise DepotStrategyError("Die Korrelationsschwelle muss größer als 0 sein")
+        raise DepotStrategyError(T("Die Korrelationsschwelle muss größer als 0 sein"))
     if effective["max_sector_weight"] <= 0:
-        raise DepotStrategyError("Die Sektorgrenze muss größer als 0 sein")
+        raise DepotStrategyError(T("Die Sektorgrenze muss größer als 0 sein"))
     return clean
 
 
 def save(conn: sqlite3.Connection, portfolio_id: int, values: dict[str, Any]) -> dict[str, Any]:
     """Write the strategy of one depot (a missing or empty value = the standard).  A row with nothing but standard values is removed."""
     if not available(conn):
-        raise DepotStrategyError("Die Datenbank hat noch keine Depotstrategien: einmalig viper-ai run Migrate-TradingDepotStrategy.py --write ausführen")
+        raise DepotStrategyError(T("Die Datenbank hat noch keine Depotstrategien: einmalig viper-ai run Migrate-TradingDepotStrategy.py --write ausführen"))
     try:
         portfolio_id = portfolio_scope.require_portfolio(conn, portfolio_id)
     except ValueError as exc:
         raise DepotStrategyError(str(exc)) from exc
     if portfolio_id is None:
-        raise DepotStrategyError("Die Strategie gilt je Depot: bitte ein Depot wählen (Gesamt wird aus den Depots zusammengesetzt)")
+        raise DepotStrategyError(T("Die Strategie gilt je Depot: bitte ein Depot wählen (Gesamt wird aus den Depots zusammengesetzt)"))
     clean = validate(values)
     conn.execute("BEGIN IMMEDIATE")
     try:

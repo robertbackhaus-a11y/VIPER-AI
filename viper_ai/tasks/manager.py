@@ -19,6 +19,7 @@ from typing import Iterable, Optional
 from .. import runtime
 from .definitions import BUILTIN_BY_KEY, PREFIX, TaskDefinition, TaskStore, key_of
 from .status import LogTail, TaskInfo, add_log_facts, tail_log
+from ..shared.i18n import T
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,7 @@ def default_backend():
         from .linux import SystemdBackend
 
         return SystemdBackend()
-    raise RuntimeError(f"kein Scheduler-Backend für {sys.platform} (unterstützt: Windows, Linux mit systemd)")
+    raise RuntimeError(T("kein Scheduler-Backend für {0} (unterstützt: Windows, Linux mit systemd)", sys.platform))
 
 
 def python_program() -> str:
@@ -106,7 +107,7 @@ class TaskManager:
                 out.append(problem)
         for name in ("Run-TradingTask.py", *sorted({t.script for t in self.definitions()})):
             if not (self.app_dir / name).is_file():
-                out.append(f"Skript fehlt: {self.app_dir / name}")
+                out.append(T("Skript fehlt: {0}", self.app_dir / name))
         return out
 
     # -- changes ----------------------------------------------------------------------------------------------------------------
@@ -122,7 +123,7 @@ class TaskManager:
         current = self.backend.query(entries)
         unavailable = [name for name, info in current.items() if info.query_error]
         if unavailable:
-            raise RuntimeError("Status der Windows-Aufgabenplanung nicht abfragbar; keine Bereitstellung ausgeführt")
+            raise RuntimeError(T("Status der Windows-Aufgabenplanung nicht abfragbar; keine Bereitstellung ausgeführt"))
         out = [(name, self.backend.deploy(name, task, command, current.get(name), dry_run)) for name, task, command in entries]
         for key in self.store().deleted():
             if keys is None or key in keys:
@@ -136,7 +137,7 @@ class TaskManager:
         store = self.store()
         task = store.edit(key, times, day, enabled)
         if dry_run:
-            return task, "geändert (Probelauf, nichts gespeichert)"
+            return task, T("geändert (Probelauf, nichts gespeichert)")
         store.save()
         return task, dict(self.deploy(only=[key])).get(self.prefix + key, "")
 
@@ -163,19 +164,19 @@ class TaskManager:
         key = self.key(name)
         task = self.store().definition(key)
         if task is None:
-            return False, f"{self.prefix}{key} ist gelöscht"
+            return False, T("{0}{1} ist gelöscht", self.prefix, key)
         sched = self.scheduler_name(task)
         info = self.backend.query(self._entries([task]))[sched]
         if info.query_error:
-            return False, "Status der Windows-Aufgabenplanung nicht abfragbar"
+            return False, T("Status der Windows-Aufgabenplanung nicht abfragbar")
         if not info.found:
-            return False, f"{sched} ist nicht deployt (viper-ai tasks deploy)"
+            return False, T("{0} ist nicht deployt (viper-ai tasks deploy)", sched)
         if info.running:
-            return False, f"{sched} läuft bereits"
+            return False, T("{0} läuft bereits", sched)
         if info.disabled:
-            return False, f"{sched} ist deaktiviert"
+            return False, T("{0} ist deaktiviert", sched)
         self.backend.run(sched)
-        return True, f"{sched} gestartet"
+        return True, T("{0} gestartet", sched)
 
     def tail(self, name: str) -> LogTail:
         return tail_log(self.log_path(BUILTIN_BY_KEY[self.key(name)]))

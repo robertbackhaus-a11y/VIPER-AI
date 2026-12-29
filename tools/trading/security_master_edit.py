@@ -57,6 +57,7 @@ import sector_assignment
 import strategy_config
 import security_aliases as sa
 import security_onboarding as so
+from engine_i18n import T, Texts
 
 OPERATION = "update_security_master"
 LOOKUP_OPERATION = "lookup_security_master"
@@ -99,8 +100,8 @@ EDITABLE = (*FIELDS, *(f"providers.{k}" for k in PROVIDERS), "sector")
 MAX_INDUSTRY = 80
 MAX_SOURCE = 200
 
-LABELS = {"symbol": "Symbol", "name": "Name", "wkn": "WKN", "exchange": "Börse", "currency": "Handelswährung", "country": "Land", "industry": "Branche",
-          "providers.yahoo": "Yahoo-Symbol", "providers.fmp": "FMP-Symbol", "providers.sec": "SEC-CIK", "sector": "Sektor-Gruppe", "market_data": "Kurshistorie (Yahoo)"}
+LABELS = Texts({"symbol": "Symbol", "name": "Name", "wkn": "WKN", "exchange": "Börse", "currency": "Handelswährung", "country": "Land", "industry": "Branche",
+          "providers.yahoo": "Yahoo-Symbol", "providers.fmp": "FMP-Symbol", "providers.sec": "SEC-CIK", "sector": "Sektor-Gruppe", "market_data": "Kurshistorie (Yahoo)"})
 
 # Yahoo exchange codes -> the exchange names the Security Master uses; an unknown code is never written automatically
 YAHOO_EXCHANGES = {
@@ -117,7 +118,7 @@ HISTORY_YEARS_NEEDED = 2  # the period the market-data run keeps (HISTORY_RANGE 
 COVERAGE_SLACK_DAYS = 10
 MIN_ROW_SHARE = 0.8
 
-MESSAGES = {
+MESSAGES = Texts({
     READY: "Geprüft: keine Konflikte. Mit „Speichern“ übernehmen.",
     UPDATED: "Stammdaten gespeichert.",
     PARTIAL: "Teilweise gespeichert: die Stammdaten sind gespeichert, die Sektor-Zuordnung nicht.",
@@ -138,27 +139,27 @@ MESSAGES = {
     CIK_UNCONFIRMED: "Die CIK lässt sich nicht gegen die SEC-Tickerliste bestätigen. Es wurde nichts gespeichert.",
     MIGRATION_REQUIRED: "Die Audit-Tabelle fehlt: zuerst Migrate-TradingSecurityMasterAudit.py --write ausführen. Es wurde nichts gespeichert.",
     ERROR: "Fehler beim Speichern; die Transaktion wurde zurückgerollt.",
-}
+})
 
-KIND_TEXT = {
+KIND_TEXT = Texts({
     INITIAL: "Erstzuordnung eines Yahoo-Listings",
     CORRECTION: "Korrektur eines fehlerhaften Symbols",
     SAME_SERIES: "Symbolwechsel derselben Kursreihe",
     SYMBOL_CHANGE: "Symbolwechsel desselben Wertpapiers",
     OTHER_LISTING: "Wechsel auf ein anderes Listing desselben Wertpapiers",
     REFETCH: "Kontrollierter Neuabruf der Kurshistorie",
-}
+})
 
-IDENTITY_TEXT = {
+IDENTITY_TEXT = Texts({
     "ISIN": "ISIN-Suche bei Yahoo nennt das Symbol", "ISIN_STEM": "ISIN-Suche nennt dieselbe Aktie an einem anderen Handelsplatz",
     "SERIES": "identische Kursreihe", "STORED_SYMBOL": "gespeichertes Symbol",
-}
+})
 
-GAP_TEXT = {
+GAP_TEXT = Texts({
     "symbol": "Symbol fehlt", "exchange": "Börse fehlt", "currency": "Währung fehlt", "currency_mismatch": "Währung weicht von der Kursquelle ab",
     "country": "Land fehlt", "yahoo": "Yahoo-Symbol fehlt", "sector": "Sektor fehlt", "sec": "SEC-CIK fehlt",
     "history_stale": "Kurshistorie nicht aktuell",
-}
+})
 STALE_AFTER_DAYS = strategy_config.DataQualityConfig().market_data_max_age_days  # the limit after which the analysis treats market data as STALE
 
 _CIK = re.compile(r"^[0-9]{1,10}$")
@@ -417,11 +418,11 @@ def listing_hints(security: Mapping[str, Any], providers: Mapping[str, Any]) -> 
             out["symbol"] = {"value": stem, "source": f"Yahoo-Symbol {yahoo['symbol']}"}
         name = exchange_name(yahoo.get("exchange"))
         if name and not security.get("exchange"):
-            out["exchange"] = {"value": name, "source": f"Yahoo-Börse {yahoo.get('exchange')}"}
+            out["exchange"] = {"value": name, "source": T("Yahoo-Börse {0}", yahoo.get('exchange'))}
         currency = listing_currency(yahoo.get("currency"))
         stock = str(security.get("asset_type") or "").lower() == "stock"
         if currency and (not security.get("currency") or (stock and str(security["currency"]).upper() != currency)):
-            out["currency"] = {"value": currency, "source": f"Kurswährung bei Yahoo ({yahoo.get('currency')})"}
+            out["currency"] = {"value": currency, "source": T("Kurswährung bei Yahoo ({0})", yahoo.get('currency'))}
     return out
 
 
@@ -547,14 +548,14 @@ def _clean(changes: Mapping[str, Any], current: Mapping[str, Any]) -> tuple[dict
     return fields, providers, errors
 
 
-REASON_TEXT = {
+REASON_TEXT = Texts({
     "NOT_EDITABLE": "nicht änderbar", "BAD_SYMBOL": "ungültiges Symbol", "REQUIRED": "Pflichtfeld", "TOO_LONG": "zu lang", "BAD_WKN": "WKN: 6 Zeichen",
     "BAD_CURRENCY": "ISO-Währungscode mit 3 Buchstaben", "BAD_COUNTRY": "ISO-Ländercode mit 2 Buchstaben", "CONTROL_CHARACTERS": "Steuerzeichen",
     "TEXT_EXPECTED": "Text erwartet", "BAD_FORMAT": "ungültiges Format", "MAPPING_EXPECTED": "Objekt erwartet", "UNKNOWN_PROVIDER": "unbekannter Provider",
     "BAD_CIK": "CIK: bis zu 10 Ziffern", "BAD_PROVIDER_SYMBOL": "ungültiges Provider-Symbol", "BOOLEAN_EXPECTED": "true oder false erwartet",
     "EXPECTED_REQUIRED": "Ausgangswert fehlt (zuerst prüfen)", "INTEGER_EXPECTED": "Zahl erwartet", "UNKNOWN_SECTOR": "keine vorhandene Sektor-Gruppe",
     "NO_MAP_KEY": "weder Yahoo-Symbol noch Symbol vorhanden", "SECTOR_MAP_UNAVAILABLE": "Sector-Map nicht lesbar", "NO_YAHOO_SYMBOL": "kein Yahoo-Symbol gespeichert",
-}
+})
 
 
 def _errors(errors: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -614,17 +615,17 @@ def assess_listing(conn: sqlite3.Connection, security: Mapping[str, Any], old: O
         chart = market.chart(new, period1=period1, range_value="5d") if period1 else market.chart(new, range_value="5d")
     except Exception as exc:  # noqa: BLE001 - a network failure blocks the change, nothing is written
         chart = None
-        out["reasons"].append(f"Abruf fehlgeschlagen: {type(exc).__name__}")
+        out["reasons"].append(T("Abruf fehlgeschlagen: {0}", type(exc).__name__))
     if not chart:
-        return block(LISTING_UNAVAILABLE, f"Yahoo liefert für {new} keine Kursdaten.")
+        return block(LISTING_UNAVAILABLE, T("Yahoo liefert für {0} keine Kursdaten.", new))
     meta = chart.get("meta") or {}
     out["meta"] = {k: meta.get(k) for k in ("symbol", "currency", "exchangeName", "fullExchangeName", "instrumentType", "longName", "shortName")}
     if meta.get("symbol") and str(meta["symbol"]).upper() != new.upper():
-        return block(IDENTITY_UNCLEAR, f"Yahoo liefert für {new} das Symbol {meta['symbol']}.")
+        return block(IDENTITY_UNCLEAR, T("Yahoo liefert für {0} das Symbol {1}.", new, meta['symbol']))
     kind_wanted = str(security.get("asset_type") or "").lower()
     yahoo_kind = YAHOO_TYPES.get(str(meta.get("instrumentType") or "").upper())
     if yahoo_kind and kind_wanted and yahoo_kind != kind_wanted:
-        return block(IDENTITY_MISMATCH, f"{new} ist bei Yahoo ein {meta.get('instrumentType')}, das Wertpapier ist als {kind_wanted} geführt.")
+        return block(IDENTITY_MISMATCH, T("{0} ist bei Yahoo ein {1}, das Wertpapier ist als {2} geführt.", new, meta.get('instrumentType'), kind_wanted))
     yahoo_name = meta.get("longName") or meta.get("shortName")
     name_ok = bool(_significant(security.get("name")) & _significant(yahoo_name))
 
@@ -655,14 +656,14 @@ def assess_listing(conn: sqlite3.Connection, security: Mapping[str, Any], old: O
         elif suffix and name_ok and any(sa.split_symbol(h)[0] == stem for h in hits):
             identity = "ISIN_STEM"  # e.g. SAP.F next to SAP.DE: the same share on another venue
         elif not name_ok and yahoo_name:
-            return block(IDENTITY_MISMATCH, f"{new} heißt bei Yahoo „{yahoo_name}“ und passt nicht zu „{security.get('name')}“ (ISIN {isin}).")
+            return block(IDENTITY_MISMATCH, T("{0} heißt bei Yahoo „{1}“ und passt nicht zu „{2}“ (ISIN {3}).", new, yahoo_name, security.get('name'), isin))
         else:
-            listed = ", ".join(hits) if hits else "keine Treffer"
-            return block(IDENTITY_UNCLEAR, f"Die ISIN-Suche bei Yahoo bestätigt {new} nicht ({isin}: {listed}); ein gleicher Name reicht nicht (Aktiengattung, ADR).")
+            listed = ", ".join(hits) if hits else T("keine Treffer")
+            return block(IDENTITY_UNCLEAR, T("Die ISIN-Suche bei Yahoo bestätigt {0} nicht ({1}: {2}); ein gleicher Name reicht nicht (Aktiengattung, ADR).", new, isin, listed))
     elif not name_ok and yahoo_name:
-        return block(IDENTITY_MISMATCH, f"{new} heißt bei Yahoo „{yahoo_name}“ und passt nicht zu „{security.get('name')}“.")
+        return block(IDENTITY_MISMATCH, T("{0} heißt bei Yahoo „{1}“ und passt nicht zu „{2}“.", new, yahoo_name, security.get('name')))
     else:
-        return block(IDENTITY_UNCLEAR, "Das Wertpapier hat keine ISIN; die Identität des neuen Listings lässt sich nicht bestätigen.")
+        return block(IDENTITY_UNCLEAR, T("Das Wertpapier hat keine ISIN; die Identität des neuen Listings lässt sich nicht bestätigen."))
     out["identity"] = identity
 
     # the kind of change and what happens to the history
@@ -691,18 +692,18 @@ def assess_listing(conn: sqlite3.Connection, security: Mapping[str, Any], old: O
             kind = SYMBOL_CHANGE
     # completeness of the replacing series: the needed period is the stored one, at most the period the market-data run keeps
     if not rows:
-        return block(HISTORY_INCOMPLETE, f"Yahoo liefert für {new} keine Tageskurse.")
+        return block(HISTORY_INCOMPLETE, T("Yahoo liefert für {0} keine Tageskurse.", new))
     needed_start = max(date.fromisoformat(before["first"]), today - timedelta(days=365 * HISTORY_YEARS_NEEDED))
     needed_end = date.fromisoformat(before["last"])
     first, last = date.fromisoformat(rows[0]["trade_date"]), date.fromisoformat(rows[-1]["trade_date"])
     window = [r for r in rows if needed_start.isoformat() <= r["trade_date"] <= needed_end.isoformat()]
     stored_window = [d for d in _stored_closes(conn, sid, needed_start.isoformat()) if d <= needed_end.isoformat()]
     if first > needed_start + timedelta(days=COVERAGE_SLACK_DAYS):
-        return block(HISTORY_INCOMPLETE, f"Die neue Reihe beginnt erst am {first.isoformat()}, benötigt ab {needed_start.isoformat()}.")
+        return block(HISTORY_INCOMPLETE, T("Die neue Reihe beginnt erst am {0}, benötigt ab {1}.", first.isoformat(), needed_start.isoformat()))
     if last < needed_end - timedelta(days=COVERAGE_SLACK_DAYS):
-        return block(HISTORY_INCOMPLETE, f"Die neue Reihe endet am {last.isoformat()}, die gespeicherte reicht bis {needed_end.isoformat()}.")
+        return block(HISTORY_INCOMPLETE, T("Die neue Reihe endet am {0}, die gespeicherte reicht bis {1}.", last.isoformat(), needed_end.isoformat()))
     if stored_window and len(window) < MIN_ROW_SHARE * len(stored_window):
-        return block(HISTORY_INCOMPLETE, f"Die neue Reihe hat im benötigten Zeitraum {len(window)} Tageskurse, gespeichert sind {len(stored_window)}.")
+        return block(HISTORY_INCOMPLETE, T("Die neue Reihe hat im benötigten Zeitraum {0} Tageskurse, gespeichert sind {1}.", len(window), len(stored_window)))
     out.update(ok=True, result=READY, kind=kind, action=REPLACE, rows=rows, chart=chart,
                history_after={"rows": len(rows), "first": rows[0]["trade_date"], "last": rows[-1]["trade_date"], "currency": meta.get("currency")})
     return out
@@ -856,8 +857,7 @@ def update(conn: sqlite3.Connection, security_id: Any, changes: Any, *, expected
         elif layers is not None and key_after != key_before:
             old_sector, new_sector = _sector_of(layers, key_before).get("sector"), _sector_of(layers, key_after).get("sector")
             if (old_sector or None) != (new_sector or None):
-                warnings.append(f"Der Sektor-Schlüssel wechselt von {key_before or '—'} zu {key_after}: Sektor dort {new_sector or 'nicht zugeordnet'} "
-                                f"(bisher {old_sector or 'nicht zugeordnet'}). Bei Bedarf die Sektor-Gruppe mit ändern.")
+                warnings.append(T("Der Sektor-Schlüssel wechselt von {0} zu {1}: Sektor dort {2} (bisher {3}). Bei Bedarf die Sektor-Gruppe mit ändern.", key_before or '—', key_after, new_sector or T('nicht zugeordnet'), old_sector or T('nicht zugeordnet')))
         if not plan and sector_plan is None and not refetch:
             return _result(UNCHANGED, security_id=sid, plan=[])
 
@@ -887,8 +887,8 @@ def update(conn: sqlite3.Connection, security_id: Any, changes: Any, *, expected
             cik = verify_cik(current, cik_change["to"], sec_index=sec_index)
             if not cik["ok"]:
                 return _result(cik["result"], security_id=sid, plan=plan, reasons=[cik["reason"]])
-            warnings.append(f"{cik['reason']} Die SEC-Fundamentaldaten werden beim nächsten Fundamentaldaten-Lauf vollständig aus dieser CIK neu aufgebaut"
-                            + (f" (bisher CIK {cik_change['from']})." if cik_change["from"] else "."))
+            warnings.append(T("{0} Die SEC-Fundamentaldaten werden beim nächsten Fundamentaldaten-Lauf vollständig aus dieser CIK neu aufgebaut", cik['reason'])
+                            + (T(" (bisher CIK {0}).", cik_change['from']) if cik_change["from"] else "."))
 
         # a changed Yahoo symbol (or an explicit reload): the new listing is fetched and checked before anything is written
         listing = None
@@ -901,19 +901,17 @@ def update(conn: sqlite3.Connection, security_id: Any, changes: Any, *, expected
             if not listing["ok"]:
                 return _result(listing["result"], security_id=sid, plan=plan, listing=_listing_public(listing), reasons=listing["reasons"])
             if listing["action"] == REPLACE:
-                warnings.append(f"Die Yahoo-Kurshistorie wird ersetzt: {listing['history_before']['rows']} gespeicherte Tageskurse "
-                                f"({listing['history_before']['first']} bis {listing['history_before']['last']}) durch {listing['history_after']['rows']} "
-                                f"geprüfte Tageskurse von {target} ({listing['history_after']['first']} bis {listing['history_after']['last']}).")
+                warnings.append(T("Die Yahoo-Kurshistorie wird ersetzt: {0} gespeicherte Tageskurse ({1} bis {2}) durch {3} geprüfte Tageskurse von {4} ({5} bis {6}).", listing['history_before']['rows'], listing['history_before']['first'], listing['history_before']['last'], listing['history_after']['rows'], target, listing['history_after']['first'], listing['history_after']['last']))
         if "currency" in fields and fields["currency"] and str(current.get("asset_type") or "").lower() == "stock":
             quoted = listing_currency((listing or {}).get("meta", {}).get("currency") if listing else (_providers(conn, sid).get("yahoo") or {}).get("currency"))
             if quoted and quoted != fields["currency"]:
-                warnings.append(f"Die Handelswährung {fields['currency']} weicht von der Kurswährung {quoted} des Yahoo-Listings ab.")
+                warnings.append(T("Die Handelswährung {0} weicht von der Kurswährung {1} des Yahoo-Listings ab.", fields['currency'], quoted))
 
         full_plan = plan + ([sector_plan] if sector_plan else []) + ([{"field": "market_data", "label": LABELS["market_data"], "from": listing["history_before"],
                                                                          "to": listing["history_after"]}] if listing and listing["action"] == REPLACE else [])
         expected_out = {k: now.get(k) for k in changed_keys}
         if not audit_available(conn):
-            warnings.append(MESSAGES[MIGRATION_REQUIRED].replace(" Es wurde nichts gespeichert.", " Ohne sie wird nichts gespeichert."))
+            warnings.append(MESSAGES[MIGRATION_REQUIRED].replace(T(" Es wurde nichts gespeichert."), T(" Ohne sie wird nichts gespeichert.")))
         if dry_run:
             return _result(READY, security_id=sid, plan=full_plan, expected=expected_out, listing=_listing_public(listing), warnings=warnings)
 
@@ -997,11 +995,11 @@ def _write_sector(conn: sqlite3.Connection, sid: int, sector_plan: Mapping[str, 
     try:
         layers = sector_assignment.read_layers(_universe(universe_dir) / sector_assignment.PUBLIC_NAME)
     except sector_assignment.SectorMapError as exc:
-        return {"status": FAILED, "message": f"Sector-Map nicht lesbar: {str(exc)[:160]}"}
+        return {"status": FAILED, "message": T("Sector-Map nicht lesbar: {0}", str(exc)[:160])}
     key = _key(conn, sid)
     now = _sector_of(layers, key).get("sector")
     if key != sector_plan["key"] or not _same(now, sector_plan["from"]):
-        return {"status": STEP_CONFLICT, "message": f"Die Sektor-Zuordnung von {key} wurde zwischenzeitlich geändert (jetzt {now or 'nicht zugeordnet'}); nichts überschrieben.",
+        return {"status": STEP_CONFLICT, "message": T("Die Sektor-Zuordnung von {0} wurde zwischenzeitlich geändert (jetzt {1}); nichts überschrieben.", key, now or T('nicht zugeordnet')),
                 "current": now}
     answer = sector_assignment.set_security_sector(conn, sid, sector_plan["requested"], universe_dir=universe_dir)
     if answer.get("result") not in (sector_assignment.SECTOR_SET, sector_assignment.SECTOR_OVERRIDE_REMOVED, sector_assignment.UNCHANGED):
@@ -1014,9 +1012,9 @@ def _write_sector(conn: sqlite3.Connection, sid: int, sector_plan: Mapping[str, 
                 with _transaction(conn):
                     _audit(conn, change_set, sid, "sector", sector_plan["from"], answer.get("sector"), source, origin, MANUAL, {"key": answer.get("key"), "file": "sector_map_local.json"})
             else:
-                out["audit_warning"] = "Sektor gespeichert, Audit-Tabelle fehlt (Migration)."
+                out["audit_warning"] = T("Sektor gespeichert, Audit-Tabelle fehlt (Migration).")
         except Exception as exc:  # noqa: BLE001
-            out["audit_warning"] = f"Sektor gespeichert, Audit-Eintrag nicht geschrieben: {type(exc).__name__}"
+            out["audit_warning"] = T("Sektor gespeichert, Audit-Eintrag nicht geschrieben: {0}", type(exc).__name__)
     return out
 
 
@@ -1035,38 +1033,37 @@ def refresh_after_split(conn: sqlite3.Connection, security_id: int, recent_chart
     listing_row = _providers(conn, sid).get("yahoo") or {}
     symbol = listing_row.get("symbol")
     if security is None or not symbol:
-        return {"status": "NO_LISTING", "reason": "kein Yahoo-Symbol gespeichert"}
+        return {"status": "NO_LISTING", "reason": T("kein Yahoo-Symbol gespeichert")}
     if not audit_available(conn):
-        return {"status": MIGRATION_REQUIRED, "reason": "Audit-Tabelle fehlt (Migrate-TradingSecurityMasterAudit.py)"}
+        return {"status": MIGRATION_REQUIRED, "reason": T("Audit-Tabelle fehlt (Migrate-TradingSecurityMasterAudit.py)")}
     stored = _stored_closes(conn, sid)
     split = split_explains(stored, parse_history(dict(recent_chart)), recent_chart)
     if split is None:
         reported = ", ".join(f"{e['ratio']} am {e['date']}" for e in split_events(recent_chart)) or "keiner"
-        return {"status": "NOT_A_SPLIT", "reason": f"kein von Yahoo gemeldeter Split erklärt die Abweichung (gemeldet: {reported})"}
+        return {"status": "NOT_A_SPLIT", "reason": T("kein von Yahoo gemeldeter Split erklärt die Abweichung (gemeldet: {0})", reported)}
     meta = recent_chart.get("meta") or {}
     state = history_state(conn, sid)
     if not (_same(meta.get("symbol"), symbol) and _same(meta.get("exchangeName"), listing_row.get("exchange"))
             and _same(listing_currency(meta.get("currency")), listing_currency(listing_row.get("currency"))) and _same(state["currency"], meta.get("currency"))):
-        return {"status": "LISTING_CHANGED", "split": split, "reason": f"Listing weicht ab ({meta.get('symbol')}, {meta.get('exchangeName')}, {meta.get('currency')}; "
-                                                                     f"gespeichert {symbol}, {listing_row.get('exchange')}, {listing_row.get('currency')})"}
+        return {"status": "LISTING_CHANGED", "split": split, "reason": T("Listing weicht ab ({0}, {1}, {2}; gespeichert {3}, {4}, {5})", meta.get('symbol'), meta.get('exchangeName'), meta.get('currency'), symbol, listing_row.get('exchange'), listing_row.get('currency'))}
     listing = assess_listing(conn, security, symbol, symbol, market=market, refetch=True, today=today)
     if not listing["ok"] or listing["action"] != REPLACE:
-        return {"status": listing.get("result") or "NOT_RELOADED", "split": split, "reason": "; ".join(listing["reasons"]) or "keine neue Reihe"}
+        return {"status": listing.get("result") or "NOT_RELOADED", "split": split, "reason": "; ".join(listing["reasons"]) or T("keine neue Reihe")}
     full_meta = listing["meta"]
     full = split_explains(stored, listing["rows"], listing["chart"])
     if full is None or full["date"] != split["date"] or not (_same(full_meta.get("exchangeName"), listing_row.get("exchange"))
                                                             and _same(full_meta.get("currency"), meta.get("currency"))):
-        return {"status": "NOT_CONFIRMED", "split": split, "reason": "die neu geladene Reihe bestätigt den Split nicht"}
+        return {"status": "NOT_CONFIRMED", "split": split, "reason": T("die neu geladene Reihe bestätigt den Split nicht")}
     change_set = uuid.uuid4().hex
     with _transaction(conn):
         now_symbol = (_providers(conn, sid).get("yahoo") or {}).get("symbol")
         now_state = history_state(conn, sid)
         if not _same(now_symbol, symbol) or {k: now_state[k] for k in ("rows", "first", "last", "fetched_at")} != {k: state[k] for k in ("rows", "first", "last", "fetched_at")}:
             conn.rollback()
-            return {"status": CONCURRENT_CHANGE, "split": split, "reason": "Symbol oder Kurshistorie wurden zwischenzeitlich geändert"}
+            return {"status": CONCURRENT_CHANGE, "split": split, "reason": T("Symbol oder Kurshistorie wurden zwischenzeitlich geändert")}
         written = _replace_history(conn, sid, listing, change_set, stored_symbol=symbol, origin=origin, mode=AUTOMATIC, refresh_listing=False, kind="SPLIT",
                                    source=f"Yahoo Finance {symbol}: Split {split['ratio']} am {split['date']}", extra={"split": split})
-    return {"status": "REPLACED", "split": split, "rows": written, "reason": f"Split {split['ratio']} am {split['date']} bestätigt"}
+    return {"status": "REPLACED", "split": split, "rows": written, "reason": T("Split {0} am {1} bestätigt", split['ratio'], split['date'])}
 
 
 # --------------------------------------------------------------------------- automatic fill after the market-data run
@@ -1137,17 +1134,17 @@ def verify_cik(security: Mapping[str, Any], cik: str, *, sec_index: Optional[Cal
     try:
         index = (sec_index or _sec_index)()
     except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
-        return {"ok": False, "result": CIK_UNCONFIRMED, "reason": f"Die SEC-Tickerliste ist nicht erreichbar ({type(exc).__name__}); die CIK {cik} kann nicht geprüft werden."}
+        return {"ok": False, "result": CIK_UNCONFIRMED, "reason": T("Die SEC-Tickerliste ist nicht erreichbar ({0}); die CIK {1} kann nicht geprüft werden.", type(exc).__name__, cik)}
     entries = [e for e in (index or {}).values() if isinstance(e, Mapping) and str(e.get("cik_str") or "").zfill(10) == cik]
     if not entries:
-        return {"ok": False, "result": CIK_UNCONFIRMED, "reason": f"Die CIK {cik} steht nicht in der SEC-Tickerliste; der Emittent lässt sich nicht bestätigen."}
+        return {"ok": False, "result": CIK_UNCONFIRMED, "reason": T("Die CIK {0} steht nicht in der SEC-Tickerliste; der Emittent lässt sich nicht bestätigen.", cik)}
     probe = {"name": security.get("name"), "symbol": security.get("symbol")}
     for entry in entries:
         if sec_rules().evaluate_candidate(probe, entry)["name_evidence"]:
-            return {"ok": True, "result": READY, "entry": entry, "reason": f"CIK {cik} = {entry.get('title')} ({entry.get('ticker')}) laut SEC-Tickerliste."}
+            return {"ok": True, "result": READY, "entry": entry, "reason": T("CIK {0} = {1} ({2}) laut SEC-Tickerliste.", cik, entry.get('title'), entry.get('ticker'))}
     entry = entries[0]
     return {"ok": False, "result": CIK_MISMATCH, "entry": entry,
-            "reason": f"Die CIK {cik} gehört laut SEC-Tickerliste zu „{entry.get('title')}“ ({entry.get('ticker')}) und passt nicht zu „{security.get('name')}“."}
+            "reason": T("Die CIK {0} gehört laut SEC-Tickerliste zu „{1}“ ({2}) und passt nicht zu „{3}“.", cik, entry.get('title'), entry.get('ticker'), security.get('name'))}
 
 
 def _yahoo_quote(security: Mapping[str, Any], stored: Optional[str], market: Any) -> Optional[dict[str, Any]]:
@@ -1182,39 +1179,39 @@ def lookup(conn: sqlite3.Connection, security_id: Any, *, market: Any = None, se
     try:
         quote = _yahoo_quote(security, stored, market)
     except Exception as exc:  # noqa: BLE001 - shown as a note
-        notes.append(f"Yahoo Finance nicht erreichbar: {type(exc).__name__}")
+        notes.append(T("Yahoo Finance nicht erreichbar: {0}", type(exc).__name__))
     if quote:
         symbol = str(quote["symbol"]).upper()
         source = f"Yahoo Finance ({quote.get('longname') or quote.get('shortname') or symbol})"
         if not stored:
-            suggestions["providers.yahoo"] = {"value": symbol, "source": f"{source}, Treffer der ISIN-Suche"}
+            suggestions["providers.yahoo"] = {"value": symbol, "source": T("{0}, Treffer der ISIN-Suche", source)}
         stem = sa.split_symbol(symbol)[0]
         if not security.get("symbol") and so._SYMBOL.match(stem):
             suggestions.setdefault("symbol", {"value": stem, "source": source})
         name = exchange_name(quote.get("exchange"))
         if name and name != security.get("exchange"):
-            suggestions["exchange"] = {"value": name, "source": f"{source}, Börse {quote.get('exchDisp') or quote.get('exchange')}"}
+            suggestions["exchange"] = {"value": name, "source": T("{0}, Börse {1}", source, quote.get('exchDisp') or quote.get('exchange'))}
         industry = quote.get("industryDisp") or quote.get("industry")
         if industry and industry != security.get("industry"):
             suggestions["industry"] = {"value": industry, "source": source}
         if quote.get("sectorDisp") or quote.get("sector"):
-            notes.append(f"Yahoo-Sektor: {quote.get('sectorDisp') or quote.get('sector')} (zur Orientierung bei der Sektor-Gruppe)")
+            notes.append(T("Yahoo-Sektor: {0} (zur Orientierung bei der Sektor-Gruppe)", quote.get('sectorDisp') or quote.get('sector')))
         try:
             chart = market.chart(symbol, range_value="5d")
             meta = (chart or {}).get("meta") or {}
             currency = listing_currency(meta.get("currency"))
             stock = str(security.get("asset_type") or "").lower() == "stock"
             if currency and (not security.get("currency") or (stock and currency != str(security["currency"]).upper())):
-                suggestions["currency"] = {"value": currency, "source": f"{source}, Kurswährung {meta.get('currency')}"}
+                suggestions["currency"] = {"value": currency, "source": T("{0}, Kurswährung {1}", source, meta.get('currency'))}
             if not chart:
-                notes.append(f"Yahoo-Kursdaten für {symbol} nicht lesbar.")
+                notes.append(T("Yahoo-Kursdaten für {0} nicht lesbar.", symbol))
         except Exception as exc:  # noqa: BLE001
-            notes.append(f"Yahoo-Kursdaten nicht lesbar: {type(exc).__name__}")
+            notes.append(T("Yahoo-Kursdaten nicht lesbar: {0}", type(exc).__name__))
     elif not notes:
-        notes.append("Yahoo Finance kennt zu dieser ISIN keinen eindeutigen Treffer.")
+        notes.append(T("Yahoo Finance kennt zu dieser ISIN keinen eindeutigen Treffer."))
     isin = str(security.get("isin") or "").upper()
     if not security.get("country") and re.match(r"^[A-Z]{2}", isin) and isin[:2] not in ("XS", "EU"):
-        suggestions["country"] = {"value": isin[:2], "source": f"Länderkennung der ISIN {isin} (Sitz des Emittenten; bei ADRs bitte prüfen)"}
+        suggestions["country"] = {"value": isin[:2], "source": T("Länderkennung der ISIN {0} (Sitz des Emittenten; bei ADRs bitte prüfen)", isin)}
     ticker = (suggestions.get("symbol") or {}).get("value") or security.get("symbol")
     if _sec_relevant({**security, "country": security.get("country") or (suggestions.get("country") or {}).get("value")}) and not (providers.get("sec") or {}).get("symbol") and ticker:
         try:
@@ -1225,11 +1222,11 @@ def lookup(conn: sqlite3.Connection, security_id: Any, *, market: Any = None, se
             if hit:
                 suggestions["providers.sec"] = {"value": str(hit["cik_str"]).zfill(10), "source": f"SEC-Tickerliste: {hit['ticker']} = {hit['title']}"}
             elif hits:
-                notes.append(f"SEC-Tickerliste: {ticker} gehört zu {hits[0].get('title')}; der Name passt nicht, keine CIK vorgeschlagen.")
+                notes.append(T("SEC-Tickerliste: {0} gehört zu {1}; der Name passt nicht, keine CIK vorgeschlagen.", ticker, hits[0].get('title')))
             else:
-                notes.append(f"SEC-Tickerliste: kein Eintrag für {ticker}.")
+                notes.append(T("SEC-Tickerliste: kein Eintrag für {0}.", ticker))
         except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
-            notes.append(f"SEC nicht erreichbar: {type(exc).__name__}")
+            notes.append(T("SEC nicht erreichbar: {0}", type(exc).__name__))
     for key, item in suggestions.items():
         item["label"] = LABELS.get(key, key)
     return {"ok": True, "operation": LOOKUP_OPERATION, "result": "SUGGESTIONS", "changed": False, "security_id": sid, "suggestions": suggestions, "notes": notes}

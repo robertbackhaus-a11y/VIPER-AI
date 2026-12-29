@@ -4,7 +4,7 @@
 // Served locally under /handbook (part of the installation); README.md of a language is the table of contents. A small Markdown renderer for the
 // subset the handbook uses (headings, paragraphs, lists, tables, quotes, code, images, links) - no framework, no network.
 
-import { el } from "./core.js";
+import { el, LANG, T } from "./core.js";
 
 const LANG_KEY = "viper.handbook.lang";
 const TEXT = {
@@ -14,7 +14,7 @@ const TEXT = {
 const cache = new Map();
 
 function language() {
-  try { return localStorage.getItem(LANG_KEY) === "en" ? "en" : "de"; } catch { return "de"; }
+  try { const chosen = localStorage.getItem(LANG_KEY); return chosen === "en" || chosen === "de" ? chosen : LANG; } catch { return LANG; } // default: the language of the settings
 }
 
 async function source(lang, chapter) {
@@ -139,7 +139,7 @@ async function show(target) {
   const t = TEXT[lang];
   const [readme, text] = await Promise.all([source(lang, "README"), chapter === "README" ? null : source(lang, chapter)]);
   if (readme === null) {
-    target.replaceChildren(el("div", { class: "note error" }, "Das Handbuch fehlt in dieser Installation (docs/handbook)."));
+    target.replaceChildren(el("div", { class: "note error" }, T("Das Handbuch fehlt in dieser Installation (docs/handbook).")));
     return;
   }
   const list = chapters(readme);

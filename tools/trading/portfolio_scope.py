@@ -37,6 +37,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import date
 from typing import Any, Iterator, Optional
+from engine_i18n import T
 
 FEATURE_VERSION_KEY = "portfolio_schema_version"
 FEATURE_VERSION = "1"
@@ -175,7 +176,7 @@ def require_portfolio(conn: sqlite3.Connection, portfolio_id: Optional[int], *, 
 
 def label(conn: sqlite3.Connection, portfolio_id: Optional[int]) -> str:
     if portfolio_id is None or not available(conn):
-        return TOTAL_LABEL
+        return T(TOTAL_LABEL)
     row = conn.execute("SELECT name FROM main.portfolio WHERE id = ?", (int(portfolio_id),)).fetchone()
     return str(row[0]) if row else f"Depot {portfolio_id}"
 

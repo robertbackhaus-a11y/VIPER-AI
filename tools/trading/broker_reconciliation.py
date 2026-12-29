@@ -14,6 +14,7 @@ from datetime import date
 from typing import Any, Iterable, Mapping, Optional
 
 import capital_state
+from engine_i18n import T
 
 SHARES_TOLERANCE = 1e-6
 MONEY_TOLERANCE = 0.02  # EUR / position currency: rounding of broker statements
@@ -25,7 +26,7 @@ def _number(value: Any, label: str) -> Optional[float]:
     try:
         return float(str(value).strip().replace(",", ".")) if isinstance(value, str) else float(value)
     except ValueError:
-        raise ValueError(f"{label}: keine Zahl ({value!r})") from None
+        raise ValueError(T("{0}: keine Zahl ({1})", label, repr(value))) from None
 
 
 def _security(conn: sqlite3.Connection, key: str) -> Optional[sqlite3.Row]:
@@ -61,7 +62,7 @@ def reconcile(conn: sqlite3.Connection, portfolio_id: int, positions: Iterable[M
     seen: set[int] = set()
     for number, entry in enumerate(positions, start=1):
         key = str(entry.get("security") or "").strip()
-        shares, cost = _number(entry.get("shares"), f"Zeile {number} Stück"), _number(entry.get("cost_basis"), f"Zeile {number} Einstand")
+        shares, cost = _number(entry.get("shares"), T("Zeile {0} Stück", number)), _number(entry.get("cost_basis"), T("Zeile {0} Einstand", number))
         if not key and shares is None and cost is None:
             continue
         security = _security(conn, key) if key else None
@@ -71,7 +72,7 @@ def reconcile(conn: sqlite3.Connection, portfolio_id: int, positions: Iterable[M
             continue
         sid = int(security["id"])
         if sid in seen:
-            raise ValueError(f"Zeile {number}: {key} steht zweimal in der Broker-Liste")
+            raise ValueError(T("Zeile {0}: {1} steht zweimal in der Broker-Liste", number, key))
         seen.add(sid)
         own = viper.get(sid)
         line = {"security_id": sid, "security": security["isin"] or security["symbol"], "name": security["name"], "currency": own and own["currency"],

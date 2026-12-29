@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+from ..i18n import T
+
 EMPTY = "—"  # shown for a missing code
 UNKNOWN_DESCRIPTION = "Für diesen technischen Status ist noch keine spezifische Beschreibung hinterlegt."
 
@@ -273,11 +275,12 @@ def get_reason_presentation(code: Any, action: Any = None) -> ReasonPresentation
         return ReasonPresentation(EMPTY, "", "")
     match = _CODE.match(text)
     if match is None:  # free text (not a code): shown as it is, without a tooltip
-        return ReasonPresentation(text, "", text)
+        return ReasonPresentation(T(text), "", text)
     base, detail = match.groups()
     short, description = _TEXTS.get(base) or (_readable(base), UNKNOWN_DESCRIPTION)
     if action is not None:
         short, description = _ACTION_TEXTS.get(base, {}).get(str(action).strip().upper(), (short, description))
+    short, description = T(short), T(description)  # the tables above stay German; the language of the settings is applied here
     return ReasonPresentation(f"{short} ({detail})" if detail else short, description, text)
 
 

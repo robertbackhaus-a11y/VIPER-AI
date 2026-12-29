@@ -26,12 +26,13 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
 import transaction_import as ti
+from engine_i18n import T, Texts
 
-ROLES: dict[str, str] = {
+ROLES: dict[str, str] = Texts({
     "transaction_date": "Datum", "transaction_type": "Transaktionsart", "isin": "ISIN", "wkn": "WKN", "symbol": "Symbol", "name": "Wertpapiername",
     "shares": "Stückzahl", "price": "Kurs", "amount": "Betrag (brutto)", "fees": "Gebühren", "taxes": "Steuern", "fx_rate": "Devisenkurs",
     "net": "Nettobetrag", "currency": "Währung", "broker": "Broker", "reference": "Transaktionsreferenz", "portfolio": "Zieldepot", "notes": "Notiz",
-}
+})
 NUMBER_ROLES = ("shares", "price", "amount", "fees", "taxes", "fx_rate", "net")
 # header aliases, compared in the form of _key (lower case, umlauts spelled out, letters and digits only)
 ALIASES: dict[str, tuple[str, ...]] = {
@@ -55,8 +56,8 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "portfolio": ("portfolio", "depot", "zieldepot", "depotname", "account"),
     "notes": ("notes", "notiz", "bemerkung", "kommentar", "comment", "memo"),
 }
-TYPE_TEXT = {"BUY": "Kauf", "SELL": "Verkauf", "DIVIDEND": "Dividende", "TRANSFERIN": "Einlieferung", "TRANSFEROUT": "Auslieferung", "COST": "Kosten",
-             "SKIP": "nicht importieren"}
+TYPE_TEXT = Texts({"BUY": "Kauf", "SELL": "Verkauf", "DIVIDEND": "Dividende", "TRANSFERIN": "Einlieferung", "TRANSFEROUT": "Auslieferung", "COST": "Kosten",
+             "SKIP": "nicht importieren"})
 KNOWN_TYPES: dict[str, tuple[str, ...]] = {
     "BUY": ("buy", "kauf", "purchase", "wertpapierkauf", "sparplan", "sparplanausfuehrung", "savingsplan"),
     "SELL": ("sell", "verkauf", "sale", "teilverkauf", "wertpapierverkauf"),
@@ -73,11 +74,11 @@ NOT_IMPORTABLE: tuple[tuple[tuple[str, ...], str], ...] = (
     (("zins", "interest"), "Zinsen sind keine Wertpapiertransaktion"),
 )
 ENCODINGS = {"utf-8-sig": "UTF-8", "cp1252": "Windows-1252", "iso-8859-1": "ISO-8859-1", "utf-16": "UTF-16"}
-DELIMITERS = {";": "Semikolon", ",": "Komma", "\t": "Tabulator", "|": "Senkrechter Strich"}
-DATE_FORMATS = {"%Y-%m-%d": "JJJJ-MM-TT", "%d.%m.%Y": "TT.MM.JJJJ", "%d.%m.%y": "TT.MM.JJ", "%d/%m/%Y": "TT/MM/JJJJ", "%m/%d/%Y": "MM/TT/JJJJ",
-                "%Y/%m/%d": "JJJJ/MM/TT", "%d-%m-%Y": "TT-MM-JJJJ"}
-NUMBER_STYLES = {"dot": "Dezimalpunkt (1,234.56)", "comma": "Dezimalkomma (1.234,56)"}
-FX_DIRECTIONS = {"per_eur": "1 EUR = Kurs × Handelswährung", "per_foreign": "1 Einheit Handelswährung = Kurs × EUR"}
+DELIMITERS = Texts({";": "Semikolon", ",": "Komma", "\t": "Tabulator", "|": "Senkrechter Strich"})
+DATE_FORMATS = Texts({"%Y-%m-%d": "JJJJ-MM-TT", "%d.%m.%Y": "TT.MM.JJJJ", "%d.%m.%y": "TT.MM.JJ", "%d/%m/%Y": "TT/MM/JJJJ", "%m/%d/%Y": "MM/TT/JJJJ",
+                "%Y/%m/%d": "JJJJ/MM/TT", "%d-%m-%Y": "TT-MM-JJJJ"})
+NUMBER_STYLES = Texts({"dot": "Dezimalpunkt (1,234.56)", "comma": "Dezimalkomma (1.234,56)"})
+FX_DIRECTIONS = Texts({"per_eur": "1 EUR = Kurs × Handelswährung", "per_foreign": "1 Einheit Handelswährung = Kurs × EUR"})
 TOLERANCE = 0.02
 MAX_ROWS = 20_000
 
@@ -119,7 +120,7 @@ def number_style(text: Any) -> str:
     if not raw:
         return "none"
     if not re.fullmatch(r"[\d.,]+", raw) or not re.search(r"\d", raw):
-        raise UniversalImportError(f"keine Zahl: {text!r}")
+        raise UniversalImportError(T("keine Zahl: {0}", f"{text!r}"))
     dots, commas = raw.count("."), raw.count(",")
     if dots and commas:
         return "dot" if raw.rfind(".") > raw.rfind(",") else "comma"
@@ -161,22 +162,22 @@ def parse_number(text: Any, style: str) -> Optional[float]:
     if not raw:
         return None
     if not re.fullmatch(r"[\d.,]+", raw):
-        raise UniversalImportError(f"keine Zahl: {text!r}")
+        raise UniversalImportError(T("keine Zahl: {0}", f"{text!r}"))
     decimal, group = {"dot": (".", ","), "comma": (",", ".")}.get(style, ("", ""))
     if not decimal:
         if "." in raw or "," in raw:
-            raise UniversalImportError(f"Zahlenformat nicht eindeutig: {text!r} (bitte das Zahlenformat der Spalte wählen)")
+            raise UniversalImportError(T("Zahlenformat nicht eindeutig: {0} (bitte das Zahlenformat der Spalte wählen)", f"{text!r}"))
         return float(raw)
     head, _, tail = raw.partition(decimal)
     if decimal in tail or group in tail or (tail == "" and raw.endswith(decimal)):
-        raise UniversalImportError(f"{text!r} passt nicht zum Zahlenformat {NUMBER_STYLES[style]}")
+        raise UniversalImportError(T("{0} passt nicht zum Zahlenformat {1}", f"{text!r}", NUMBER_STYLES[style]))
     if group in head:
         parts = head.split(group)
         if not _grouped(parts[0]) or any(len(p) != 3 for p in parts[1:]):
-            raise UniversalImportError(f"{text!r} passt nicht zum Zahlenformat {NUMBER_STYLES[style]}")
+            raise UniversalImportError(T("{0} passt nicht zum Zahlenformat {1}", f"{text!r}", NUMBER_STYLES[style]))
         head = "".join(parts)
     if not head.isdigit() or (tail and not tail.isdigit()):
-        raise UniversalImportError(f"keine Zahl: {text!r}")
+        raise UniversalImportError(T("keine Zahl: {0}", f"{text!r}"))
     return float(f"{head}.{tail}" if tail else head)
 
 
@@ -204,11 +205,11 @@ def date_candidates(values: Iterable[Any]) -> list[str]:
 def parse_date(text: Any, fmt: str) -> str:
     part = _date_part(text)
     if not part:
-        raise UniversalImportError("Datum fehlt")
+        raise UniversalImportError(T("Datum fehlt"))
     try:
         return datetime.strptime(part, fmt).date().isoformat()
     except ValueError:
-        raise UniversalImportError(f"Datum {part!r} passt nicht zum Format {DATE_FORMATS.get(fmt, fmt)}") from None
+        raise UniversalImportError(T("Datum {0} passt nicht zum Format {1}", f"{part!r}", DATE_FORMATS.get(fmt, fmt))) from None
 
 
 def classify_label(label: str) -> tuple[Optional[str], Optional[str], bool]:
@@ -217,7 +218,7 @@ def classify_label(label: str) -> tuple[Optional[str], Optional[str], bool]:
     key = _key(label)
     for words, reason in NOT_IMPORTABLE:
         if any(word in key for word in words):
-            return "SKIP", reason, True
+            return "SKIP", T(reason), True
     if key.upper() in ti.SUPPORTED_TYPES:
         return key.upper(), None, False
     for kind, aliases in KNOWN_TYPES.items():
@@ -232,11 +233,11 @@ def classify_label(label: str) -> tuple[Optional[str], Optional[str], bool]:
 def decode(raw: bytes, encoding: str = "") -> tuple[str, str]:
     if encoding:
         if encoding not in ENCODINGS:
-            raise UniversalImportError(f"Zeichenkodierung nicht unterstützt: {encoding}")
+            raise UniversalImportError(T("Zeichenkodierung nicht unterstützt: {0}", encoding))
         try:
             return raw.decode(encoding), encoding
         except UnicodeDecodeError:
-            raise UniversalImportError(f"Die Datei ist nicht in {ENCODINGS[encoding]} kodiert") from None
+            raise UniversalImportError(T("Die Datei ist nicht in {0} kodiert", ENCODINGS[encoding])) from None
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return raw.decode("utf-16"), "utf-16"
     try:
@@ -253,7 +254,7 @@ def sniff_delimiter(text: str) -> str:
         header = lines[0] if lines else ""
         best = max(DELIMITERS, key=header.count)
         if not header.count(best):
-            raise UniversalImportError("Kein Trennzeichen erkannt: bitte das Trennzeichen wählen") from None
+            raise UniversalImportError(T("Kein Trennzeichen erkannt: bitte das Trennzeichen wählen")) from None
         return best
 
 
@@ -261,16 +262,16 @@ def read_table(raw: bytes, encoding: str = "", delimiter: str = "") -> dict[str,
     """Header and rows of the file (the first non-empty row is the header; empty rows are left out)."""
     text, encoding = decode(raw, encoding)
     if delimiter and delimiter not in DELIMITERS:
-        raise UniversalImportError("Trennzeichen nicht unterstützt")
+        raise UniversalImportError(T("Trennzeichen nicht unterstützt"))
     delimiter = delimiter or sniff_delimiter(text)
     rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter) if any(c.strip() for c in r)]
     if len(rows) < 2:
-        raise UniversalImportError("Die Datei hat keine Datenzeilen unter der Kopfzeile")
+        raise UniversalImportError(T("Die Datei hat keine Datenzeilen unter der Kopfzeile"))
     if len(rows) - 1 > MAX_ROWS:
-        raise UniversalImportError(f"Mehr als {MAX_ROWS} Zeilen: bitte die Datei teilen")
+        raise UniversalImportError(T("Mehr als {0} Zeilen: bitte die Datei teilen", MAX_ROWS))
     header, seen = [], {}
     for name in rows[0]:
-        name = name.strip() or f"Spalte {len(header) + 1}"
+        name = name.strip() or T("Spalte {0}", len(header) + 1)
         seen[name] = seen.get(name, 0) + 1
         header.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
     body = [dict(zip(header, [c.strip() for c in r] + [""] * (len(header) - len(r)))) for r in rows[1:]]
@@ -313,11 +314,11 @@ def analyse(raw: bytes, mapping: Optional[Mapping[str, Any]] = None) -> dict[str
     problems: list[str] = []
     for role in ("transaction_date", "transaction_type"):
         if role not in columns:
-            problems.append(f"Spalte für {ROLES[role]} zuordnen")
+            problems.append(T("Spalte für {0} zuordnen", ROLES[role]))
     if not any(r in columns for r in ("isin", "wkn", "symbol", "name")):
-        problems.append("Eine Spalte für ISIN, WKN, Symbol oder Wertpapiername zuordnen")
+        problems.append(T("Eine Spalte für ISIN, WKN, Symbol oder Wertpapiername zuordnen"))
     if "currency" not in columns and not m["currency"]:
-        problems.append("Spalte Währung zuordnen oder eine Währung für alle Zeilen angeben")
+        problems.append(T("Spalte Währung zuordnen oder eine Währung für alle Zeilen angeben"))
     numbers: dict[str, Any] = {}
     for role in NUMBER_ROLES:
         if role not in columns:
@@ -326,14 +327,14 @@ def analyse(raw: bytes, mapping: Optional[Mapping[str, Any]] = None) -> dict[str
         chosen = m["number_styles"].get(role) or (detected["style"] if detected["style"] in NUMBER_STYLES else "")
         numbers[role] = {**detected, "chosen": chosen}
         if not chosen and detected["style"] in ("ambiguous", "conflict"):
-            problems.append(f"Zahlenformat der Spalte {columns[role]} wählen (nicht eindeutig: {', '.join(detected['examples'])})")
+            problems.append(T("Zahlenformat der Spalte {0} wählen (nicht eindeutig: {1})", columns[role], ', '.join(detected['examples'])))
     date: dict[str, Any] = {"candidates": [], "chosen": m["date_format"]}
     if "transaction_date" in columns:
         date["candidates"] = date_candidates(row[columns["transaction_date"]] for row in rows)
         if not date["chosen"] and len(date["candidates"]) == 1:
             date["chosen"] = date["candidates"][0]
         if not date["chosen"]:
-            problems.append("Datumsformat wählen (" + ("mehrere Formate möglich" if date["candidates"] else "kein bekanntes Format erkannt") + ")")
+            problems.append(T("Datumsformat wählen (") + (T("mehrere Formate möglich") if date["candidates"] else T("kein bekanntes Format erkannt")) + ")")
     labels: list[dict[str, Any]] = []
     if "transaction_type" in columns:
         counts: dict[str, int] = {}
@@ -344,7 +345,7 @@ def analyse(raw: bytes, mapping: Optional[Mapping[str, Any]] = None) -> dict[str
             chosen = "SKIP" if fixed else (m["type_map"].get(label) or kind)
             labels.append({"label": label, "count": count, "suggested": kind, "chosen": chosen, "reason": reason, "fixed": fixed})
             if not chosen:
-                problems.append(f"Transaktionsart „{label}“ zuordnen ({count} Zeilen)")
+                problems.append(T("Transaktionsart „{0}“ zuordnen ({1} Zeilen)", label, count))
     return {"encoding": table["encoding"], "delimiter": table["delimiter"], "header": header, "sample": [list(r.values()) for r in rows[:5]],
             "row_count": len(rows), "mapping": {**m, "encoding": table["encoding"], "delimiter": table["delimiter"], "columns": columns,
                                                 "number_styles": {r: n["chosen"] for r, n in numbers.items() if n["chosen"]},
@@ -367,8 +368,8 @@ def _resolve_security(conn: sqlite3.Connection, values: dict[str, str]) -> None:
             values["isin"], values["symbol"] = found[0]["isin"] or "", "" if found[0]["isin"] else found[0]["symbol"]
             return
         if len(found) > 1:
-            raise UniversalImportError(f"{'WKN' if column == 'wkn' else 'Name'} {value!r} passt zu mehreren Wertpapieren: ISIN ergänzen")
-    raise UniversalImportError("Wertpapier nicht erkannt: ISIN oder Symbol fehlt, und WKN bzw. Name sind keinem bekannten Wertpapier eindeutig zugeordnet")
+            raise UniversalImportError(T("{0} {1} passt zu mehreren Wertpapieren: ISIN ergänzen", 'WKN' if column == 'wkn' else 'Name', f"{value!r}"))
+    raise UniversalImportError(T("Wertpapier nicht erkannt: ISIN oder Symbol fehlt, und WKN bzw. Name sind keinem bekannten Wertpapier eindeutig zugeordnet"))
 
 
 def _depots(conn: sqlite3.Connection) -> dict[str, tuple[int, str]]:
@@ -386,29 +387,29 @@ def _row(number: int, row: Mapping[str, str], m: dict[str, Any], conn: sqlite3.C
     label = get("transaction_type")
     kind = m["type_map"].get(label)
     if kind == "SKIP":
-        return "skipped", classify_label(label)[1] or "nicht importieren (so zugeordnet)", None
+        return "skipped", classify_label(label)[1] or T("nicht importieren (so zugeordnet)"), None
     if kind not in ti.SUPPORTED_TYPES:
-        raise UniversalImportError(f"Transaktionsart {label!r} ist nicht zugeordnet")
+        raise UniversalImportError(T("Transaktionsart {0} ist nicht zugeordnet", f"{label!r}"))
     depot = get("portfolio")
     if depot:
         target = depots.get(_key(depot)) or depots.get(depot)
         if target is None:
-            raise UniversalImportError(f"Depot {depot!r} ist unbekannt")
+            raise UniversalImportError(T("Depot {0} ist unbekannt", f"{depot!r}"))
         if target[0] != portfolio_id:
-            return "skipped", f"gehört zu Depot {target[1]}: mit diesem Depot gewählt erneut importieren", None
+            return "skipped", T("gehört zu Depot {0}: mit diesem Depot gewählt erneut importieren", target[1]), None
     for role in ("fees", "taxes"):  # parse_number drops the sign; a refund must not turn into a payment (the canonical CSV refuses it as well)
         raw = _CLEAN.sub("", get(role))
         if raw.startswith("-") or raw.endswith("-") or (raw.startswith("(") and raw.endswith(")")):
-            raise UniversalImportError(f"{ROLES[role]} negativ ({get(role)}): Erstattungen werden nicht importiert, die Zeile bitte manuell erfassen")
+            raise UniversalImportError(T("{0} negativ ({1}): Erstattungen werden nicht importiert, die Zeile bitte manuell erfassen", ROLES[role], get(role)))
     nums = {role: parse_number(get(role), m["number_styles"].get(role, "")) for role in NUMBER_ROLES}
     fees, taxes = nums["fees"] or 0.0, nums["taxes"] or 0.0
     currency = (get("currency") or m["currency"]).upper()
     if not re.fullmatch(r"[A-Z]{3}", currency):
-        raise UniversalImportError(f"Währung fehlt oder ungültig: {currency or '–'}")
+        raise UniversalImportError(T("Währung fehlt oder ungültig: {0}", currency or '–'))
     shares, price, amount, net, notes = nums["shares"], nums["price"], nums["amount"], nums["net"], [get("notes")]
     if nums["fx_rate"] and currency != "EUR":  # price and gross in the trading currency; fees, taxes and net in EUR (like the transaction form)
         rate = nums["fx_rate"] if m["fx_direction"] == "per_eur" else 1 / nums["fx_rate"]
-        notes.append(f"Devisenkurs 1 EUR = {rate:.6g} {currency}" + (f", Brutto {amount:.2f} {currency}" if amount is not None else ""))
+        notes.append(T("Devisenkurs 1 EUR = {0} {1}", f"{rate:.6g}", currency) + (T(", Brutto {0} {1}", f"{amount:.2f}", currency) if amount is not None else ""))
         price = price / rate if price is not None else None
         amount = round(amount / rate, 2) if amount is not None else None
         currency = "EUR"
@@ -417,10 +418,9 @@ def _row(number: int, row: Mapping[str, str], m: dict[str, Any], conn: sqlite3.C
         if amount is None:
             amount = round(net - sign * (fees + taxes), 2)
             if amount <= 0:
-                raise UniversalImportError(f"Aus Nettobetrag {net:.2f} ergibt sich kein positiver Bruttobetrag")
+                raise UniversalImportError(T("Aus Nettobetrag {0} ergibt sich kein positiver Bruttobetrag", f"{net:.2f}"))
         elif abs(amount + sign * (fees + taxes) - net) > TOLERANCE + amount * 0.0005:
-            raise UniversalImportError(f"Nettobetrag {net:.2f} passt nicht zu Brutto {amount:.2f} {'+' if sign > 0 else '−'} Gebühren {fees:.2f} "
-                                       f"{'+' if sign > 0 else '−'} Steuern {taxes:.2f}")
+            raise UniversalImportError(T("Nettobetrag {0} passt nicht zu Brutto {1} {2} Gebühren {3} {4} Steuern {5}", f"{net:.2f}", f"{amount:.2f}", '+' if sign > 0 else '−', f"{fees:.2f}", '+' if sign > 0 else '−', f"{taxes:.2f}"))
     if kind in ("BUY", "SELL", "TRANSFERIN") and shares:
         if amount is None and price is not None:
             amount = round(shares * price, 2)  # leer = Stück × Kurs, never 0
@@ -439,7 +439,7 @@ def _row(number: int, row: Mapping[str, str], m: dict[str, Any], conn: sqlite3.C
     values["shares"], values["amount"] = values["shares"] or ti._canonical_number(checked.shares or 0), values["amount"] or ti._canonical_number(checked.amount or 0)
     booked = _booked(conn, portfolio_id, values)
     if booked is not None:
-        return "skipped", f"bereits gebucht (Transaktion {booked})", None
+        return "skipped", T("bereits gebucht (Transaktion {0})", booked), None
     return "ok", "", values
 
 
@@ -460,7 +460,7 @@ _GERMAN = (  # the canonical validation speaks English (CLI); the page shows the
 def _german(message: str) -> str:
     for pattern, replacement in _GERMAN:
         if re.fullmatch(pattern, message):
-            return re.sub(pattern, replacement, message)
+            return re.sub(pattern, T(replacement), message)
     return message
 
 
@@ -542,7 +542,7 @@ def load_profiles(path: Path) -> dict[str, dict[str, Any]]:
 def save_profile(path: Path, name: str, mapping: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     name = str(name or "").strip()[:60]
     if not name:
-        raise UniversalImportError("Profilname fehlt")
+        raise UniversalImportError(T("Profilname fehlt"))
     profiles = {**load_profiles(path), name: clean_mapping(mapping)}
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(json.dumps(profiles, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")

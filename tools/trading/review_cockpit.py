@@ -22,6 +22,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime
 from typing import Any, Optional
+from engine_i18n import T
 
 
 def _rows(value: Any) -> list:
@@ -181,8 +182,7 @@ def cockpit(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, *, sin
         "data_gaps": sorted({g for row in sequence_rows for g in (row.get("data_gaps") or [])}),
         # v1.8.0: the depot strategy the decisions are reviewed against, and how the depot stands against it today (not for a single security)
         "strategy": _strategy(conn, portfolio_id) if security_id is None else None,
-        "note": "Der Review zeigt vorhandene Befunde; Performance, Kostenbasis und Cashflows stammen aus der Depot-Historie, "
-                "Annahmen werden nicht automatisch bestätigt oder widerlegt.",
+        "note": T("Der Review zeigt vorhandene Befunde; Performance, Kostenbasis und Cashflows stammen aus der Depot-Historie, Annahmen werden nicht automatisch bestätigt oder widerlegt."),
     }
 
 

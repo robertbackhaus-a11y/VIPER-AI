@@ -25,6 +25,7 @@ from typing import Any, Optional
 from fastapi import FastAPI, HTTPException, Request, Response
 
 from .deps import effective as vm_effective
+from .deps import i18n
 from .deps import onboarding as vm_onboarding
 from .deps import portfolio as vm_portfolio
 from .deps import sectors as vm_sectors
@@ -36,6 +37,7 @@ from .deps import watchlist as vm_watchlist
 from .deps import watchlist_edit as vm_edit
 from .engine import PORTFOLIO
 from .views import jsonable
+from viper_ai.shared.i18n import T, texts
 
 IMPORT_DIR_NAME = "web-import"  # uploaded export files: <settings folder>\web-import (never the trading root, never the package)
 MAX_UPLOAD_BYTES = 50_000_000
@@ -54,14 +56,14 @@ def _message(data: Any) -> str:
 
 
 def _amount(body: dict, key: str) -> Optional[float]:
-    """A number of a form (JSON number or text with a decimal comma); empty = None, anything else is an input error (422)."""
+    """A number of a form (JSON number or text in the number format of the chosen language); empty = None, anything else is an input error (422)."""
     value = body.get(key)
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     try:
-        return float(value.strip().replace(",", ".")) if isinstance(value, str) else float(value)
+        return i18n.parse_number(value) if isinstance(value, str) else float(value)
     except (TypeError, ValueError):
-        raise ValueError(f"{key}: keine Zahl ({value!r})") from None
+        raise ValueError(T("{0}: keine Zahl ({1})", key, f"{value!r}")) from None
 
 
 def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endpoints
@@ -74,7 +76,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         try:
             data = await engine.call(tool, **arguments)
         except TypeError as exc:
-            return False, None, f"ungültige Argumente: {exc}"
+            return False, None, T("ungültige Argumente: {0}", exc)
         except Exception as exc:  # noqa: BLE001 - shown on the page like a failed MCP call
             return False, None, f"{type(exc).__name__}: {exc}"
         state.forget()
@@ -102,9 +104,9 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             rows.append({**jsonable(row), "strategy_editable": editable, "strategy_hint": hint, "sector_editable": sector_ok,
                          "sector_tip": vm_edit.sector_tooltip(row, sector_hint), "sector_options": [[t, v] for t, v in vm_edit.sector_options(row, vm.sector_groups)]})
         out = jsonable(vm)
-        out.update(rows=rows, columns=[[k, h] for k, h in vm_watchlist.COLUMNS], numeric=list(vm_watchlist.NUMERIC_COLUMNS), default_sort=vm_watchlist.DEFAULT_SORT,
+        out.update(rows=rows, columns=[[k, T(h)] for k, h in vm_watchlist.COLUMNS], numeric=list(vm_watchlist.NUMERIC_COLUMNS), default_sort=vm_watchlist.DEFAULT_SORT,
                    filters=vm_watchlist.filter_options(vm.rows),
-                   strategy_options=[[t, v] for t, v in vm_edit.STRATEGY_OPTIONS])
+                   strategy_options=[[T(t), v] for t, v in vm_edit.STRATEGY_OPTIONS])
         return out
 
     @app.post("/api/watchlist/add")
@@ -112,7 +114,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         body = await request.json()
         identifier, priority, dry_run = str(body.get("identifier") or "").strip(), body.get("priority"), bool(body.get("dry_run"))
         if not identifier:
-            raise HTTPException(422, "identifier fehlt")
+            raise HTTPException(422, T("identifier fehlt"))
         problem = vm_watchlist.check_priority(priority)
         if problem:
             raise HTTPException(422, problem)
@@ -153,7 +155,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             if problem:
                 raise HTTPException(422, problem)
         if "strategy" in changes and PORTFOLIO.get() is None and await held_in_total(security_id):
-            return {"saved": [], "message": jsonable(vm_watchlist.ActionMessage("warning", vm_edit.TOTAL_HINT, False, "BLOCKED_TOTAL_VIEW"))}
+            return {"saved": [], "message": jsonable(vm_watchlist.ActionMessage("warning", T(vm_edit.TOTAL_HINT), False, "BLOCKED_TOTAL_VIEW"))}
         steps = []
         if "strategy" in changes:
             arguments = {"security_id": security_id, "strategy": changes["strategy"]}
@@ -176,16 +178,16 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
                 shown = vm_watchlist.describe_action(ok, data, message)
                 done = bool(ok and isinstance(data, dict) and data.get("result") == "TARGET_ENTRY_SET")
                 if not done:
-                    shown = vm_watchlist.ActionMessage(shown.level, f"Der Wunschkurs wurde nicht gespeichert: {shown.text}", False, shown.result, shown.tip)
+                    shown = vm_watchlist.ActionMessage(shown.level, T("Der Wunschkurs wurde nicht gespeichert: {0}", shown.text), False, shown.result, shown.tip)
             else:
                 done, shown = vm_edit.priority_saved(ok, data), vm_watchlist.describe_action(ok, data, message)
-                shown = (vm_watchlist.ActionMessage("info", "Priorität gespeichert.", True, "PRIORITY_SET") if done
-                         else vm_watchlist.ActionMessage(shown.level, f"Die Priorität wurde nicht gespeichert: {shown.text}", False, shown.result, shown.tip))
+                shown = (vm_watchlist.ActionMessage("info", T("Priorität gespeichert."), True, "PRIORITY_SET") if done
+                         else vm_watchlist.ActionMessage(shown.level, T("Die Priorität wurde nicht gespeichert: {0}", shown.text), False, shown.result, shown.tip))
             if not done:
                 return {"saved": saved, "message": jsonable(vm_watchlist.ActionMessage(shown.level, "\n".join([*lines, shown.text]), False, shown.result, shown.tip))}
             saved.append(field)
             lines.append(shown.text)
-        return {"saved": saved, "message": jsonable(vm_watchlist.ActionMessage("info", "\n".join(lines) or "Nichts zu speichern.", True))}
+        return {"saved": saved, "message": jsonable(vm_watchlist.ActionMessage("info", "\n".join(lines) or T("Nichts zu speichern."), True))}
 
     @app.post("/api/onboarding")
     async def onboarding(request: Request):
@@ -197,7 +199,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
                                                  priority=None if form.get("priority") in (None, "") else int(form["priority"]))
         missing = vm_onboarding.missing_fields(arguments)
         if missing:
-            return {"result": "", "level": "warning", "text": "Bitte ausfüllen: " + ", ".join(missing), "lines": [], "can_create": False, "created": False, "existing": None}
+            return {"result": "", "level": "warning", "text": T("Bitte ausfüllen: ") + ", ".join(missing), "lines": [], "can_create": False, "created": False, "existing": None}
         ok, data, message = await act("onboard_security", {**arguments, "dry_run": not body.get("create")})
         return jsonable(vm_onboarding.describe_onboarding(ok, data, message))
 
@@ -216,14 +218,14 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
     async def masterdata_one(security_id: int):
         data = await engine.with_readonly(lambda conn: master().describe(conn, security_id))
         if not data.get("ok"):
-            raise HTTPException(404, "Wertpapier nicht gefunden")
+            raise HTTPException(404, T("Wertpapier nicht gefunden"))
         return data
 
     @app.post("/api/masterdata/{security_id}/lookup")
     async def masterdata_lookup(security_id: int):
         """"Vorschläge holen": Yahoo Finance and SEC are asked; nothing is written."""
         ok, data, message = await act("lookup_security_master", {"security_id": security_id})
-        return data if isinstance(data, dict) else {"ok": False, "message": message or "Keine Vorschläge", "suggestions": {}, "notes": []}
+        return data if isinstance(data, dict) else {"ok": False, "message": message or T("Keine Vorschläge"), "suggestions": {}, "notes": []}
 
     @app.post("/api/masterdata/{security_id}")
     async def masterdata_save(security_id: int, request: Request):
@@ -232,7 +234,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         arguments = {"security_id": security_id, "changes": body.get("changes") or {}, "expected": body.get("expected"), "sources": body.get("sources"),
                      "dry_run": body.get("save") is not True}
         ok, data, message = await act("update_security_master", arguments)
-        return data if isinstance(data, dict) else {"ok": False, "result": "ERROR", "message": message or "Aufruf fehlgeschlagen"}
+        return data if isinstance(data, dict) else {"ok": False, "result": "ERROR", "message": message or T("Aufruf fehlgeschlagen")}
 
     # -- sectors ------------------------------------------------------------------------------------------------------------------
     @app.get("/api/views/sectors")
@@ -240,9 +242,9 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         overview, exposure = await asyncio.gather(engine.read("get_sector_overview"), engine.read("get_effective_exposure", top=40))
         now = datetime.now()
         vm = jsonable(vm_sectors.build_sectors(overview, now))
-        vm["headers"] = {"sectors": vm_sectors.SECTOR_HEADERS, "positions": vm_sectors.POSITION_HEADERS, "etfs": vm_sectors.ETF_HEADERS}
+        vm["headers"] = {"sectors": texts(vm_sectors.SECTOR_HEADERS), "positions": texts(vm_sectors.POSITION_HEADERS), "etfs": texts(vm_sectors.ETF_HEADERS)}
         eff = jsonable(vm_effective.build_effective(exposure, now, vm_effective.direct_performance(overview)))
-        eff["headers"] = {"companies": vm_effective.COMPANY_HEADERS, "etfs": vm_effective.ETF_HEADERS}
+        eff["headers"] = {"companies": texts(vm_effective.COMPANY_HEADERS), "etfs": texts(vm_effective.ETF_HEADERS)}
         eff["numeric"], eff["highlight"], eff["default_sort"] = list(vm_effective.NUMERIC_COLUMNS), list(vm_effective.EFFECTIVE_COLUMNS), vm_effective.DEFAULT_SORT_COLUMN
         return {"sectors": vm, "effective": eff}
 
@@ -254,7 +256,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         try:
             return task_definitions.key_of(name)
         except KeyError as exc:
-            raise HTTPException(404, f"unbekannter Task: {name}") from exc
+            raise HTTPException(404, T("unbekannter Task: {0}", name)) from exc
 
     @app.get("/api/views/tasks")
     async def tasks():
@@ -275,8 +277,8 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             if finished:
                 del state.task_watches[name]
         return {"rows": rows, "summary": vm_tasks.summarize(vm_tasks.build_task_rows(infos, freshness, now), freshness is not None),
-                "etf": {"headers": vm_tasks.ETF_HEADERS, "rows": etf_rows, "levels": etf_levels}, "runs": runs, "refreshed": vm_portfolio.fmt_time(now),
-                "poll_s": TASK_POLL_HINT_S, "backend": tm.backend.title, "problems": problems, "deleted": tm.store().deleted(), "days": list(task_definitions.DAYS)}
+                "etf": {"headers": texts(vm_tasks.ETF_HEADERS), "rows": etf_rows, "levels": etf_levels}, "runs": runs, "refreshed": vm_portfolio.fmt_time(now),
+                "poll_s": TASK_POLL_HINT_S, "backend": T(tm.backend.title), "problems": problems, "deleted": tm.store().deleted(), "days": list(task_definitions.DAYS)}
 
     @app.post("/api/tasks/deploy")
     async def task_deploy():
@@ -286,7 +288,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         except RuntimeError as exc:
             return {"ok": False, "message": str(exc)}
         return {"ok": True, "results": [{"name": n, "result": r} for n, r in done],
-                "message": ", ".join(f"{n}: {r}" for n, r in done if r != "unverändert") or "Alle Tasks entsprechen der VIPER-Definition."}
+                "message": ", ".join(f"{n}: {r}" for n, r in done if r != T("unverändert")) or T("Alle Tasks entsprechen der VIPER-Definition.")}
 
     @app.post("/api/tasks/{name}/edit")
     async def task_edit(name: str, request: Request):
@@ -300,7 +302,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             task, result = await asyncio.to_thread(manager().edit, key, times, body.get("day"), body.get("enabled"))
         except (KeyError, ValueError, RuntimeError) as exc:
             return {"ok": False, "message": str(exc.args[0] if isinstance(exc, KeyError) and exc.args else exc)}
-        return {"ok": True, "message": f"{task.name}: {task_definitions.schedule_text(task)}, {'aktiv' if task.enabled else 'inaktiv'} – {result}"}
+        return {"ok": True, "message": f"{task.name}: {task_definitions.schedule_text(task)}, {T("aktiv") if task.enabled else T("inaktiv")} – {result}"}
 
     @app.post("/api/tasks/{name}/delete")
     async def task_delete(name: str):
@@ -309,7 +311,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
             result = await asyncio.to_thread(manager().delete, key)
         except RuntimeError as exc:
             return {"ok": False, "message": str(exc)}
-        return {"ok": True, "message": f"{task_definitions.PREFIX}{key}: {result} (wiederherstellen mit „Wiederherstellen“ oder viper-ai tasks restore {key})"}
+        return {"ok": True, "message": T("{0}{1}: {2} (wiederherstellen mit „Wiederherstellen“ oder viper-ai tasks restore {3})", task_definitions.PREFIX, key, result, key)}
 
     @app.post("/api/tasks/{name}/restore")
     async def task_restore(name: str):
@@ -326,15 +328,15 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         key = _task_or_404(name)
         sched = manager().prefix + key
         if sched in state.task_watches:
-            return {"ok": False, "message": "Dieser Task läuft oder startet gerade – kein zweiter Start."}
+            return {"ok": False, "message": T("Dieser Task läuft oder startet gerade – kein zweiter Start.")}
         state.task_watches[sched] = vm_tasks.RunWatch(sched, datetime.now())
         try:
             started, message = await asyncio.to_thread(manager().run, key)
         except RuntimeError as exc:  # the error message of the scheduler backend (PowerShell / systemctl), worded for the page
-            started, message = False, f"Start fehlgeschlagen: {exc}"
+            started, message = False, T("Start fehlgeschlagen: {0}", exc)
         except Exception:  # noqa: BLE001 - anything else (timeout, missing PowerShell, ...) can carry the command line: details to web.log only
             LOG.exception("starting the task %s failed", sched)
-            started, message = False, "Start fehlgeschlagen (Details in web.log)"
+            started, message = False, T("Start fehlgeschlagen (Details in web.log)")
         if not started:
             state.task_watches.pop(sched, None)
             return {"ok": False, "message": message}
@@ -353,7 +355,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         """Stores the chosen export file in the settings folder and answers its id; the check reads it from there (the tools take a local path)."""
         body = await request.body()
         if not body or len(body) > MAX_UPLOAD_BYTES:
-            raise HTTPException(422, "leere oder zu große Datei")
+            raise HTTPException(422, T("leere oder zu große Datei"))
         folder = settings_mod.app_dir() / IMPORT_DIR_NAME
         folder.mkdir(parents=True, exist_ok=True)
         for old in folder.glob("*.csv"):  # earlier uploads and their normalized copies
@@ -366,10 +368,10 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
 
     def upload_path(file_id: str) -> str:
         if not re.fullmatch(r"[0-9a-f]{12}-[A-Za-z0-9._-]+", file_id or ""):
-            raise HTTPException(422, "ungültige Datei-Kennung")
+            raise HTTPException(422, T("ungültige Datei-Kennung"))
         path = settings_mod.app_dir() / IMPORT_DIR_NAME / file_id
         if not path.is_file():
-            raise HTTPException(404, "Datei nicht mehr vorhanden; bitte erneut wählen")
+            raise HTTPException(404, T("Datei nicht mehr vorhanden; bitte erneut wählen"))
         return str(path)
 
     def import_arguments(body: dict) -> dict:
@@ -387,15 +389,15 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         body = await request.json()
         token = str(body.get("plan_token") or "")
         if not token:
-            raise HTTPException(422, "Kein Prüfergebnis: zuerst prüfen")
+            raise HTTPException(422, T("Kein Prüfergebnis: zuerst prüfen"))
         ok, data, message = await act("import_transactions", {**import_arguments(body), "plan_token": token})
         return jsonable(vm_import.build(ok, data, message))
 
     @app.get("/api/import/options")
     async def import_options():
         return {"formats": list(vm_import.FORMATS), "strategies": list(vm_import.STRATEGY_CHOICES), "aliases": list(vm_import.ALIAS_CHOICES),
-                "headers": {"securities": vm_import.SECURITY_HEADERS, "masterdata": vm_import.MASTERDATA_HEADERS, "positions": vm_import.POSITION_HEADERS,
-                            "problems": vm_import.PROBLEM_HEADERS, "open_items": vm_import.OPEN_HEADERS, "differences": vm_import.DIFFERENCE_HEADERS},
+                "headers": {"securities": texts(vm_import.SECURITY_HEADERS), "masterdata": texts(vm_import.MASTERDATA_HEADERS), "positions": texts(vm_import.POSITION_HEADERS),
+                            "problems": texts(vm_import.PROBLEM_HEADERS), "open_items": texts(vm_import.OPEN_HEADERS), "differences": texts(vm_import.DIFFERENCE_HEADERS)},
                 "strategy_values": {k: v for k, v in vm_import.STRATEGY_CHOICES.items()}, "alias_values": {k: v for k, v in vm_import.ALIAS_CHOICES.items()}}
 
     # -- universal CSV import (v1.10.0 DM05): mapping and normalisation in front of the canonical import (check and run above) -------------
@@ -428,7 +430,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         try:
             portfolio_id = int(body.get("portfolio_id"))
         except (TypeError, ValueError):
-            raise ValueError("Kein Depot gewählt: der universelle Import bucht immer in genau ein Depot") from None
+            raise ValueError(T("Kein Depot gewählt: der universelle Import bucht immer in genau ein Depot")) from None
         module = universal()
         raw = upload_bytes(body)
         result = await engine.with_readonly(lambda conn: module.normalize(raw, body.get("mapping") or {}, conn, portfolio_id))
@@ -468,7 +470,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         """Only the fields the web uses; the GUI fields (MCP paths, window) stay as they are."""
         body = await request.json()
         editable = ("llm_provider", "ollama_base_url", "ollama_model", "basalt_base_url", "basalt_model", "openai_base_url", "openai_model", "anthropic_model",
-                    "trading_db_path", "think_enabled", "refresh_interval_s")
+                    "trading_db_path", "think_enabled", "refresh_interval_s", "language")
         values = {k: body[k] for k in editable if k in body}
         problems = {k: p for k, v in values.items() if (p := settings_mod.validate_edit(k, v))}
         if problems:
@@ -477,6 +479,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         settings_mod.save_settings(new, state.settings_path)
         db_changed = new.trading_db_path != state.settings.trading_db_path
         state.settings = new
+        i18n.set_language(new.language)
         return {"saved": True, "restart_needed": db_changed}
 
     # -- cash and stock splits (v1.10.0 DM02): Manage-TradingCapitalState.record_cash / Manage-TradingCorporateActions.split_and_rebuild ----------
@@ -507,13 +510,13 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         body = await request.json()
         portfolio_id = PORTFOLIO.get()
         if portfolio_id is None:
-            raise ValueError("Kein Depot gewählt: den Cash oben für genau ein Depot erfassen (die Gesamtsicht ist nicht speicherbar)")
+            raise ValueError(T("Kein Depot gewählt: den Cash oben für genau ein Depot erfassen (die Gesamtsicht ist nicht speicherbar)"))
         mode = str(body.get("mode") or "set")
         if mode not in ("set", "deposit", "withdrawal"):
-            raise ValueError(f"Unbekannte Art: {mode}")
+            raise ValueError(T("Unbekannte Art: {0}", mode))
         amount = _amount(body, "amount")
         if mode != "set" and (amount is None or amount <= 0):
-            raise ValueError("Betrag der Ein-/Auszahlung fehlt oder ist nicht größer als 0")
+            raise ValueError(T("Betrag der Ein-/Auszahlung fehlt oder ist nicht größer als 0"))
         save = body.get("save") is True
         manage = engine.module("Manage-TradingCapitalState")
         arguments = {"as_of": str(body.get("as_of") or datetime.now().date().isoformat()), "portfolio_id": portfolio_id, "notes": body.get("notes") or None,
@@ -544,7 +547,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         try:
             security_id = int(body.get("security_id"))
         except (TypeError, ValueError):
-            raise ValueError("Wertpapier fehlt") from None
+            raise ValueError(T("Wertpapier fehlt")) from None
         manage = engine.module("Manage-TradingCorporateActions")
         arguments = {"security_id": security_id, "effective_date": str(body.get("effective_date") or ""),
                      "ratio_numerator": _amount(body, "ratio_numerator"), "ratio_denominator": _amount(body, "ratio_denominator"),
@@ -561,7 +564,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         body = await request.json()
         portfolio_id = PORTFOLIO.get()
         if portfolio_id is None:
-            raise ValueError("Kein Depot gewählt: der Abgleich gilt immer genau einem Depot (oben wählen)")
+            raise ValueError(T("Kein Depot gewählt: der Abgleich gilt immer genau einem Depot (oben wählen)"))
         module = engine.module("broker_reconciliation")
         return jsonable(await engine.with_readonly(lambda conn: module.reconcile(conn, portfolio_id, list(body.get("positions") or []),
                                                                                 cash=body.get("cash"), as_of=body.get("as_of") or None)))
@@ -577,13 +580,13 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         names = sorted(n for n in dir(engine.tools) if not n.startswith("_") and callable(getattr(engine.tools, n)) and n != "Valves")
         return {
             "rows": [
-                ["Datenbank", engine.db_path], ["Datenbank-Status", "OK" if _ok(db) else f"Fehler: {_message(db)}"],
-                ["Log-Ordner der Tasks", str(state.tasks().root / "logs")], ["Task-Definitionen", str(state.tasks().store_path)], ["Einstellungen", str(state.settings_path or settings_mod.settings_path())],
-                ["Engine-Ordner", str(engine.tools._runtime_tools_directory())], ["KI-Anbieter", who], [f"{who}-URL", llm_client.base_url(s)], [f"{who}-Modell", model],
-                *([[f"{who}-API-Schlüssel ({llm_client.KEY_ENV[p]})", "gesetzt" if os.environ.get(llm_client.KEY_ENV[p]) else "nicht gesetzt"]]
+                [T("Datenbank"), engine.db_path], [T("Datenbank-Status"), "OK" if _ok(db) else T("Fehler: {0}", _message(db))],
+                [T("Log-Ordner der Tasks"), str(state.tasks().root / "logs")], [T("Task-Definitionen"), str(state.tasks().store_path)], [T("Einstellungen"), str(state.settings_path or settings_mod.settings_path())],
+                [T("Engine-Ordner"), str(engine.tools._runtime_tools_directory())], [T("KI-Anbieter"), who], [f"{who}-URL", llm_client.base_url(s)], [T("{0}-Modell", who), model],
+                *([[T("{0}-API-Schlüssel ({1})", who, llm_client.KEY_ENV[p]), T("gesetzt") if os.environ.get(llm_client.KEY_ENV[p]) else T("nicht gesetzt")]]
                   if (p := llm_client.provider(s)) in llm_client.KEY_ENV else []),
-                [f"{who} erreichbar", "Ja" if ollama.reachable else f"Nein ({ollama.error})"], [f"{who}-Version", ollama.version or "—"],
-                ["Gewähltes Modell vorhanden", ("Ja" if ollama.has_model(model) else "Nein") if ollama.reachable else "—"],
+                [T("{0} erreichbar", who), T("Ja") if ollama.reachable else T("Nein ({0})", ollama.error)], [T("{0}-Version", who), ollama.version or "—"],
+                [T("Gewähltes Modell vorhanden"), (T("Ja") if ollama.has_model(model) else T("Nein")) if ollama.reachable else "—"],
             ],
             "models": list(ollama.models) if ollama.reachable else [],
             "tools": [[n, tool_policy.classify(n), "erlaubt" if engine.allowed(n) else "gesperrt"] for n in names],

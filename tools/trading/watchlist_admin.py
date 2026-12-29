@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Iterator, Optional
 
 import security_aliases as sa
+from engine_i18n import T
 
 # results of add_watchlist_candidate
 ADDED = "ADDED"
@@ -181,27 +182,27 @@ def add_watchlist_candidate(conn: sqlite3.Connection, identifier: Any, priority:
             return _result(op, INVALID_PRIORITY, message=str(exc))
         resolution = resolve_identifier(conn, identifier)
         if resolution.outcome == "INVALID":
-            return _result(op, INVALID_IDENTIFIER, message="Der Identifier ist leer, zu lang oder enthält Steuerzeichen.")
+            return _result(op, INVALID_IDENTIFIER, message=T("Der Identifier ist leer, zu lang oder enthält Steuerzeichen."))
         if resolution.outcome == "NOT_FOUND":
-            return _result(op, SECURITY_NOT_FOUND, message=_NOT_IN_MASTER, hint=_SEPARATE_WORKFLOW)
+            return _result(op, SECURITY_NOT_FOUND, message=T(_NOT_IN_MASTER), hint=T(_SEPARATE_WORKFLOW))
         if resolution.outcome == "AMBIGUOUS":
             found = [s for s in (_security(conn, i) for i in resolution.candidates[:MAX_CANDIDATES]) if s]
-            return _result(op, AMBIGUOUS_IDENTIFIER, matched_by=resolution.matched_by, candidates=found, message="Der Identifier passt auf mehrere Wertpapiere; bitte die security_id oder die ISIN verwenden.")
+            return _result(op, AMBIGUOUS_IDENTIFIER, matched_by=resolution.matched_by, candidates=found, message=T("Der Identifier passt auf mehrere Wertpapiere; bitte die security_id oder die ISIN verwenden."))
         security = _security(conn, resolution.security_id)
         if security is None or not security["active"]:  # an inactive security is not offered for the watchlist
-            return _result(op, SECURITY_NOT_FOUND, message=_NOT_IN_MASTER if security is None else "Das Wertpapier ist im Security Master deaktiviert.", hint=_SEPARATE_WORKFLOW,
+            return _result(op, SECURITY_NOT_FOUND, message=T(_NOT_IN_MASTER) if security is None else T("Das Wertpapier ist im Security Master deaktiviert."), hint=T(_SEPARATE_WORKFLOW),
                            reason=None if security is None else "SECURITY_INACTIVE")
         info = {**security, "matched_by": resolution.matched_by}
         existing = _watchlist_row(conn, security["security_id"])
         if existing is not None:
-            return _result(op, ALREADY_EXISTS, **info, status=existing[0], priority=existing[1], message="Das Wertpapier steht bereits auf der Watchlist; nichts wurde geändert.")
+            return _result(op, ALREADY_EXISTS, **info, status=existing[0], priority=existing[1], message=T("Das Wertpapier steht bereits auf der Watchlist; nichts wurde geändert."))
         if dry_run:
-            return _result(op, WOULD_ADD, **info, priority=wanted, message="Das Wertpapier ist im Security Master und kann hinzugefügt werden.")
+            return _result(op, WOULD_ADD, **info, priority=wanted, message=T("Das Wertpapier ist im Security Master und kann hinzugefügt werden."))
         with _transaction(conn):
             if _watchlist_row(conn, security["security_id"]) is not None:  # added by someone else since the check above
-                return _result(op, ALREADY_EXISTS, **info, message="Das Wertpapier steht bereits auf der Watchlist; nichts wurde geändert.")
+                return _result(op, ALREADY_EXISTS, **info, message=T("Das Wertpapier steht bereits auf der Watchlist; nichts wurde geändert."))
             conn.execute("INSERT INTO watchlist (security_id, status, priority) VALUES (?, ?, ?)", (security["security_id"], DEFAULT_STATUS, wanted))
-        return _result(op, ADDED, changed=True, **info, status=DEFAULT_STATUS, priority=wanted, message="Zur Watchlist hinzugefügt.")
+        return _result(op, ADDED, changed=True, **info, status=DEFAULT_STATUS, priority=wanted, message=T("Zur Watchlist hinzugefügt."))
     except (sqlite3.Error, ValueError) as exc:
         return _error(op, exc)
 
@@ -214,19 +215,19 @@ def remove_watchlist_candidate(conn: sqlite3.Connection, security_id: Any) -> di
     try:
         sid = _whole_id(security_id)
         if sid is None:
-            return _result(op, INVALID_IDENTIFIER, message="security_id muss eine positive ganze Zahl sein.")
+            return _result(op, INVALID_IDENTIFIER, message=T("security_id muss eine positive ganze Zahl sein."))
         security = _security(conn, sid)
         if _watchlist_row(conn, sid) is None:
-            return _result(op, NOT_FOUND, security_id=sid, message="Das Wertpapier steht nicht auf der Watchlist.")
+            return _result(op, NOT_FOUND, security_id=sid, message=T("Das Wertpapier steht nicht auf der Watchlist."))
         held = conn.execute("SELECT 1 FROM positions WHERE security_id = ? AND shares > 0", (sid,)).fetchone() is not None
         had_notes = conn.execute("SELECT 1 FROM watchlist WHERE security_id = ? AND (COALESCE(entry_reason, '') <> '' OR COALESCE(thesis, '') <> '' OR COALESCE(notes, '') <> '' OR target_entry IS NOT NULL)",
                                  (sid,)).fetchone() is not None
         with _transaction(conn):
             removed = conn.execute("DELETE FROM watchlist WHERE security_id = ?", (sid,)).rowcount
         if removed != 1:
-            return _result(op, NOT_FOUND, security_id=sid, message="Das Wertpapier steht nicht auf der Watchlist.")
+            return _result(op, NOT_FOUND, security_id=sid, message=T("Das Wertpapier steht nicht auf der Watchlist."))
         return _result(op, REMOVED, changed=True, security_id=sid, symbol=(security or {}).get("symbol"), name=(security or {}).get("name"), still_held=held, had_notes=had_notes,
-                       message="Von der Watchlist entfernt." + (" Die Position bleibt unverändert." if held else "") + (" Einstiegsgrund, These oder Notizen des Eintrags wurden mit entfernt." if had_notes else ""))
+                       message=T("Von der Watchlist entfernt.") + (T(" Die Position bleibt unverändert.") if held else "") + (T(" Einstiegsgrund, These oder Notizen des Eintrags wurden mit entfernt.") if had_notes else ""))
     except (sqlite3.Error, ValueError) as exc:
         return _error(op, exc)
 
@@ -237,21 +238,21 @@ def set_watchlist_priority(conn: sqlite3.Connection, security_id: Any, priority:
     try:
         sid = _whole_id(security_id)
         if sid is None:
-            return _result(op, INVALID_IDENTIFIER, message="security_id muss eine positive ganze Zahl sein.")
+            return _result(op, INVALID_IDENTIFIER, message=T("security_id muss eine positive ganze Zahl sein."))
         try:
             wanted = check_priority(priority)
         except ValueError as exc:
             return _result(op, INVALID_PRIORITY, security_id=sid, message=str(exc))
         row = _watchlist_row(conn, sid)
         if row is None:
-            return _result(op, NOT_FOUND, security_id=sid, message="Das Wertpapier steht nicht auf der Watchlist.")
+            return _result(op, NOT_FOUND, security_id=sid, message=T("Das Wertpapier steht nicht auf der Watchlist."))
         if row[1] == wanted:
-            return _result(op, PRIORITY_SET, security_id=sid, priority=wanted, previous_priority=row[1], message="Die Priorität war bereits so gesetzt; nichts wurde geändert.")
+            return _result(op, PRIORITY_SET, security_id=sid, priority=wanted, previous_priority=row[1], message=T("Die Priorität war bereits so gesetzt; nichts wurde geändert."))
         with _transaction(conn):
             changed = conn.execute("UPDATE watchlist SET priority = ?, updated_at = CURRENT_TIMESTAMP WHERE security_id = ?", (wanted, sid)).rowcount
         if changed != 1:
-            return _result(op, NOT_FOUND, security_id=sid, message="Das Wertpapier steht nicht auf der Watchlist.")
-        return _result(op, PRIORITY_SET, changed=True, security_id=sid, priority=wanted, previous_priority=row[1], message="Priorität gesetzt.")
+            return _result(op, NOT_FOUND, security_id=sid, message=T("Das Wertpapier steht nicht auf der Watchlist."))
+        return _result(op, PRIORITY_SET, changed=True, security_id=sid, priority=wanted, previous_priority=row[1], message=T("Priorität gesetzt."))
     except (sqlite3.Error, ValueError) as exc:
         return _error(op, exc)
 
@@ -280,22 +281,22 @@ def set_watchlist_target_entry(conn: sqlite3.Connection, security_id: Any, targe
     try:
         sid = _whole_id(security_id)
         if sid is None:
-            return _result(op, INVALID_IDENTIFIER, message="security_id muss eine positive ganze Zahl sein.")
+            return _result(op, INVALID_IDENTIFIER, message=T("security_id muss eine positive ganze Zahl sein."))
         try:
             wanted = check_target_entry(target_entry)
         except ValueError as exc:
             return _result(op, INVALID_TARGET_ENTRY, security_id=sid, message=str(exc))
         row = conn.execute("SELECT target_entry FROM watchlist WHERE security_id = ?", (sid,)).fetchone()
         if row is None:
-            return _result(op, NOT_FOUND, security_id=sid, message="Das Wertpapier steht nicht auf der Watchlist.")
+            return _result(op, NOT_FOUND, security_id=sid, message=T("Das Wertpapier steht nicht auf der Watchlist."))
         if row[0] == wanted:
-            return _result(op, TARGET_ENTRY_SET, security_id=sid, target_entry=wanted, previous_target_entry=row[0], message="Der Wunschkurs war bereits so gesetzt; nichts wurde geändert.")
+            return _result(op, TARGET_ENTRY_SET, security_id=sid, target_entry=wanted, previous_target_entry=row[0], message=T("Der Wunschkurs war bereits so gesetzt; nichts wurde geändert."))
         with _transaction(conn):
             changed = conn.execute("UPDATE watchlist SET target_entry = ?, updated_at = CURRENT_TIMESTAMP WHERE security_id = ?", (wanted, sid)).rowcount
         if changed != 1:
-            return _result(op, NOT_FOUND, security_id=sid, message="Das Wertpapier steht nicht auf der Watchlist.")
+            return _result(op, NOT_FOUND, security_id=sid, message=T("Das Wertpapier steht nicht auf der Watchlist."))
         return _result(op, TARGET_ENTRY_SET, changed=True, security_id=sid, target_entry=wanted, previous_target_entry=row[0],
-                       message="Wunschkurs gesetzt." if wanted is not None else "Wunschkurs gelöscht.")
+                       message=T("Wunschkurs gesetzt.") if wanted is not None else T("Wunschkurs gelöscht."))
     except (sqlite3.Error, ValueError) as exc:
         return _error(op, exc)
 

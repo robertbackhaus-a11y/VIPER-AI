@@ -85,7 +85,7 @@ Manually recorded bookings have the button **Stornieren** (cancel) in the correc
 1. **Mehrere erfassen** (enter several) opens a table. Choose the **Depot** (required), optionally broker and currency for all rows.
 2. Enter rows or copy them from a spreadsheet and paste them into the field below the table (columns as in the table; a header row with the column names is allowed). Type: Kauf, Verkauf, Dividende or Anfangsbestand. Numbers with decimal comma or point.
 3. **Alle prüfen** (check all). Every row is booked on a copy; the column **Prüfung** shows "ok" or the error, below are the positions before and after.
-4. Fix errors and check again, then **Alle buchen** (book all): all rows or none are booked.
+4. Fix errors and check again, then **Alle buchen** (book all): all rows or none are booked. If a row fails only while booking, only the bookings are taken back; prices and news a scheduled task loaded meanwhile stay.
 
 A row that is already booked (same security, type, day, shares and amount) is refused, so a table sent twice books nothing twice. Enter an equally sized second partial fill on its own with its time; depot transfers also on their own.
 

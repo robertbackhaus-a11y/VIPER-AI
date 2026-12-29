@@ -1002,8 +1002,8 @@ def batch(conn: sqlite3.Connection, rows: list[Mapping[str, Any]], common: Mappi
     """Check (``write`` False) or book several entries of the table through the same path as one entry, all or nothing.
 
     The check books every row on an in-memory copy and reports each row's result or error, and the positions after all rows.  A write checks again
-    the same way and books only when every row is bookable; if a row still fails on the real database, the database is restored to its state before
-    the batch.  The depot is that of the batch, always named explicitly."""
+    the same way and books only when every row is bookable; if a row still fails on the real database, the booking tables are restored to their state
+    before the batch (``_restore_booking``; what scheduled tasks wrote meanwhile stays).  The depot is that of the batch, always named explicitly."""
     if common.get("portfolio_id") in (None, "", "all"):
         raise ManualTransactionError("Zieldepot fehlt: die Mehrfacherfassung bucht immer in genau ein gewähltes Depot")
     rows = [r for r in rows if any(str(v or "").strip() for v in r.values())]
@@ -1031,11 +1031,51 @@ def batch(conn: sqlite3.Connection, rows: list[Mapping[str, Any]], common: Mappi
             try:
                 lines[number - 1]["transaction_id"] = create(conn, values)["transaction_id"]
             except Exception as exc:
-                snapshot.backup(conn)  # all or nothing: the rows booked before this one go again
+                _restore_booking(conn, snapshot)  # all or nothing: the rows booked before this one go again
                 raise ManualTransactionError(f"Zeile {number}: {exc} – nichts gebucht") from exc
     finally:
         snapshot.close()
     return {**result, "written": True}
+
+
+# The tables a booking writes; no scheduled task writes them.  Market data, FX rates, news, fundamentals and valuations a task writes meanwhile stay.
+BOOKING_TABLES = ("transactions", "portfolio_position", "strategy_assignment", "swing_campaign", "swing_campaign_event", "portfolio_capital_state", "imports")
+
+
+def _restore_booking(conn: sqlite3.Connection, snapshot: sqlite3.Connection) -> None:
+    """Undo a batch that failed halfway: the booking tables as in ``snapshot`` (taken right before the batch), securities the batch created removed
+    (with their provider symbols) and ISIN / WKN the batch filled in emptied again, in one transaction.  Unlike a restore of the whole database
+    this keeps what scheduled tasks wrote in the meantime."""
+    def ids(table: str, source: sqlite3.Connection) -> set[int]:
+        return {int(r[0]) for r in source.execute(f"SELECT id FROM main.{table}")}
+
+    if conn.in_transaction:
+        conn.execute("ROLLBACK")
+    keys = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")  # the rows are put back exactly; a cascade must not run while a table is emptied
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for table in BOOKING_TABLES:
+            columns = [r[1] for r in snapshot.execute(f"PRAGMA main.table_info({table})")]
+            if not columns:
+                continue
+            conn.execute(f"DELETE FROM main.{table}")
+            names = ", ".join(columns)
+            conn.executemany(f"INSERT INTO main.{table} ({names}) VALUES ({', '.join('?' * len(columns))})",
+                             [tuple(r) for r in snapshot.execute(f"SELECT {names} FROM main.{table}")])
+        new = sorted(ids("security", conn) - ids("security", snapshot))
+        for sid in new:
+            conn.execute("DELETE FROM main.source_symbols WHERE security_id = ?", (sid,))
+            conn.execute("DELETE FROM main.security WHERE id = ?", (sid,))
+        for sid, isin, wkn in snapshot.execute("SELECT id, isin, wkn FROM main.security WHERE isin IS NULL OR wkn IS NULL"):
+            conn.execute("UPDATE main.security SET isin = CASE WHEN ? IS NULL THEN NULL ELSE isin END, wkn = CASE WHEN ? IS NULL THEN NULL ELSE wkn END WHERE id = ?",
+                         (isin, wkn, sid))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if keys else 'OFF'}")
 
 
 def _security_label(conn: sqlite3.Connection, security_id: int) -> str:

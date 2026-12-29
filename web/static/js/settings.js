@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Robert Backhaus
 // SPDX-License-Identifier: Apache-2.0
-// Einstellungen / Diagnose: paths, database and Ollama status, the tool classification (/api/diagnostics) and the settings the web uses
+// Einstellungen / Diagnose: paths, database and language model status, the tool classification (/api/diagnostics) and the settings the web uses
 // (/api/settings; settings.json in the settings folder of the installation).
 
 import { el, get, kv, panel, post } from "./core.js";
@@ -50,17 +50,24 @@ async function depotPanel() {
   return panel("Depots", box, message);
 }
 
-const FIELDS = [["ollama_base_url", "Ollama-URL"], ["ollama_model", "Ollama-Modell"], ["trading_db_path", "Datenbank"],
+// The language model of chat and analyses: one provider is active; API keys come from environment variables (OPENAI_API_KEY, ANTHROPIC_API_KEY,
+// optional BASALT_API_KEY), never from this form.
+const PROVIDERS = [["ollama", "Ollama (lokal)"], ["basalt", "Basalt (lokal)"], ["openai", "OpenAI"], ["anthropic", "Anthropic"]];
+const FIELDS = [["llm_provider", "KI-Anbieter"], ["ollama_base_url", "Ollama-URL"], ["ollama_model", "Ollama-Modell"],
+  ["basalt_base_url", "Basalt-URL"], ["basalt_model", "Basalt-Modell"], ["openai_base_url", "OpenAI-URL"], ["openai_model", "OpenAI-Modell"],
+  ["anthropic_model", "Anthropic-Modell"], ["trading_db_path", "Datenbank"],
   ["refresh_interval_s", "Aktualisierung (Sekunden)"], ["think_enabled", "Thinking im Chat"]];
 
 export async function render(target) {
   const [diag, current, depots] = await Promise.all([get("/api/diagnostics"), get("/api/settings"), depotPanel()]);
   const inputs = {};
   const message = el("div");
+  const activeModel = `${current.settings.llm_provider}_model`;
   const formRows = FIELDS.map(([key, label]) => {
     const value = current.settings[key];
     const input = typeof value === "boolean" ? el("input", { type: "checkbox", checked: value })
-      : key === "ollama_model" && diag.models.length ? modelSelect(value, diag.models)
+      : key === "llm_provider" ? providerSelect(value)
+      : key === activeModel && diag.models.length ? modelSelect(value, diag.models)
       : el("input", { value: value ?? "", style: "width:100%" });
     inputs[key] = input;
     return [label, input];
@@ -85,7 +92,7 @@ export async function render(target) {
     el("div", { class: "grid cols-2" },
       panel("Diagnose", kv(diag.rows)),
       panel("Einstellungen", kv(formRows),
-        diag.models.length ? "" : el("p", { class: "muted small" }, "Ollama ist nicht erreichbar: das Modell kann nur von Hand eingetragen werden."),
+        diag.models.length ? "" : el("p", { class: "muted small" }, "Der KI-Anbieter ist nicht erreichbar: das Modell kann nur von Hand eingetragen werden."),
         el("div", { class: "head", style: "margin-top:10px" }, el("button", { class: "primary", onclick: save }, "Speichern")), message),
       el("div", { class: "span-2" }, depots),
       el("div", { class: "span-2" }, panel("Tool-Klassifikation (tool_policy.py)", el("div", { class: "table-wrap" }, el("table", {},
@@ -93,7 +100,13 @@ export async function render(target) {
         el("tbody", {}, diag.tools.map(([name, cls, allowed]) => el("tr", {}, el("td", {}, name), el("td", {}, cls), el("td", { class: allowed === "erlaubt" ? "up" : "down" }, allowed))))))))));
 }
 
-/** Every model the running Ollama offers; a configured model Ollama does not have stays selectable, marked as not installed. */
+function providerSelect(value) {
+  const select = el("select", { style: "width:100%" }, PROVIDERS.map(([v, label]) => el("option", { value: v }, label)));
+  select.value = value;
+  return select;
+}
+
+/** Every model the active provider offers; a configured model Ollama does not have stays selectable, marked as not installed. */
 function modelSelect(value, models) {
   const names = [...models].sort((a, b) => a.localeCompare(b));
   const missing = value && !names.includes(value) && !names.includes(`${value}:latest`);

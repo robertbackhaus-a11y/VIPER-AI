@@ -9,7 +9,7 @@ Die Seite **Einstellungen und Diagnose** (Zahnrad oben rechts) zeigt, womit VIPE
 ![Einstellungen](../images/settings.png)
 
 1. **Diagnose**: Datenbank und Status, Log-Ordner, Task-Definitionen, Einstellungsdatei, Engine-Ordner, Ollama-URL, Modell, Erreichbarkeit, Version
-2. **Einstellungen**: Ollama-URL, Ollama-Modell (Auswahl aus den installierten Modellen), Datenbank, Aktualisierung (Sekunden), Thinking im Chat
+2. **Einstellungen**: KI-Anbieter (Ollama, Basalt, OpenAI, Anthropic), URL und Modell je Anbieter (Auswahl aus den Modellen des aktiven Anbieters), Datenbank, Aktualisierung (Sekunden), Thinking im Chat
 3. **Depots**: Name, Transaktionen, Positionen, Status; Umbenennen, Deaktivieren/Aktivieren, Löschen; neues Depot anlegen
 4. **Tool-Klassifikation**: welche Werkzeuge lesend sind und welche Aktionen die Oberfläche ausführen darf
 
@@ -20,6 +20,23 @@ Die Seite **Einstellungen und Diagnose** (Zahnrad oben rechts) zeigt, womit VIPE
 1. Ollama starten.
 2. Unter **Ollama-Modell** eines der installierten Modelle wählen (ein nicht installiertes ist markiert).
 3. **Speichern.** Der Status oben rechts wird grün.
+
+### KI-Anbieter wählen
+
+Chat und Intelligence verwenden den Anbieter unter **KI-Anbieter**:
+
+| Anbieter | Läuft | Voreinstellung | API-Schlüssel |
+| --- | --- | --- | --- |
+| Ollama | lokal | `http://127.0.0.1:11434` | keiner |
+| Basalt | lokal ([Basalt](https://github.com/jesdga95/basalt), OpenAI-kompatible Schnittstelle) | `http://127.0.0.1:8080/v1`, Modell `qwen4` (Alias aus `basalt_config.json`) | nur wenn der Server mit `--api-key` läuft: `BASALT_API_KEY` |
+| OpenAI | Cloud | `https://api.openai.com/v1`, Modell `gpt-6.2-sol` | `OPENAI_API_KEY` |
+| Anthropic | Cloud | Modell `claude-opus-5-6` | `ANTHROPIC_API_KEY` |
+
+1. Anbieter wählen, URL und Modell prüfen, **Speichern**.
+2. Schlüssel nie in die Einstellungen schreiben: als Umgebungsvariable des Benutzers setzen (Windows: `setx OPENAI_API_KEY "…"`) und VIPER-AI neu starten. Die Diagnose zeigt „gesetzt“ oder „nicht gesetzt“.
+3. Nach dem Speichern listet die Diagnose die Modelle des Anbieters; das Modellfeld wird zur Auswahl.
+
+Bei OpenAI und Anthropic gehen die Fragen des Chats, die Ergebnisse der lesenden Werkzeuge und der Analysekontext an den Cloud-Anbieter. Mit Ollama und Basalt bleibt alles auf dem Rechner.
 
 ### Depot anlegen, umbenennen, deaktivieren
 
@@ -36,7 +53,7 @@ Die Einstellungen liegen in `settings.json` im Einstellungsordner (Windows `%LOC
 ## Ergebnisse richtig lesen
 
 - **Datenbank-Status OK**: Datei vorhanden, lesbar, Schema passend.
-- **Ollama erreichbar: Ja, gewähltes Modell vorhanden: Ja**: Chat und Analysen sind bereit.
+- **<Anbieter> erreichbar: Ja, gewähltes Modell vorhanden: Ja**: Chat und Analysen sind bereit.
 - **Gesamt** fasst alle aktiven Depots zusammen; deaktivierte zählen nicht.
 
 ## Beispiel

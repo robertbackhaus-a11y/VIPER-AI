@@ -57,10 +57,23 @@ def legacy_settings_path() -> Path:
     return runtime_paths().legacy_settings_dir() / "settings.json"
 
 
+LLM_PROVIDERS = ("ollama", "basalt", "openai", "anthropic")
+URL_FIELDS = ("ollama_base_url", "basalt_base_url", "openai_base_url")
+MODEL_FIELDS = ("ollama_model", "basalt_model", "openai_model", "anthropic_model")
+
+
 @dataclass
 class Settings:
+    """The language model of chat and reasoning is ``llm_provider`` with its URL and model; API keys come from the environment (``llm_client``)."""
+
+    llm_provider: str = "ollama"
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen38-uncensored:latest"
+    basalt_base_url: str = "http://127.0.0.1:8080/v1"
+    basalt_model: str = "qwen4"
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-6.2-sol"
+    anthropic_model: str = "claude-opus-5-6"
     trading_db_path: str = field(default_factory=default_db_path)
     think_enabled: bool = False
     refresh_interval_s: int = 120
@@ -87,9 +100,11 @@ def _valid(name: str, value: Any, default: Any) -> Optional[str]:
         return "erwartet Text"
     if name in PATH_FIELDS and not os.path.isabs(value):
         return "erwartet einen absoluten Pfad"
-    if name == "ollama_base_url" and not value.lower().startswith(("http://", "https://")):
+    if name == "llm_provider" and value not in LLM_PROVIDERS:
+        return f"erwartet {'/'.join(LLM_PROVIDERS)}"
+    if name in URL_FIELDS and not value.lower().startswith(("http://", "https://")):
         return "erwartet eine http(s)-URL"
-    if name in ("ollama_model",) and not value.strip():
+    if name in MODEL_FIELDS and not value.strip():
         return "darf nicht leer sein"
     return None
 

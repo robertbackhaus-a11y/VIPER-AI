@@ -4,8 +4,8 @@
 """Endpoints of the reasoning workflow (``viper_reasoning``, LangGraph) and the Intelligence page.
 
 An analysis runs in a worker thread of this process; the page follows it by asking ``/api/intelligence`` (cases, their steps and status).
-The language model is the local Ollama of the settings, asked for JSON answers.  Only the two analysis tables are written; a proposal is never
-an order.  "Abbrechen" closes the HTTP connection of the running model call (the ``CancelToken`` of the Ollama client): the step and the case end
+The language model is the one of the settings (``llm_client``: Ollama, Basalt, OpenAI or Anthropic), asked for JSON answers.  Only the two analysis tables are written; a proposal is never
+an order.  "Abbrechen" closes the HTTP connection of the running model call (the ``CancelToken`` of the model client): the step and the case end
 as FAILED and can be resumed; a deterministic step still finishes, the next model call does not start.  Without the migration
 (``Migrate-TradingAnalysisCases.py --write``) the page says so and nothing is written.
 
@@ -20,16 +20,17 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 
-from .deps import ollama_client, reason_codes
+from .deps import llm_client, ollama_client, reason_codes
 from .engine import PORTFOLIO
 from .views import jsonable
 
-LLM_TIMEOUT_S = 300.0  # per wait for Ollama (first byte, then every chunk), not per analysis
+LLM_TIMEOUT_S = 300.0  # per wait for the model (first byte, then every chunk), not per analysis
 
 
 def ollama_llm(settings, token=None) -> Any:
-    """``(system, user) -> JSON text`` against the local Ollama of the settings (no tools, thinking as configured); ``token`` cancels it."""
-    client = ollama_client.OllamaClient(settings.ollama_base_url, timeout=LLM_TIMEOUT_S)
+    """``(system, user) -> JSON text`` against the language model of the settings (no tools, thinking as configured); ``token`` cancels it."""
+    client = llm_client.make_client(settings, timeout=LLM_TIMEOUT_S)
+    model, who = llm_client.model(settings), llm_client.label(settings)
     token = token or ollama_client.CancelToken()
 
     def complete(system: str, user: str) -> str:
@@ -37,13 +38,13 @@ def ollama_llm(settings, token=None) -> Any:
             raise ollama_client.OllamaError(ollama_client.CANCELLED, "Analyse abgebrochen")
         text = ""
         try:
-            for chunk in client.chat_stream(settings.ollama_model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            for chunk in client.chat_stream(model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
                                             think=settings.think_enabled, response_format="json", token=token):
                 if chunk.kind == "content":
                     text += chunk.text
         except ollama_client.OllamaError as exc:
             if exc.kind == ollama_client.TIMEOUT:
-                raise ollama_client.OllamaError(exc.kind, f"Ollama-Timeout nach {LLM_TIMEOUT_S:.0f} s") from exc
+                raise ollama_client.OllamaError(exc.kind, f"{who}-Timeout nach {LLM_TIMEOUT_S:.0f} s") from exc
             if exc.kind == ollama_client.CANCELLED:
                 raise ollama_client.OllamaError(exc.kind, "Analyse abgebrochen") from exc
             raise
@@ -153,7 +154,7 @@ def register(app: FastAPI, state) -> None:
                 raise HTTPException(422, str(exc)) from exc
         try:
             case_id = await in_thread(lambda: vr.start_case(engine.db_path, int(body["security_id"]), question=str(body.get("question") or ""),
-                                                             model=state.settings.ollama_model, trigger=str(body.get("trigger") or "manual"),
+                                                             model=llm_client.model(state.settings), trigger=str(body.get("trigger") or "manual"),
                                                              supersedes_id=body.get("supersedes_id"), portfolio_id=portfolio_id))
         except (KeyError, ValueError, RuntimeError) as exc:
             raise HTTPException(422, str(exc)) from exc

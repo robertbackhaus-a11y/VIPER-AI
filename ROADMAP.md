@@ -1,13 +1,13 @@
 # VIPER-AI – Roadmap
 
 **Stand:** 29.12.2026
-**Ausgangspunkt:** VIPER-AI v1.12.0 (4b13ea7)
-**Erreicht:** VIPER-AI v1.12.0 (29.12.2026, Oberfläche DE/EN)
+**Ausgangspunkt:** VIPER-AI v1.13.0
+**Erreicht:** VIPER-AI v1.13.0 (29.12.2026, Portfolio Benchmarking)
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
 Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen, mit v1.4.3 auch M3b. Zuletzt abgeschlossen:
-v1.12.0 – Spracheinstellung und Übersetzungen für Web, Engine und KI.
+v1.13.0 – Portfolio Benchmarking.
 
 ## Status
 
@@ -48,7 +48,7 @@ v1.12.0 – Spracheinstellung und Übersetzungen für Web, Engine und KI.
 | **v1.10.0** | **erreicht (27.12.2026)** | Data Management & Universal Import: Kapital-Seite, Anfangsbestand, Mehrfacherfassung, universeller CSV-Import, Broker-Abgleich ([Abschnitt](#v1100--data-management--universal-import)) |
 | **v1.11.0** | **erreicht (29.12.2026)** | Watchlist mit Kurs, Bewertung und Risiko, Wunschkurs; KI-Anbieter als Einstellung; Ponytail-Audit-Korrekturen 1–8 ([Abschnitt](#v1110--watchlist-ki-anbieter-und-audit-korrekturen)) |
 | **v1.12.0** | erreicht (29.12.2026) | Deutsch und Englisch |
-| **v1.13.0** | umgesetzt, Freigabe offen | Portfolio Benchmarking ([Abnahmebericht](docs/benchmarking-acceptance.de.md)) |
+| **v1.13.0** | **erreicht (29.12.2026)** | Portfolio Benchmarking ([Abnahmebericht](docs/benchmarking-acceptance.de.md)) |
 
 ## v1.13.0 – Portfolio Benchmarking
 

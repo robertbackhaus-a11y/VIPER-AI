@@ -1,6 +1,6 @@
 # Abnahmebericht v1.13.0 – Portfolio Benchmarking
 
-Stand: umgesetzt, Freigabe offen. Basis: v1.12.0 (`4b13ea7`). Kein Commit, Push, Release oder PROD-Update.
+Stand: am 29.12.2026 zur Veröffentlichung freigegeben (Abnahmestand unten vor Commit und Release). Basis: v1.12.0 (`4b13ea7`). Kein Commit, Push, Release oder PROD-Update.
 
 ## Ergebnis
 

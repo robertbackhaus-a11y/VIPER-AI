@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [1.13.0] - not yet released
+## [1.13.0] - 2026-12-29
 
 Portfolio benchmarking. One additive table (`benchmark_assignment`, created with the first saved assignment), no new dependency.
 

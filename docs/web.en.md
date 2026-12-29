@@ -18,7 +18,7 @@ Browser (http://127.0.0.1:8765/)
 - Allowed is exactly what the former desktop GUI was allowed to do: the READ tools and the actions of `GUI_ACTIONS` in `tool_policy.py`. `sql_execute`, `approve_swing_promotion` and every unknown name are refused (HTTP 403, `TOOL_NOT_ALLOWED`).
 - Values that no tool provides (holdings with cost basis, transactions, daily bars, portfolio history) come from `portfolio_history.py` over a read-only connection (`mode=ro`, `query_only`).
 - The page uses Apache ECharts 5.6.0 (dashboard charts) and TradingView Lightweight Charts 4.2.3 (price charts), both shipped under `web/static/vendor`; it loads nothing from the internet.
-- The server listens on 127.0.0.1 only. A write (anything but `GET`/`HEAD`/`OPTIONS`) is accepted only with the `Host` `127.0.0.1:<port>` or `localhost:<port>` of this server and, when the browser sends an `Origin`, only with `http://127.0.0.1:<port>` or `http://localhost:<port>`; anything else gets HTTP 403 (`FOREIGN_ORIGIN`). This keeps out foreign web sites in the browser and redirected host names (DNS rebinding). There is deliberately no login, no users and no tokens.
+- The server listens on 127.0.0.1 only. Every request, reads included, is accepted only with the `Host` `127.0.0.1:<port>` or `localhost:<port>` of this server; a write (anything but `GET`/`HEAD`/`OPTIONS`) also, when the browser sends an `Origin`, only with `http://127.0.0.1:<port>` or `http://localhost:<port>`; anything else gets HTTP 403 (`FOREIGN_ORIGIN`). This keeps out foreign web sites in the browser and redirected host names (DNS rebinding). There is deliberately no login, no users and no tokens.
 
 ## 2. Installation and start
 
@@ -124,7 +124,7 @@ Watchlist in Gesamt applies to the default depot Main.
 - ☰ at the top left collapses the navigation to a bar of icons (the name as tooltip) and expands it again; the content then uses the freed width. The state is kept per browser (localStorage). In narrow windows ☰ shows and hides the navigation as before.
 - The periods and their figures are computed by the engine (section 4); the page only cuts the daily values for the chart and shows gaps as a break in the line.
 - Every page calls the same tool with the same arguments and the same view model as the desktop GUI did; wording, reason code texts, checks and the order of the write steps are the same.
-- An import file is stored in the settings folder under `web-import` (the tools only read a local path); it is never part of the package or of the runtime root.
+- An import file is stored in the settings folder under `web-import` (the tools only read a local path); it is never part of the package or of the runtime root and is deleted at the next upload once it is older than one day.
 - The chat builds the MCP server in the profile `read` in its own process (without starting it) and gives the model its tools: the same names, descriptions, schemas, compact answers and the same limit of 40,000 characters as any MCP client.
 - "Neu berechnen" makes the orchestrator compute again at once instead of showing the result of up to 60 seconds ago.
 

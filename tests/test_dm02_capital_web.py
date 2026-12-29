@@ -21,7 +21,7 @@ TRADING = ROOT / "tools" / "trading"
 sys.path.insert(0, str(TRADING))
 sys.path.insert(0, str(ROOT))
 
-from web.app import PORTFOLIO_HEADER, create_app  # noqa: E402
+from web.app import PORTFOLIO_HEADER, create_app, local_request_allowed  # noqa: E402
 
 MIGRATIONS = ("CapitalState", "CorporateActions", "FXRates", "StrategyAssignments", "SwingLifecycle", "CandidatePromotions", "AnalysisCases", "SecurityMasterAudit",
               "ValuationMetrics", "FundamentalsCompletion", "FundamentalsResearch", "Portfolios", "PortfolioCash", "PortfolioStrategies", "DropSecuritySector",
@@ -132,6 +132,19 @@ class CapitalWebTest(unittest.TestCase):
         self.assertEqual((12.0, 606.0, 71.0), tuple(self.position(1).values()))  # the split invents neither a gain nor a booking
         self.assertEqual(5500.0, self.client.get("/api/capital-state", headers={PORTFOLIO_HEADER: "1"}).json()["cash_available"])
         self.assertEqual(3, len(self.rows("SELECT id FROM transactions")))
+
+
+class LocalRequestGuardTest(unittest.TestCase):
+    def test_only_this_local_server_may_read_or_write(self):
+        """Reads need the local Host too (DNS rebinding must not read the portfolio); writes also a matching Origin."""
+        local, foreign = "http://127.0.0.1:8765", "http://evil.example:8765"
+        for method, host, origin, allowed in (
+            ("GET", "127.0.0.1:8765", None, True), ("GET", "localhost:8765", foreign, True),  # a cross-site read cannot see the answer: the browser blocks it
+            ("POST", "127.0.0.1:8765", local, True), ("POST", "localhost:8765", None, True),
+            ("GET", "evil.example:8765", None, False), ("HEAD", "evil.example:8765", None, False), ("POST", "evil.example:8765", None, False),
+            ("POST", "127.0.0.1:8765", foreign, False), ("GET", "127.0.0.1:9999", None, False), ("GET", None, None, False),
+        ):
+            self.assertEqual(allowed, local_request_allowed(method, host, origin, 8765), (method, host, origin))
 
 
 if __name__ == "__main__":

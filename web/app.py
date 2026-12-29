@@ -4,9 +4,10 @@
 """FastAPI application of the web front end: JSON under ``/api``, the static page under ``/``.
 
 Every figure comes from the engine (``engine.Engine``); the endpoints only pick the tool, pass the arguments and serialise.  The server listens on
-127.0.0.1 only.  A write (every method but ``GET``/``HEAD``/``OPTIONS``) is accepted only with the ``Host`` ``127.0.0.1:<port>`` or ``localhost:<port>`` of this server
-and, when the browser sends one, the matching ``Origin`` ``http://127.0.0.1:<port>`` / ``http://localhost:<port>``; anything else gets 403.  So neither a foreign web
-site in the browser nor a DNS-rebinding name can trigger an action.  There is no login: the protection is the local binding plus this check.
+127.0.0.1 only.  Every request needs the ``Host`` ``127.0.0.1:<port>`` or ``localhost:<port>`` of this server, and a write (every method but
+``GET``/``HEAD``/``OPTIONS``) also, when the browser sends one, the matching ``Origin`` ``http://127.0.0.1:<port>`` / ``http://localhost:<port>``; anything else gets
+403.  So neither a foreign web site in the browser nor a DNS-rebinding name can read the portfolio or trigger an action.  There is no login: the protection is
+the local binding plus this check.
 
 The web starts no job on its own: the scheduled jobs are Windows scheduled tasks, the Tasks page only shows them and starts one on an explicit click.
 """
@@ -145,15 +146,14 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
 
-def local_write_allowed(method: str, host: Optional[str], origin: Optional[str], port: Optional[int]) -> bool:
-    """Whether a request may pass: reads always; a write only with ``Host`` = ``127.0.0.1:<port>`` / ``localhost:<port>`` of this server and an ``Origin``
-    (when sent) of ``http://`` with one of these two hosts and the same port.  ``port`` is the port the server listens on (``None``: taken from ``Host``)."""
-    if method.upper() in SAFE_METHODS:
-        return True
+def local_request_allowed(method: str, host: Optional[str], origin: Optional[str], port: Optional[int]) -> bool:
+    """Whether a request may pass: every request only with ``Host`` = ``127.0.0.1:<port>`` / ``localhost:<port>`` of this server (a DNS-rebinding name
+    must not read either); a write also needs an ``Origin`` (when sent) of ``http://`` with one of these two hosts and the same port.  ``port`` is the
+    port the server listens on (``None``: taken from ``Host``)."""
     name, _, given = (host or "").strip().lower().rpartition(":")
     if name not in LOCAL_HOSTS or not given.isdigit() or (port is not None and int(given) != port):
         return False
-    return origin is None or origin.strip().lower() in {f"http://{h}:{given}" for h in LOCAL_HOSTS}
+    return method.upper() in SAFE_METHODS or origin is None or origin.strip().lower() in {f"http://{h}:{given}" for h in LOCAL_HOSTS}
 
 
 def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = None) -> FastAPI:
@@ -163,10 +163,10 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
     app.state.viper = state
 
     @app.middleware("http")
-    async def local_writes_only(request: Request, call_next):
+    async def local_requests_only(request: Request, call_next):
         server = request.scope.get("server")
         port = server[1] if server and len(server) > 1 and server[1] else None
-        if not local_write_allowed(request.method, request.headers.get("host"), request.headers.get("origin"), port):
+        if not local_request_allowed(request.method, request.headers.get("host"), request.headers.get("origin"), port):
             return JSONResponse({"ok": False, "error": "FOREIGN_ORIGIN"}, status_code=403)
         try:  # the depot chosen in the header of the page: the portfolio context of every read of this request (none = the total)
             PORTFOLIO.set(parse_portfolio(request.headers.get(PORTFOLIO_HEADER) or request.query_params.get("portfolio")))

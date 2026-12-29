@@ -43,7 +43,7 @@ Dieses Kapitel sammelt die häufigsten Probleme über alle Seiten. Die Kapitel d
 
 | Symptom | Lösung |
 |---|---|
-| „Ollama Fehler“ | Ollama starten |
+| „Ollama Fehler“ (bzw. Basalt, OpenAI, Anthropic) | Modellserver starten bzw. API-Schlüssel setzen ([Einstellungen](settings.md)) |
 | „Modell fehlt“ | In den [Einstellungen](settings.md) ein installiertes Modell wählen |
 | Timeout nach 300 s | Kleineres Modell wählen oder Analyse fortsetzen |
 

@@ -15,7 +15,7 @@ Das Dashboard ist die Startseite. Es beantwortet auf einen Blick: Wie viel ist d
 5. **Depot- und Kapitalentwicklung**: Linien für Depotwert und investiertes Kapital
 6. **Zeiträume** 1M, 3M, 6M, 1J, 3J, 5J, MAX mit den Kennzahlen des Zeitraums
 7. **Allokation** mit den Reitern Position, Strategie und Sektoren
-8. **Status** von Datenbank und Ollama
+8. **Status** von Datenbank und Sprachmodell (Ollama, Basalt, OpenAI oder Anthropic)
 
 Weiter unten folgen Top/Flop heute, beste und schwächste Positionen, die Positionstabelle und der Block der Engine:
 

@@ -2,7 +2,7 @@
 
 ## Zweck und fachlicher Hintergrund
 
-VIPER-AI läuft vollständig auf Ihrem Rechner. Ein kleiner Web-Server stellt die Oberfläche im Browser bereit (Adresse `http://127.0.0.1:8765/`), eine lokale SQLite-Datenbank speichert Depots, Transaktionen, Kurse und Analysen. Ein optionales lokales Sprachmodell (Ollama) wird nur für [Chat](chat.md) und [Intelligence](intelligence.md) gebraucht. Ihre Daten verlassen den Rechner nicht; nur die Datenaufgaben rufen öffentliche Kurs-, Devisen-, Nachrichten- und Fundamentaldaten ab.
+VIPER-AI läuft vollständig auf Ihrem Rechner. Ein kleiner Web-Server stellt die Oberfläche im Browser bereit (Adresse `http://127.0.0.1:8765/`), eine lokale SQLite-Datenbank speichert Depots, Transaktionen, Kurse und Analysen. Ein optionales Sprachmodell wird nur für [Chat](chat.md) und [Intelligence](intelligence.md) gebraucht: lokal Ollama oder Basalt, auf Wunsch OpenAI oder Anthropic ([Einstellungen](settings.md)). Mit einem lokalen Modell verlassen Ihre Daten den Rechner nicht; nur die Datenaufgaben rufen öffentliche Kurs-, Devisen-, Nachrichten- und Fundamentaldaten ab.
 
 Grundsätze, die für das ganze Programm gelten:
 
@@ -79,8 +79,8 @@ Kopfzeile jeder Seite: Bewertungsdatum, Stand der Marktdaten, Währung und ein T
 
 ## Ergebnisse richtig lesen
 
-- **Grüne Statusanzeigen** bedeuten: Datenbank erreichbar, Ollama erreichbar und Modell installiert. Gelb „Modell fehlt“ heißt: Ollama läuft, das gewählte Modell ist nicht installiert.
-- **Ist Ollama nicht erreichbar**, betrifft das nur Chat und Analysen. Dashboard, Portfolio, Planner und alle Berechnungen arbeiten weiter.
+- **Grüne Statusanzeigen** bedeuten: Datenbank erreichbar, Sprachmodell erreichbar und Modell vorhanden. Die Anzeige trägt den Namen des gewählten Anbieters (Ollama, Basalt, OpenAI, Anthropic). Gelb „Modell fehlt“ heißt: der Anbieter läuft, das gewählte Modell ist nicht installiert.
+- **Ist das Sprachmodell nicht erreichbar**, betrifft das nur Chat und Analysen. Dashboard, Portfolio, Planner und alle Berechnungen arbeiten weiter.
 - **Begriffe wie SELL, TRIM oder BUY** sind Aktionen der Engine: Vorschläge einer Simulation, keine Aufträge (siehe [Glossar](glossary.md)).
 
 ## Beispiel
@@ -97,7 +97,7 @@ Die [Aufgaben](tasks.md) liefern die Daten, [Import](import.md) und [Transaktion
 |---|---|---|
 | Browser zeigt „Seite nicht erreichbar“ | Server läuft nicht | VIPER-AI aus dem Startmenü starten |
 | „Datenbank Fehler“ | Pfad falsch oder Datei gesperrt | In den [Einstellungen](settings.md) den Datenbankpfad prüfen |
-| „Ollama Fehler“ | Ollama nicht gestartet | Ollama starten; Chat und Analysen funktionieren erst danach |
+| „Ollama Fehler“ (bzw. „Basalt Fehler“ …) | Modellserver nicht gestartet oder API-Schlüssel fehlt | Server starten bzw. Schlüssel setzen ([Einstellungen](settings.md)); Chat und Analysen funktionieren erst danach |
 | Werte fehlen („nicht verfügbar“) | Kurse oder Devisenkurse veraltet | Aufgaben Marktdaten und FX-Kurse prüfen ([Aufgaben](tasks.md)) |
 | Seite Depotstrategie speichert nicht | Migration fehlt | `Migrate-TradingDepotStrategy.py --write` ausführen (siehe oben) |
 

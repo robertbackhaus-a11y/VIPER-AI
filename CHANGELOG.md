@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Language model provider as a setting (`llm_provider`): besides the local **Ollama**, chat and Intelligence can use a local **Basalt** server (OpenAI-compatible API, default `http://127.0.0.1:8080/v1`, model `qwen4`), **OpenAI** or **Anthropic** (`viper_ai/shared/services/llm_client.py`). URL and model per provider on the settings page; header status and diagnostics follow the active provider. API keys only from the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, optional `BASALT_API_KEY`), never in `settings.json`. New dependencies of the extra `web`: `openai` 3.76.1, `anthropic` 2.25.0 (imported only when chosen).
+
 ## [1.10.0] - 2026-12-27
 
 Data management and universal import: VIPER-AI can be kept without Parqet, by entries in the web interface and by CSV files of any layout. No schema change, no new dependency, no second import, booking, valuation or performance engine, no broker API, no PDF or LLM document recognition.

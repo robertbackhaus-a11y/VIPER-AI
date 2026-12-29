@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Robert Backhaus
 # SPDX-License-Identifier: Apache-2.0
 
-"""The chat tool loop (no Qt, no framework): Ollama <-> MCP tools, read-only.
+"""The chat tool loop (no Qt, no framework): the language model of the settings (``llm_client``: Ollama, Basalt, OpenAI, Anthropic) <-> MCP tools, read-only.
 
     user message -> /api/chat (streamed) -> tool_calls? -> check -> MCP call -> result as role=tool -> /api/chat again -> ... -> answer
 
@@ -210,11 +210,12 @@ class ToolLoop:
 
     def __init__(self, client: OllamaClient, catalog: Mapping[str, Mapping[str, Any]], call_tool: Callable[[str, dict[str, Any], CancelToken], Any], model: str,
                  think: bool = False, system_prompt: str = SYSTEM_PROMPT, max_rounds: int = MAX_ROUNDS, max_result_chars: int = MAX_RESULT_CHARS,
-                 max_total_chars: int = MAX_TOTAL_RESULT_CHARS) -> None:
+                 max_total_chars: int = MAX_TOTAL_RESULT_CHARS, provider_label: str = "Ollama") -> None:
         self.client, self.catalog, self.call_tool = client, catalog, call_tool
         self.model, self.think, self.system_prompt = model, think, system_prompt
         self.max_rounds, self.max_result_chars, self.max_total_chars = max_rounds, max_result_chars, max_total_chars
         self.tools, self.schemas = offered_tools(catalog)
+        self.provider_label = provider_label
 
     def run(self, history: list[dict[str, Any]], user_text: str, emit: Callable[[LoopEvent], None], token: CancelToken) -> LoopResult:
         started = time.perf_counter()
@@ -230,8 +231,8 @@ class ToolLoop:
         while True:
             if token.cancelled:
                 return finish("cancelled")
-            emit(LoopEvent("status", "Ollama antwortet …", {"round": rounds}))
-            content, pending = "", []
+            emit(LoopEvent("status", f"{self.provider_label} antwortet …", {"round": rounds}))
+            content, pending, raw = "", [], None
             try:
                 for chunk in self.client.chat_stream(self.model, [{"role": "system", "content": self.system_prompt}, *base, *turn], self.tools, self.think, token):
                     if chunk.kind == "thinking":
@@ -243,6 +244,7 @@ class ToolLoop:
                     elif chunk.kind == "tool_calls":
                         pending.extend(chunk.tool_calls)
                     elif chunk.kind == "done":
+                        raw = chunk.raw
                         prompt_tokens += int(chunk.stats.get("prompt_eval_count") or 0)
                         eval_tokens += int(chunk.stats.get("eval_count") or 0)
             except OllamaError as exc:
@@ -250,14 +252,15 @@ class ToolLoop:
                     return finish("cancelled")
                 emit(LoopEvent("error", str(exc), {"kind": exc.kind, "status": exc.status}))
                 return finish("error", f"{exc.kind}: {exc}")
+            extra = {"provider_content": raw} if raw is not None else {}  # Claude's own blocks (thinking included) go back unchanged
             if not pending:
-                turn.append({"role": "assistant", "content": content})
+                turn.append({"role": "assistant", "content": content, **extra})
                 return finish("done")
             if rounds >= self.max_rounds:
                 emit(LoopEvent("warning", f"Abbruch: mehr als {self.max_rounds} Tool-Runden in einer Anfrage. Frage enger oder in Schritten.", {"limit": self.max_rounds}))
                 return finish("round_limit", f"mehr als {self.max_rounds} Tool-Runden")
             rounds += 1
-            turn.append({"role": "assistant", "content": content, "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}} for c in pending]})
+            turn.append({"role": "assistant", "content": content, "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}} for c in pending], **extra})
             for call in pending:
                 if token.cancelled:
                     return finish("cancelled")

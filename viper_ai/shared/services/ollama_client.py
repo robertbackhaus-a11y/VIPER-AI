@@ -47,12 +47,14 @@ class OllamaStatus:
 
 @dataclass
 class Chunk:
-    """``kind``: ``thinking`` | ``content`` | ``tool_calls`` | ``done``."""
+    """``kind``: ``thinking`` | ``content`` | ``tool_calls`` | ``done``.  ``raw`` (only on ``done``, only from a provider that needs it back,
+    see ``llm_client``): the provider's own content of the answer, sent back unchanged with the next request."""
 
     kind: str
     text: str = ""
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     stats: dict[str, Any] = field(default_factory=dict)
+    raw: Any = None
 
 
 class CancelToken:

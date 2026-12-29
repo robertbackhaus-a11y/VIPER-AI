@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import ntpath
+import os
 import re
 import uuid
 from dataclasses import asdict, replace
@@ -443,7 +444,8 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
     async def save_settings(request: Request):
         """Only the fields the web uses; the GUI fields (MCP paths, window) stay as they are."""
         body = await request.json()
-        editable = ("ollama_base_url", "ollama_model", "trading_db_path", "think_enabled", "refresh_interval_s")
+        editable = ("llm_provider", "ollama_base_url", "ollama_model", "basalt_base_url", "basalt_model", "openai_base_url", "openai_model", "anthropic_model",
+                    "trading_db_path", "think_enabled", "refresh_interval_s")
         values = {k: body[k] for k in editable if k in body}
         problems = {k: p for k, v in values.items() if (p := settings_mod.validate_edit(k, v))}
         if problems:
@@ -543,19 +545,22 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
 
     @app.get("/api/diagnostics")
     async def diagnostics():
-        from .deps import ollama_client
+        from .deps import llm_client
 
         s = state.settings
         db = await engine.read("database_status")
-        ollama = await asyncio.to_thread(ollama_client.check_ollama, s.ollama_base_url)
+        ollama = await asyncio.to_thread(llm_client.check, s)
+        who, model = llm_client.label(s), llm_client.model(s)
         names = sorted(n for n in dir(engine.tools) if not n.startswith("_") and callable(getattr(engine.tools, n)) and n != "Valves")
         return {
             "rows": [
                 ["Datenbank", engine.db_path], ["Datenbank-Status", "OK" if _ok(db) else f"Fehler: {_message(db)}"],
                 ["Log-Ordner der Tasks", str(state.tasks().root / "logs")], ["Task-Definitionen", str(state.tasks().store_path)], ["Einstellungen", str(state.settings_path or settings_mod.settings_path())],
-                ["Engine-Ordner", str(engine.tools._runtime_tools_directory())], ["Ollama-URL", s.ollama_base_url], ["Ollama-Modell", s.ollama_model],
-                ["Ollama erreichbar", "Ja" if ollama.reachable else f"Nein ({ollama.error})"], ["Ollama-Version", ollama.version or "—"],
-                ["Gewähltes Modell vorhanden", ("Ja" if ollama.has_model(s.ollama_model) else "Nein") if ollama.reachable else "—"],
+                ["Engine-Ordner", str(engine.tools._runtime_tools_directory())], ["KI-Anbieter", who], [f"{who}-URL", llm_client.base_url(s)], [f"{who}-Modell", model],
+                *([[f"{who}-API-Schlüssel ({llm_client.KEY_ENV[p]})", "gesetzt" if os.environ.get(llm_client.KEY_ENV[p]) else "nicht gesetzt"]]
+                  if (p := llm_client.provider(s)) in llm_client.KEY_ENV else []),
+                [f"{who} erreichbar", "Ja" if ollama.reachable else f"Nein ({ollama.error})"], [f"{who}-Version", ollama.version or "—"],
+                ["Gewähltes Modell vorhanden", ("Ja" if ollama.has_model(model) else "Nein") if ollama.reachable else "—"],
             ],
             "models": list(ollama.models) if ollama.reachable else [],
             "tools": [[n, tool_policy.classify(n), "erlaubt" if engine.allowed(n) else "gesperrt"] for n in names],

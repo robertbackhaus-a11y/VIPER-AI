@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Robert Backhaus
 // SPDX-License-Identifier: Apache-2.0
-// Chat: questions to the local Ollama model, which reads through the READ tools only (/api/chat, streamed as Server-Sent Events).
+// Chat: questions to the language model of the settings, which reads through the READ tools only (/api/chat, streamed as Server-Sent Events).
 // The transcript shows user, answer, thinking, tool calls and errors separately; tool results are never shown, only name, duration and size.
 
 import { el, get, portfolioHeaders, post } from "./core.js";

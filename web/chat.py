@@ -1,13 +1,13 @@
 # Copyright (C) 2026 Robert Backhaus
 # SPDX-License-Identifier: Apache-2.0
 
-"""The chat of the web front end: the tool loop of the desktop GUI (``gui/services/tool_loop.py``) against the local Ollama, streamed to the page
+"""The chat of the web front end: the tool loop of the desktop GUI (``gui/services/tool_loop.py``) against the language model of the settings (Ollama, Basalt, OpenAI or Anthropic), streamed to the page
 as Server-Sent Events.
 
 * The tools are those of the MCP server in the profile ``read`` (built in this process with ``server.build_server``), so the model sees exactly the
   names, descriptions, schemas, the compact orchestrator answer and the 40,000-character limit that every MCP client sees.  Actions are not even
   registered there; the loop itself also refuses anything that is not READ.
-* One request at a time; the history lives in memory only (like the desktop GUI).  Stop closes the HTTP request to Ollama.
+* One request at a time; the history lives in memory only (like the desktop GUI).  Stop closes the HTTP request to the model.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Optional
 
-from .deps import ollama_client, tool_loop
+from .deps import llm_client, ollama_client, tool_loop
 from .engine import server_dir
 
 TOOL_TIMEOUT_S = tool_loop.TOOL_TIMEOUT_S
@@ -137,7 +137,7 @@ class ChatSession:
         try:
             settings = self.state.settings
             try:
-                client = ollama_client.OllamaClient(settings.ollama_base_url)
+                client = llm_client.make_client(settings)
                 catalog = await self.catalog()
             except Exception as exc:  # noqa: BLE001
                 self.last_error = f"SETTINGS: {exc}"
@@ -147,7 +147,8 @@ class ChatSession:
             loop = asyncio.get_running_loop()
             queue: asyncio.Queue = asyncio.Queue()
             token = self._token = ollama_client.CancelToken()
-            runner = tool_loop.ToolLoop(client, catalog, lambda name, args, tok: self._call(loop, name, args, tok), settings.ollama_model, settings.think_enabled)
+            runner = tool_loop.ToolLoop(client, catalog, lambda name, args, tok: self._call(loop, name, args, tok), llm_client.model(settings), settings.think_enabled,
+                                        provider_label=llm_client.label(settings))
 
             def emit(event) -> None:
                 loop.call_soon_threadsafe(queue.put_nowait, event)
@@ -173,6 +174,6 @@ class ChatSession:
                 self.history = result.history
         finally:
             if self._token is not None and self.busy:
-                self._token.cancel()  # the page went away before the end: stop the request to Ollama
+                self._token.cancel()  # the page went away before the end: stop the request to the model
             self._token = None
             self.busy = False

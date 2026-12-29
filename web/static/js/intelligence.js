@@ -371,7 +371,7 @@ async function detail(target, id) {
         "„Fortsetzen“ setzt beim letzten abgeschlossenen Schritt fort."));
       if (c.interrupted) blocks.push(el("div", { class: "note warning" }, "Die Analyse wurde unterbrochen (zum Beispiel durch einen Neustart von VIPER). „Fortsetzen“ setzt beim letzten abgeschlossenen Schritt fort."));
       if (live) blocks.push(el("div", { class: "note small" }, c.cancel_requested ? "Abbruch angefordert: der laufende Modellaufruf wird beendet, ein deterministischer Schritt läuft noch zu Ende."
-        : `Modellschritte können einige Minuten dauern (Zeitlimit ${Math.round(c.llm_timeout_s || 300)} s je Warten auf Ollama). „Analyse abbrechen“ beendet den laufenden Modellaufruf; danach kann die Analyse fortgesetzt werden.`));
+        : `Modellschritte können einige Minuten dauern (Zeitlimit ${Math.round(c.llm_timeout_s || 300)} s je Warten auf das Modell). „Analyse abbrechen“ beendet den laufenden Modellaufruf; danach kann die Analyse fortgesetzt werden.`));
       if (live && c.live_steps === false) blocks.push(el("div", { class: "note warning" }, "Der laufende Schritt erscheint erst nach seinem Ende im Protokoll, bis einmalig „viper-ai run Migrate-TradingAnalysisCases.py --write“ ausgeführt wurde."));
       if ((c.stale || []).length) blocks.push(el("div", { class: "note warning" }, `Neubewertung empfohlen: ${c.stale.join(", ")}`));
       notesBox.replaceChildren(...blocks);

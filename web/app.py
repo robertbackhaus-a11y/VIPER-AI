@@ -26,6 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .deps import llm_client
 from .deps import portfolio as vm_portfolio
 from .deps import risk as vm_risk
 from .deps import settings as settings_mod
@@ -40,7 +41,7 @@ HANDBOOK = next((p for p in (Path(__file__).resolve().parent.parent / "handbook"
                 Path(__file__).resolve().parent.parent / "docs" / "handbook")
 ORCHESTRATOR_TTL_S = 60  # the orchestrator takes seconds; pages opened within this time share one result (refresh=true forces a new run)
 LOG = logging.getLogger(__name__)  # without a configured handler: stderr, i.e. the console or web.log
-OLLAMA_STATUS_TIMEOUT_S = 1.5  # the header check of Ollama must not hold back the status line; details stay on the settings page
+OLLAMA_STATUS_TIMEOUT_S = 1.5  # the header check of the language model must not hold back the status line; details stay on the settings page
 
 
 def version() -> str:
@@ -110,18 +111,20 @@ class State:
 
 
 async def ollama_status(settings) -> dict:
-    """A real check of the configured Ollama (``check_ollama``, the check of the diagnostics) with a short timeout.  Only chat and reasoning need
-    Ollama, so a failure is reported here and nothing else waits for it."""
+    """A real check of the configured language model (``llm_client.check``, the check of the diagnostics) with a short timeout.  Only chat and
+    reasoning need it, so a failure is reported here and nothing else waits for it.  The key stays ``ollama`` for the page."""
     from .deps import ollama_client
 
     try:
-        result = await asyncio.wait_for(asyncio.to_thread(ollama_client.check_ollama, settings.ollama_base_url, OLLAMA_STATUS_TIMEOUT_S),
+        result = await asyncio.wait_for(asyncio.to_thread(llm_client.check, settings, OLLAMA_STATUS_TIMEOUT_S),
                                         OLLAMA_STATUS_TIMEOUT_S * 2)
     except asyncio.TimeoutError:
         result = ollama_client.OllamaStatus(False, error="keine Antwort")
-    model = result.reachable and result.has_model(settings.ollama_model)
-    error = result.error if not result.reachable else "" if model else f"Modell {settings.ollama_model} nicht vorhanden"
-    return {"ok": bool(model), "reachable": result.reachable, "version": result.version, "model": settings.ollama_model, "error": error}
+    name = llm_client.model(settings)
+    model = result.reachable and result.has_model(name)
+    error = result.error if not result.reachable else "" if model else f"Modell {name} nicht vorhanden"
+    return {"ok": bool(model), "reachable": result.reachable, "version": result.version, "model": name, "error": error,
+            "provider": llm_client.provider(settings), "label": llm_client.label(settings)}
 
 
 PORTFOLIO_HEADER = "X-Viper-Portfolio"
@@ -438,7 +441,7 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
     @app.get("/api/chat/status")
     async def chat_status():
         s = state.settings
-        return {"busy": state.chat.busy, "model": s.ollama_model, "think": s.think_enabled, "turns": sum(1 for m in state.chat.history if m.get("role") == "user"),
+        return {"busy": state.chat.busy, "model": llm_client.model(s), "think": s.think_enabled, "turns": sum(1 for m in state.chat.history if m.get("role") == "user"),
                 "last_error": state.chat.last_error}
 
     # -- page -------------------------------------------------------------------------------------------------------------------------

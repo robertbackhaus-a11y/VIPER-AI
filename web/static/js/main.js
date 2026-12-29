@@ -63,13 +63,13 @@ async function route() {
   }
 }
 
-// Header status: database and Ollama as compact chips; the detail of a failure is in the tooltip and on the settings page.
+// Header status: database and the language model (Ollama, Basalt, OpenAI or Anthropic) as compact chips; the detail of a failure is in the tooltip and on the settings page.
 // A reachable Ollama without the configured model is a warning (choose the model on the settings page), not an outage.
 const chip = (label, ok, tip, level = ok ? "" : "err", text = ok ? "OK" : "Fehler") =>
   el("span", { class: `chip ${level}`, title: tip || null }, el("span", { class: `dot ${level}` }), `${label} ${text}`);
-const ollamaChip = (o) => (o.ok ? chip("Ollama", true, `${o.model} · Ollama ${o.version}`)
-  : o.reachable ? chip("Ollama", false, `Ollama ${o.version} läuft, aber das Modell ${o.model} der Einstellungen ist nicht installiert – Modell unter Einstellungen wählen`, "warn", "Modell fehlt")
-  : chip("Ollama", false, `${o.error || "nicht erreichbar"} – betrifft nur Chat und Analysen`));
+const ollamaChip = (o, n = o.label || "Ollama") => (o.ok ? chip(n, true, `${o.model} · ${n} ${o.version || ""}`.trim())
+  : o.reachable ? chip(n, false, `${n} ${o.version || ""} läuft, aber das Modell ${o.model} der Einstellungen ist nicht vorhanden – Modell unter Einstellungen wählen`, "warn", "Modell fehlt")
+  : chip(n, false, `${o.error || "nicht erreichbar"} – betrifft nur Chat und Analysen`));
 
 async function status() {
   const box = document.getElementById("status");

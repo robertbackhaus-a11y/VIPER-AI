@@ -1,13 +1,13 @@
 # VIPER-AI – Roadmap
 
 **Stand:** 2026-12-27
-**Ausgangspunkt:** VIPER-AI v1.10.0 (27.12.2026, Data Management & Universal Import)
-**Erreicht:** VIPER-AI v1.10.0 (27.12.2026, Data Management & Universal Import); vorher v1.9.0 (27.12.2026, Risiko- und Stressszenarioanalyse), v1.8.0 (24.12.2026, Handbuch, Depotstrategie und manuelle Transaktionen), v1.7.2 (24.12.2026, Installer-Korrektur), v1.7.1 (23.12.2026, Code Quality & Financial Correctness) und v1.7.0 (23.12.2026).
+**Ausgangspunkt:** VIPER-AI v1.11.0 (29.12.2026, Watchlist, KI-Anbieter und Audit-Korrekturen)
+**Erreicht:** VIPER-AI v1.11.0 (29.12.2026, Watchlist, KI-Anbieter und Audit-Korrekturen); vorher v1.10.0 (27.12.2026, Data Management & Universal Import), v1.9.0 (27.12.2026, Risiko- und Stressszenarioanalyse), v1.8.0 (24.12.2026, Handbuch, Depotstrategie und manuelle Transaktionen), v1.7.2 (24.12.2026, Installer-Korrektur), v1.7.1 (23.12.2026, Code Quality & Financial Correctness) und v1.7.0 (23.12.2026).
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
 Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen, mit v1.4.3 auch M3b. Zuletzt abgeschlossen:
-[v1.10.0 – Data Management & Universal Import](#v1100--data-management--universal-import); ein nächster Meilenstein ist noch nicht festgelegt, offene Punkte stehen unter [Nach v1.0.0](#nach-v100).
+[v1.11.0 – Watchlist, KI-Anbieter und Audit-Korrekturen](#v1110--watchlist-ki-anbieter-und-audit-korrekturen); ein nächster Meilenstein ist noch nicht festgelegt, offene Punkte stehen unter [Nach v1.0.0](#nach-v100).
 
 ## Status
 
@@ -46,7 +46,7 @@ Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bi
 | **v1.8.0** | **erreicht (24.12.2026)** | Handbuch DE/EN in der Weboberfläche, Investmentstrategie je Depot, manuelle Transaktionsverwaltung ([Abschnitt](#v180--handbuch-depotstrategie-und-manuelle-transaktionen)) |
 | **v1.9.0** | **erreicht (27.12.2026)** | Risiko- und Stressszenarioanalyse: Risikoprofil, Risikobeiträge, konfigurierbare Szenarien, historische Stressphasen, Cockpit ([Abschnitt](#v190--risiko--und-stressszenarioanalyse)) |
 | **v1.10.0** | **erreicht (27.12.2026)** | Data Management & Universal Import: Kapital-Seite, Anfangsbestand, Mehrfacherfassung, universeller CSV-Import, Broker-Abgleich ([Abschnitt](#v1100--data-management--universal-import)) |
-| v1.11.0 | in Arbeit | Watchlist mit Kurs, Bewertung und Risiko, Wunschkurs; KI-Anbieter als Einstellung; Ponytail-Audit-Korrekturen 1–8 ([Abschnitt](#v1110--watchlist-ki-anbieter-und-audit-korrekturen)) |
+| **v1.11.0** | **erreicht (29.12.2026)** | Watchlist mit Kurs, Bewertung und Risiko, Wunschkurs; KI-Anbieter als Einstellung; Ponytail-Audit-Korrekturen 1–8 ([Abschnitt](#v1110--watchlist-ki-anbieter-und-audit-korrekturen)) |
 
 ## Leitlinien
 
@@ -729,7 +729,7 @@ universeller Import) mit drei neuen Screenshots, README, CHANGELOG, ARCHITECTURE
 
 ## v1.11.0 – Watchlist, KI-Anbieter und Audit-Korrekturen
 
-**Status:** in Arbeit; Umfang am 29.12.2026 festgelegt. Release erst nach Freigabe durch den Nutzer.
+**Status:** abgeschlossen am 29.12.2026 (Release v1.11.0). Installer-Kandidat v1.11.0-rc vom Nutzer abgenommen, KI-Anbieter Basalt gegen die echte Instanz geprüft.
 
 **Umfang:**
 - Watchlist-Tabelle mit Kurs, Abstand zum 52-Wochen-Hoch, Wunschkurs, Risiko 1–100, KGV, FCF-Rendite und Verschuldung statt Momentum-Score

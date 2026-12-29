@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-29
+
+Watchlist with price, valuation and risk instead of the momentum score, the language model provider as a setting, and the fixes of the v1.10.0 audit. No schema change, no new dependency.
+
 ### Added
 - Watchlist table rebuilt around price, valuation and risk (page **Watchlist**): name with symbol, "im Bestand" and a data-quality warning; price (unadjusted close, trading currency, price date); distance to the 52-week high; editable target entry price with its distance or "erreicht"; risk 1–100 (rank of the one-year volatility among the stocks of the whole watchlist, ETFs and fewer than 20 rated stocks without risk); P/E ("Verlust" for a loss); FCF yield; debt in years ("netto keine", "kein Überschuss", banks and insurers without). Default sort risk ascending, empty values last. Missing values are "—" with the reason in the tooltip. New read-only module `tools/trading/watchlist_metrics.py` (reuses `trading_analytics` and `valuation_metrics`; in the deploy manifest).
 - GUI action `set_watchlist_target_entry` (`watchlist_admin.set_watchlist_target_entry`, MCP tool, `GUI_ACTIONS`, never offered to the chat): sets or clears `watchlist.target_entry` (finite number > 0, decimal comma or point) and `updated_at` only; no schema change, no order, no planner decision. Saved by "Übernehmen" through `/api/watchlist/{id}/edit` (strategy, priority, target entry, sector).
@@ -20,7 +24,7 @@
 
 ### Changed
 - `get_watchlist(table=true)` row shape: the fields of `watchlist_metrics` (`price`, `price_currency`, `price_date`, `to_high_pct`, `target_entry`, `target_gap_pct`, `volatility_pct`, `risk`, `pe`, `fcf_yield_pct`, `debt_years`, `valuation_date`, `na`) instead of `rank`, `score`, `as_of`, `added_at` and `annotated`; `sector_public` only when it differs from the sector. The compact and the detail answer keep rank and score. The web table drops the columns Symbol, Rang, Score, Status, Daten, Bestand, Bewertet am and ISIN and addresses its columns by key instead of position. Momentum score, classification, entry status, planner and thresholds are unchanged.
-- Tool counts in the architecture documents and SECURITY.md corrected (24 READ tools, eleven GUI actions).
+- Version 1.11.0. Tool counts in the architecture documents and SECURITY.md corrected (24 READ tools, eleven GUI actions).
 
 ## [1.10.0] - 2026-12-27
 

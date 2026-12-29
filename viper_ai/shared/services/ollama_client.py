@@ -19,6 +19,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Iterator, Optional
 from urllib.parse import urlsplit
+from ..i18n import T
 
 DEFAULT_TIMEOUT_S = 300.0  # the first byte of a cold model can take a minute; every later chunk is fast
 UNREACHABLE, MODEL_MISSING, HTTP_ERROR, TIMEOUT, STREAM_BROKEN, CANCELLED, PROTOCOL = (
@@ -105,7 +106,7 @@ class OllamaClient:
     def __init__(self, base_url: str, timeout: float = DEFAULT_TIMEOUT_S) -> None:
         parts = urlsplit(base_url.strip())
         if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
-            raise ValueError("Ollama-URL muss mit http:// oder https:// beginnen")
+            raise ValueError(T("Ollama-URL muss mit http:// oder https:// beginnen"))
         self.https = parts.scheme.lower() == "https"
         self.host, self.port = parts.hostname, parts.port or (443 if self.https else 80)
         self.prefix = parts.path.rstrip("/")
@@ -128,11 +129,11 @@ class OllamaClient:
         except OllamaError:
             raise
         except socket.timeout as exc:
-            raise OllamaError(UNREACHABLE, "nicht erreichbar (Zeitüberschreitung)") from exc
+            raise OllamaError(UNREACHABLE, T("nicht erreichbar (Zeitüberschreitung)")) from exc
         except (OSError, http.client.HTTPException) as exc:
-            raise OllamaError(UNREACHABLE, f"nicht erreichbar ({type(exc).__name__})") from exc
+            raise OllamaError(UNREACHABLE, T("nicht erreichbar ({0})", type(exc).__name__)) from exc
         except ValueError as exc:
-            raise OllamaError(PROTOCOL, "Antwort ist kein JSON") from exc
+            raise OllamaError(PROTOCOL, T("Antwort ist kein JSON")) from exc
         finally:
             conn.close()
 
@@ -190,8 +191,8 @@ class OllamaClient:
                     conn.connect()  # connection problems (refused, no route, connect timeout) mean "unreachable"
                 except OSError as exc:
                     if token.cancelled:
-                        raise OllamaError(CANCELLED, "abgebrochen") from exc
-                    raise OllamaError(UNREACHABLE, f"Ollama nicht erreichbar ({type(exc).__name__})") from exc
+                        raise OllamaError(CANCELLED, T("abgebrochen")) from exc
+                    raise OllamaError(UNREACHABLE, T("Ollama nicht erreichbar ({0})", type(exc).__name__)) from exc
                 token.attach(conn)  # the socket exists now: a cancel can shut it down
                 conn.request("POST", self.prefix + "/api/chat", json.dumps(body).encode("utf-8"), {"Content-Type": "application/json"})
                 response = conn.getresponse()
@@ -199,10 +200,10 @@ class OllamaClient:
                 raise
             except (OSError, http.client.HTTPException) as exc:
                 if token.cancelled:
-                    raise OllamaError(CANCELLED, "abgebrochen") from exc
+                    raise OllamaError(CANCELLED, T("abgebrochen")) from exc
                 if isinstance(exc, socket.timeout):
-                    raise OllamaError(TIMEOUT, "Zeitüberschreitung beim Warten auf Ollama") from exc
-                raise OllamaError(UNREACHABLE, f"Ollama nicht erreichbar ({type(exc).__name__})") from exc
+                    raise OllamaError(TIMEOUT, T("Zeitüberschreitung beim Warten auf Ollama")) from exc
+                raise OllamaError(UNREACHABLE, T("Ollama nicht erreichbar ({0})", type(exc).__name__)) from exc
             if response.status != 200:
                 raw = response.read(4000).decode("utf-8", "replace")
                 message = raw
@@ -212,19 +213,19 @@ class OllamaClient:
                     pass
                 lowered = message.lower()
                 if "not found" in lowered and "model" in lowered:
-                    raise OllamaError(MODEL_MISSING, f"Modell nicht vorhanden: {body.get('model')}", response.status)
+                    raise OllamaError(MODEL_MISSING, T("Modell nicht vorhanden: {0}", body.get('model')), response.status)
                 raise OllamaError(HTTP_ERROR, f"HTTP {response.status}: {message[:300]}", response.status)
             while True:
                 try:
                     line = response.readline()
                 except socket.timeout as exc:
-                    raise OllamaError(TIMEOUT, "Zeitüberschreitung im Stream") from exc
+                    raise OllamaError(TIMEOUT, T("Zeitüberschreitung im Stream")) from exc
                 except (OSError, http.client.HTTPException) as exc:
                     if token.cancelled:
-                        raise OllamaError(CANCELLED, "abgebrochen") from exc
-                    raise OllamaError(STREAM_BROKEN, f"Stream abgebrochen ({type(exc).__name__})") from exc
+                        raise OllamaError(CANCELLED, T("abgebrochen")) from exc
+                    raise OllamaError(STREAM_BROKEN, T("Stream abgebrochen ({0})", type(exc).__name__)) from exc
                 if token.cancelled:
-                    raise OllamaError(CANCELLED, "abgebrochen")
+                    raise OllamaError(CANCELLED, T("abgebrochen"))
                 if not line:
                     break
                 line = line.strip()
@@ -233,9 +234,9 @@ class OllamaClient:
                 try:
                     obj = json.loads(line)
                 except ValueError as exc:
-                    raise OllamaError(PROTOCOL, "Ungültige Zeile im Stream") from exc
+                    raise OllamaError(PROTOCOL, T("Ungültige Zeile im Stream")) from exc
                 if not isinstance(obj, dict):
-                    raise OllamaError(PROTOCOL, "Unerwartete Zeile im Stream")
+                    raise OllamaError(PROTOCOL, T("Unerwartete Zeile im Stream"))
                 if obj.get("error"):
                     message = str(obj["error"])
                     kind = MODEL_MISSING if "not found" in message.lower() else HTTP_ERROR
@@ -254,8 +255,8 @@ class OllamaClient:
                     break
             if not got_done:
                 if token.cancelled:
-                    raise OllamaError(CANCELLED, "abgebrochen")
-                raise OllamaError(STREAM_BROKEN, "Stream endete ohne Abschluss")
+                    raise OllamaError(CANCELLED, T("abgebrochen"))
+                raise OllamaError(STREAM_BROKEN, T("Stream endete ohne Abschluss"))
         finally:
             token.detach()
             try:

@@ -24,6 +24,7 @@ from typing import Any, Callable, Mapping, Optional
 
 from . import tool_policy
 from .ollama_client import CANCELLED, CancelToken, OllamaClient, OllamaError
+from ..i18n import T, answer_language
 
 
 MAX_ROUNDS = 6
@@ -49,7 +50,7 @@ SYSTEM_PROMPT = (
     "- Nennt die Frage ein Depot, übergib dessen portfolio_id (database_status.portfolios).\n"
     "- Handlungsempfehlungen: empfiehl nur, was der Plan finanziert (SELL/TRIM und entry_plan.overview.planned mit dessen Stückzahl), in der Reihenfolge der Prioritäten. "
     "Zurückgestellte BUY/ADD sind Signale ohne Budget und keine Empfehlung. Externe Finanzierung nur, wenn der Nutzer ausdrücklich danach fragt.\n"
-    "Antworte knapp auf Deutsch."
+    "Antworte knapp."
 )
 
 
@@ -122,17 +123,17 @@ def _matches(value: Any, schema: Mapping[str, Any], path: str, errors: list[str]
                 result = _matches(value, option, path, trial)
                 if not trial:
                     return result
-            errors.append(f"{path}: passt zu keiner erlaubten Variante")
+            errors.append(T("{0}: passt zu keiner erlaubten Variante", path))
             return value
     types = _types(schema)
     if "enum" in schema and value not in schema["enum"]:
-        errors.append(f"{path}: erlaubt sind {schema['enum']}")
+        errors.append(T("{0}: erlaubt sind {1}", path, schema['enum']))
         return value
     if not types:
         return value
     if value is None:
         if "null" not in types:
-            errors.append(f"{path}: null ist nicht erlaubt")
+            errors.append(T("{0}: null ist nicht erlaubt", path))
         return value
     if isinstance(value, str):  # models often send numbers and booleans as strings: coerce exact matches only
         text = value.strip()
@@ -155,7 +156,7 @@ def _matches(value: Any, schema: Mapping[str, Any], path: str, errors: list[str]
         "object": lambda v: isinstance(v, dict),
     }
     if not any(checks.get(t, lambda v: False)(value) for t in types):
-        errors.append(f"{path}: erwartet {'/'.join(types)}, erhalten {type(value).__name__}")
+        errors.append(T("{0}: erwartet {1}, erhalten {2}", path, '/'.join(types), type(value).__name__))
         return value
     if isinstance(value, float) and value.is_integer() and "integer" in types and "number" not in types:
         value = int(value)
@@ -173,7 +174,7 @@ def validate_arguments(schema: Mapping[str, Any], arguments: Mapping[str, Any], 
     out: dict[str, Any] = {}
     for name in schema.get("required") or []:
         if name not in arguments:
-            errors.append(f"{path + '.' if path else ''}{name}: Pflichtargument fehlt")
+            errors.append(T("{0}{1}: Pflichtargument fehlt", path + '.' if path else '', name))
     for name, value in arguments.items():
         where = f"{path + '.' if path else ''}{name}"
         if name not in props:
@@ -190,7 +191,7 @@ def compact_history(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for message in history:
         if message.get("role") == "tool":
             size = len(str(message.get("content") or ""))
-            out.append({**message, "content": f"[Ergebnis von {message.get('tool_name', 'Tool')} ({size} Zeichen) – nicht mehr im Verlauf]"})
+            out.append({**message, "content": T("[Ergebnis von {0} ({1} Zeichen) – nicht mehr im Verlauf]", message.get('tool_name', 'Tool'), size)})
         else:
             out.append(message)
     return out
@@ -219,6 +220,7 @@ class ToolLoop:
 
     def run(self, history: list[dict[str, Any]], user_text: str, emit: Callable[[LoopEvent], None], token: CancelToken) -> LoopResult:
         started = time.perf_counter()
+        system = f"{self.system_prompt}\n{answer_language()}"  # the language of the settings at the time of the question
         base = compact_history(history)
         turn: list[dict[str, Any]] = [{"role": "user", "content": user_text}]
         rounds = calls_made = total_chars = prompt_tokens = eval_tokens = 0
@@ -234,7 +236,7 @@ class ToolLoop:
             emit(LoopEvent("status", f"{self.provider_label} antwortet …", {"round": rounds}))
             content, pending, raw = "", [], None
             try:
-                for chunk in self.client.chat_stream(self.model, [{"role": "system", "content": self.system_prompt}, *base, *turn], self.tools, self.think, token):
+                for chunk in self.client.chat_stream(self.model, [{"role": "system", "content": system}, *base, *turn], self.tools, self.think, token):
                     if chunk.kind == "thinking":
                         if self.think:
                             emit(LoopEvent("thinking", chunk.text))
@@ -257,8 +259,8 @@ class ToolLoop:
                 turn.append({"role": "assistant", "content": content, **extra})
                 return finish("done")
             if rounds >= self.max_rounds:
-                emit(LoopEvent("warning", f"Abbruch: mehr als {self.max_rounds} Tool-Runden in einer Anfrage. Frage enger oder in Schritten.", {"limit": self.max_rounds}))
-                return finish("round_limit", f"mehr als {self.max_rounds} Tool-Runden")
+                emit(LoopEvent("warning", T("Abbruch: mehr als {0} Tool-Runden in einer Anfrage. Frage enger oder in Schritten.", self.max_rounds), {"limit": self.max_rounds}))
+                return finish("round_limit", T("mehr als {0} Tool-Runden", self.max_rounds))
             rounds += 1
             turn.append({"role": "assistant", "content": content, "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}} for c in pending], **extra})
             for call in pending:
@@ -279,8 +281,8 @@ class ToolLoop:
             return _error_text(kind, message), total_chars
 
         if name not in self.schemas:  # not offered: an action, an unknown tool, or a made-up name
-            why = "Aktion" if tool_policy.is_known(name) and not tool_policy.is_read(name) else "unbekanntes Tool"
-            return refuse("TOOL_NOT_ALLOWED", f"{name or '(ohne Namen)'}: {why} – in dieser Chat-Version nicht erlaubt")
+            why = T("Aktion") if tool_policy.is_known(name) and not tool_policy.is_read(name) else "unbekanntes Tool"
+            return refuse("TOOL_NOT_ALLOWED", T("{0}: {1} – in dieser Chat-Version nicht erlaubt", name or T("(ohne Namen)"), why))
         errors: list[str] = []
         coerced = validate_arguments(self.schemas[name], {k: v for k, v in arguments.items() if k not in FORCED_ARGUMENTS}, errors)
         if errors:
@@ -288,27 +290,27 @@ class ToolLoop:
         final_args = dict(coerced)
         final_args.update(forced_arguments(self.catalog, name))
         emit(LoopEvent("tool_call", name, {"arguments": coerced, "allowed": True}))
-        emit(LoopEvent("status", f"Tool {name} läuft …"))
+        emit(LoopEvent("status", T("Tool {0} läuft …", name)))
         result = self.call_tool(name, final_args, token)
         seconds = round(time.perf_counter() - started, 2)
         if token.cancelled:
-            emit(LoopEvent("tool_result", name, {"ok": False, "kind": "CANCELLED", "seconds": seconds, "chars": 0, "note": "abgebrochen"}))
-            return _error_text("CANCELLED", "abgebrochen"), total_chars
+            emit(LoopEvent("tool_result", name, {"ok": False, "kind": "CANCELLED", "seconds": seconds, "chars": 0, "note": T("abgebrochen")}))
+            return _error_text("CANCELLED", T("abgebrochen")), total_chars
         if not result.ok:
             emit(LoopEvent("tool_result", name, {"ok": False, "kind": result.kind, "seconds": seconds, "chars": 0, "note": result.error or ""}))
-            return _error_text(result.kind, result.error or "Fehler"), total_chars
+            return _error_text(result.kind, result.error or T("Fehler")), total_chars
         text = _json(result.data)
         chars = len(text)
         note = ""
         if chars > self.max_result_chars:
-            note = f"Ergebnis zu groß ({chars} Zeichen, Grenze {self.max_result_chars}); nicht an das Modell übergeben"
-            text = _error_text("TOOL_RESULT_TOO_LARGE", f"Das Ergebnis hat {chars} Zeichen (Grenze {self.max_result_chars}). Frage enger.")
+            note = T("Ergebnis zu groß ({0} Zeichen, Grenze {1}); nicht an das Modell übergeben", chars, self.max_result_chars)
+            text = _error_text("TOOL_RESULT_TOO_LARGE", T("Das Ergebnis hat {0} Zeichen (Grenze {1}). Frage enger.", chars, self.max_result_chars))
         elif total_chars + chars > self.max_total_chars:
-            note = f"Gesamtgrenze der Tool-Ergebnisse ({self.max_total_chars} Zeichen) erreicht; Ergebnis nicht übergeben"
-            text = _error_text("TOOL_RESULT_BUDGET", f"Die Tool-Ergebnisse dieser Anfrage haben die Grenze von {self.max_total_chars} Zeichen erreicht.")
+            note = T("Gesamtgrenze der Tool-Ergebnisse ({0} Zeichen) erreicht; Ergebnis nicht übergeben", self.max_total_chars)
+            text = _error_text("TOOL_RESULT_BUDGET", T("Die Tool-Ergebnisse dieser Anfrage haben die Grenze von {0} Zeichen erreicht.", self.max_total_chars))
         else:
             total_chars += chars
             if chars > WARN_RESULT_CHARS:
-                emit(LoopEvent("warning", f"Sehr großes Tool-Ergebnis von {name}: {chars} Zeichen"))
+                emit(LoopEvent("warning", T("Sehr großes Tool-Ergebnis von {0}: {1} Zeichen", name, chars)))
         emit(LoopEvent("tool_result", name, {"ok": result.tool_ok and not note, "kind": "OK" if not note else "TOO_LARGE", "seconds": seconds, "chars": chars, "note": note or result.message}))
         return text, total_chars

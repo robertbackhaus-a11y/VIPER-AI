@@ -44,6 +44,7 @@ import thesis_monitor
 import trading_analytics
 import viper_reasoning
 from transaction_import import apply_cost_basis
+from engine_i18n import T
 
 # the evidence keys an assumption refers to, as they appear in its text ("fundamental:period_end")
 EVIDENCE_KEY = re.compile(r"\b[a-z][a-z0-9_]*:[a-z0-9_]+")
@@ -178,26 +179,26 @@ def _fingerprint_state(case: Optional[dict[str, Any]]) -> dict[str, Any]:
 def _recommendation(cases: list[dict[str, Any]], day: Optional[str], portfolio_id: Optional[int]) -> dict[str, Any]:
     """The last finished analysis case that was available on the transaction day for this depot, or the reason why there is none."""
     if day is None:
-        return {"assignable": False, "reason": "Transaktion ohne Datum", "case": None}
+        return {"assignable": False, "reason": T("Transaktion ohne Datum"), "case": None}
     before = [c for c in cases if (_available_day(c) or "9999-12-31") <= day]
     finished = [c for c in before if c.get("status") in thesis_monitor.FINISHED]
     if not finished:
         if before:
             states = ", ".join(sorted({str(c.get("status")) for c in before}))
             return {"assignable": False, "case": None,
-                    "reason": f"vor der Transaktion nur nicht abgeschlossene Analysefälle ({states}): keine Entscheidungsgrundlage"}
-        return {"assignable": False, "reason": "keine Analyse vor der Transaktion (Datenlücke)", "case": None}
+                    "reason": T("vor der Transaktion nur nicht abgeschlossene Analysefälle ({0}): keine Entscheidungsgrundlage", states)}
+        return {"assignable": False, "reason": T("keine Analyse vor der Transaktion (Datenlücke)"), "case": None}
     fitting = [c for c in finished if _fits_depot(c, portfolio_id)]
     if not fitting:
         depots = ", ".join(sorted({str(c.get("portfolio_id")) for c in finished}))
         return {"assignable": False, "case": None,
-                "reason": f"Analysen vor der Transaktion gehören nur zu Depot {depots}, Transaktion zu Depot {portfolio_id}"}
+                "reason": T("Analysen vor der Transaktion gehören nur zu Depot {0}, Transaktion zu Depot {1}", depots, portfolio_id)}
     best = max(fitting, key=lambda c: (_analysis_day(c) or "", int(c.get("id") or 0)))
     neutral = best.get("portfolio_id") is None
     return {
         "assignable": True,
-        "reason": ("Analyse ist depotneutral (portfolio_id NULL): fachlicher, aber kein depotbezogener Zusammenhang" if neutral
-                   else "abgeschlossene Analyse vor der Transaktion, gleiches Wertpapier und Depot"),
+        "reason": (T("Analyse ist depotneutral (portfolio_id NULL): fachlicher, aber kein depotbezogener Zusammenhang") if neutral
+                   else T("abgeschlossene Analyse vor der Transaktion, gleiches Wertpapier und Depot")),
         "case": {
             "id": best.get("id"), "status": best.get("status"), "as_of": best.get("as_of"), "finished_at": best.get("finished_at"),
             "engine_action": best.get("engine_action"), "action": best.get("action"), "confidence": best.get("confidence"),
@@ -312,12 +313,12 @@ def _sequence(conn: sqlite3.Connection, depot: Optional[int], sid: int, txns: li
             kind = "anfangsbestand"
             if opening is None:
                 opening = {"takeover_date": day, "original_purchase_date": row.get("original_purchase_date")}
-                bought = f"ursprünglich gekauft am {opening['original_purchase_date']}" if opening["original_purchase_date"] else "ursprüngliches Kaufdatum unbekannt"
-                gaps.append(f"Anfangsbestand zum {day} übernommen ({bought}): Historie davor nicht erfasst, Ergebnis ab dem Übernahmestichtag")
+                bought = T("ursprünglich gekauft am {0}", opening['original_purchase_date']) if opening["original_purchase_date"] else T("ursprüngliches Kaufdatum unbekannt")
+                gaps.append(T("Anfangsbestand zum {0} übernommen ({1}): Historie davor nicht erfasst, Ergebnis ab dem Übernahmestichtag", day, bought))
         if kind == "verkauf_ohne_bestand":
-            gaps.append("Verkauf ohne rekonstruierbaren Bestand (Historie unvollständig)")
+            gaps.append(T("Verkauf ohne rekonstruierbaren Bestand (Historie unvollständig)"))
         elif ttype in ("SELL", "TRANSFEROUT") and quantity > before + EPSILON:
-            gaps.append("Abgangsmenge übersteigt den rekonstruierten Bestand (Historie unvollständig)")
+            gaps.append(T("Abgangsmenge übersteigt den rekonstruierten Bestand (Historie unvollständig)"))
         if ttype in OPENING_TYPES and first_opening is None:
             first_opening = day
         if before > EPSILON and shares <= EPSILON:
@@ -348,7 +349,7 @@ def _sequence(conn: sqlite3.Connection, depot: Optional[int], sid: int, txns: li
     if not events and not (shares_at_start or 0.0) > EPSILON:
         return None
     if undated:
-        gaps.append(f"{undated} Transaktion(en) ohne Datum nicht berücksichtigt")
+        gaps.append(T("{0} Transaktion(en) ohne Datum nicht berücksichtigt", undated))
     first = txns[0] if txns else {}
     out = {
         "security_id": sid,
@@ -415,7 +416,7 @@ def _thesis_of(events: list[dict[str, Any]]) -> dict[str, Any]:
     """The investment thesis behind the sequence, or the transparent reason why there is none."""
     assignable = [e for e in events if e["recommendation"].get("assignable")]
     if not assignable:
-        return {"status": UNASSIGNABLE, "reason": (events[0]["recommendation"].get("reason") if events else "keine Transaktion im Zeitraum"),
+        return {"status": UNASSIGNABLE, "reason": (events[0]["recommendation"].get("reason") if events else T("keine Transaktion im Zeitraum")),
                 "case_id": None}
     first = assignable[0]
     case = first["recommendation"]["case"]
@@ -431,11 +432,11 @@ def _gaps(events: list[dict[str, Any]]) -> list[str]:
     gaps: list[str] = []
     unassignable = sum(1 for e in events if not e["recommendation"].get("assignable"))
     if unassignable:
-        gaps.append(f"{unassignable} von {len(events)} Entscheidungen ohne vorhergehende Analyse")
+        gaps.append(T("{0} von {1} Entscheidungen ohne vorhergehende Analyse", unassignable, len(events)))
     if any(e["amount_eur"].get("amount_eur") is None for e in events if e.get("amount") is not None):
-        gaps.append("mindestens eine Transaktion ohne belastbaren EUR-Kurs (fx_rates-Lücke)")
+        gaps.append(T("mindestens eine Transaktion ohne belastbaren EUR-Kurs (fx_rates-Lücke)"))
     if events and not any(e["strategy"].get("assignment") for e in events):
-        gaps.append("keine Strategiezuordnung zum Entscheidungszeitpunkt")
+        gaps.append(T("keine Strategiezuordnung zum Entscheidungszeitpunkt"))
     return gaps
 
 
@@ -488,14 +489,14 @@ def _assumption_status(assumption: Any, original: dict[str, Any], latest: Option
     values: list[dict[str, Any]] = []
     missing: list[str] = []
     if not keys:
-        reason = "unbelegte Annahme: kein Belegschlüssel genannt"
+        reason = T("unbelegte Annahme: kein Belegschlüssel genannt")
     elif latest is None:
-        reason = "kein späterer Analysestand"
+        reason = T("kein späterer Analysestand")
     else:
         values = [{"key": key, "original": original.get(key), "latest": latest.get(key)} for key in keys]
         missing = [key for key in keys if key not in original or key not in latest]
-        reason = ("Belegschlüssel ohne gespeicherten Wert in einem der Stände" if missing
-                  else "Belegwerte beider Stände gegenübergestellt; eine Prüfregel für Bestätigung oder Widerlegung existiert nicht")
+        reason = (T("Belegschlüssel ohne gespeicherten Wert in einem der Stände") if missing
+                  else T("Belegwerte beider Stände gegenübergestellt; eine Prüfregel für Bestätigung oder Widerlegung existiert nicht"))
     return {"assumption": assumption, "evidence_keys": keys, "status": ASSUMPTION_STATUS, "reason": reason,
             "evidence": values, "missing_keys": missing}
 
@@ -535,19 +536,19 @@ def thesis_development(conn: sqlite3.Connection, portfolio_id: Optional[int] = N
                 cases = [c for c in cases if str(c.get("as_of") or "") <= until]
             gaps: list[str] = []
             if not cases:
-                gaps.append("kein abgeschlossener Analysefall: keine urspruengliche These vorhanden")
+                gaps.append(T("kein abgeschlossener Analysefall: keine urspruengliche These vorhanden"))
                 out.append({"security_id": sid, "symbol": symbol, "name": name, "status": "keine_these",
                             "original": None, "revaluations": [], "assumptions": [], "changes": [], "data_gaps": gaps})
                 continue
             original = cases[0]
             original_fp = original.get("fingerprint") or {}
             if not original_fp:
-                gaps.append("der urspruengliche Fall hat keinen Fingerprint: Aenderungen nicht vergleichbar")
+                gaps.append(T("der urspruengliche Fall hat keinen Fingerprint: Aenderungen nicht vergleichbar"))
             if not original.get("result"):
-                gaps.append("der urspruengliche Fall hat kein Ergebnis (result_json): These nicht lesbar")
+                gaps.append(T("der urspruengliche Fall hat kein Ergebnis (result_json): These nicht lesbar"))
             later = cases[1:]
             if not later:
-                gaps.append("kein Zwischenstand: nur der urspruengliche Stand ist vorhanden")
+                gaps.append(T("kein Zwischenstand: nur der urspruengliche Stand ist vorhanden"))
             stands = [s for s in ((c.get("fingerprint") or {}) for c in later) if s]
             assumptions = [_assumption_status(a, _evidence(original), _evidence(later[-1]) if later else None)
                            for a in (_hypothesis(original).get("assumptions") or [])]
@@ -558,15 +559,15 @@ def thesis_development(conn: sqlite3.Connection, portfolio_id: Optional[int] = N
                     reference = viper_reasoning.current_fingerprint(conn, sid)
                 except sqlite3.Error as exc:  # an incomplete database: the comparison is not possible, and that is said
                     reference = None
-                    gaps.append(f"heutiger Stand nicht lesbar ({exc}): kein Vergleich mit dem urspruenglichen Stand")
+                    gaps.append(T("heutiger Stand nicht lesbar ({0}): kein Vergleich mit dem urspruenglichen Stand", exc))
             else:
                 reference = None
-                gaps.append(f"kein Stand bis {until}: ein Vergleich mit dem heutigen Stand wäre ein Vorgriff")
+                gaps.append(T("kein Stand bis {0}: ein Vergleich mit dem heutigen Stand wäre ein Vorgriff", until))
             out.append({
                 "security_id": sid, "symbol": symbol, "name": name,
                 "status": thesis_monitor.classify(original_fp, reference) if reference is not None else "kein_vergleichsstand",
                 "original": _stand(original, "urspruengliche These"),
-                "revaluations": [_stand(c, "Neubewertung") for c in later],
+                "revaluations": [_stand(c, T("Neubewertung")) for c in later],
                 "assumptions": assumptions,
                 "changes": thesis_monitor.changes(original_fp, reference) if reference is not None else [],
                 "portfolio_suitability": _suitability(original, later),
@@ -598,9 +599,9 @@ def _suitability(original: dict[str, Any], later: list[dict[str, Any]]) -> dict[
     actions = [(c.get("id"), c.get("action") or c.get("engine_action")) for c in later]
     changed = [(case_id, action) for case_id, action in actions if action and action != original_action]
     return {"original_action": original_action, "changed": bool(changed), "changes": changed,
-            "note": ("Portfolio-Eignung hat sich gegenueber dem urspruenglichen Stand geaendert" if changed
-                     else "keine andere Handlungsempfehlung als im urspruenglichen Stand" if actions
-                     else "kein spaeterer Stand: nicht ueberpruefbar")}
+            "note": (T("Portfolio-Eignung hat sich gegenueber dem urspruenglichen Stand geaendert") if changed
+                     else T("keine andere Handlungsempfehlung als im urspruenglichen Stand") if actions
+                     else T("kein spaeterer Stand: nicht ueberpruefbar"))}
 
 
 def _analysis_link(case_id: Any) -> str:
@@ -666,13 +667,12 @@ def _realized(position: Optional[dict[str, Any]], until: Optional[str]) -> tuple
     The stored realized gain is the broker's value in the position currency.  It is used in EUR only when it is stored in EUR and does not
     contain transactions after ``until``; a value in another currency is not converted, because that needs the historical rate of every sale."""
     if position is None:
-        return None, None, None, "keine gespeicherte Position: realisierter Gewinn nicht belegbar"
+        return None, None, None, T("keine gespeicherte Position: realisierter Gewinn nicht belegbar")
     value, currency = _num(position.get("realized_gain")), (position.get("currency") or "EUR")
     if until and (_day(position.get("last_transaction_at")) or "") > until:
-        return None, value, currency, f"gespeicherter realisierter Gewinn enthält Transaktionen nach {until}: für den Zeitraum nicht belegbar"
+        return None, value, currency, T("gespeicherter realisierter Gewinn enthält Transaktionen nach {0}: für den Zeitraum nicht belegbar", until)
     if str(currency).strip().upper() != "EUR":
-        return None, value, currency, (f"realisierter Gewinn nur in {currency} gespeichert: ohne historischen Kurs je Verkauf "
-                                       "keine belastbare EUR-Umrechnung")
+        return None, value, currency, (T("realisierter Gewinn nur in {0} gespeichert: ohne historischen Kurs je Verkauf keine belastbare EUR-Umrechnung", currency))
     return value, value, currency, None
 
 
@@ -710,18 +710,17 @@ def _fx_effect(shares: float, cost_local: Optional[float], cost_currency: Option
     is the average entry rate.  The currency effect is the EUR market value less the market value in trading currency at that entry rate;
     it is zero when the rate did not move.  Realized parts have no lot history, so they are not decomposed."""
     if shares <= EPSILON:
-        return None, "keine offene Restposition: realisierte Währungseffekte ohne Lot-Historie nicht zerlegbar"
+        return None, T("keine offene Restposition: realisierte Währungseffekte ohne Lot-Historie nicht zerlegbar")
     if not cost_currency or not price_currency:
-        return None, "Handels- oder Transaktionswährung unbekannt (oder gemischt): Währungseffekt nicht bestimmbar"
+        return None, T("Handels- oder Transaktionswährung unbekannt (oder gemischt): Währungseffekt nicht bestimmbar")
     if cost_currency.upper() == "EUR" and price_currency.upper() == "EUR":
-        return 0.0, "Position in EUR gekauft und bewertet: kein Währungseffekt"
+        return 0.0, T("Position in EUR gekauft und bewertet: kein Währungseffekt")
     if cost_currency != price_currency:
-        return None, f"Kauf in {cost_currency}, Kurs in {price_currency}: Währungseffekt nicht belastbar bestimmbar"
+        return None, T("Kauf in {0}, Kurs in {1}: Währungseffekt nicht belastbar bestimmbar", cost_currency, price_currency)
     if not cost_local or cost_eur is None or value_eur is None or close is None:
-        return None, "Kostenbasis oder Marktwert in EUR fehlt (Kurs- oder FX-Lücke): Währungseffekt nicht bestimmbar"
+        return None, T("Kostenbasis oder Marktwert in EUR fehlt (Kurs- oder FX-Lücke): Währungseffekt nicht bestimmbar")
     return (round(value_eur - shares * close * cost_eur / cost_local, 2),
-            "offene Restposition: EUR-Marktwert abzüglich Marktwert in Handelswährung zum durchschnittlichen Einstiegskurs "
-            "(Kostenbasis EUR / Kostenbasis Handelswährung)")
+            T("offene Restposition: EUR-Marktwert abzüglich Marktwert in Handelswährung zum durchschnittlichen Einstiegskurs (Kostenbasis EUR / Kostenbasis Handelswährung)"))
 
 
 def _contribution(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
@@ -762,13 +761,13 @@ def _position_performance(conn: sqlite3.Connection, seq: dict[str, Any], since: 
             series = [{"date": start, "market_value_eur": 0.0, "invested_eur": 0.0, "flow_eur": 0.0, "dividends_eur": 0.0, "positions": 0}] + points
         perf = portfolio_history.performance(series, start, end)
         if not perf.get("available"):
-            gaps.append(f"Ergebnis nicht berechenbar: {perf.get('reason')}")
+            gaps.append(T("Ergebnis nicht berechenbar: {0}", perf.get('reason')))
     last = points[-1] if points else {}
     shares = float(seq.get("shares") or 0.0)
     value_eur = last.get("market_value_eur") if shares > EPSILON else 0.0
     cost_eur = last.get("invested_eur") if shares > EPSILON else 0.0
     if shares > EPSILON and cost_eur is None:
-        gaps.append("Kostenbasis in EUR unbekannt: mindestens ein Kauf ohne EUR-Kurs am Transaktionstag")
+        gaps.append(T("Kostenbasis in EUR unbekannt: mindestens ein Kauf ohne EUR-Kurs am Transaktionstag"))
     unrealized = round(value_eur - cost_eur, 2) if value_eur is not None and cost_eur is not None else None
     position = _stored_position(conn, depot, sid)
     realized, realized_local, realized_currency, realized_gap = _realized(position, None if end >= date.today().isoformat() else end)
@@ -779,7 +778,7 @@ def _position_performance(conn: sqlite3.Connection, seq: dict[str, Any], since: 
     bars = [b for b in prices["bars"] if str(b.get("trade_date") or "")[:10] <= end and _num(b.get("close")) is not None]
     closes = [float(b["close"]) for b in bars]
     if not bars:
-        gaps.append("keine Kursreihe für das Wertpapier (Entwicklung nicht berechenbar)")
+        gaps.append(T("keine Kursreihe für das Wertpapier (Entwicklung nicht berechenbar)"))
     window_start = max(filter(None, (decision_day, since)), default=None)
     window = [float(b["close"]) for b in bars if window_start is None or str(b["trade_date"])[:10] >= window_start]
     local_return = trading_analytics.performance_pct(window, len(window) - 1) if len(window) > 1 else None
@@ -850,9 +849,7 @@ def performance_attribution(conn: sqlite3.Connection, portfolio_id: Optional[int
                                          "realized_eur": total(items, "realized_eur"), "dividends_eur": total(items, "dividends_eur"),
                                          "unknown": sum(1 for r in items if r["result_eur"] is None)}
                                 for bucket, items in by_strategy.items()},
-        "basis": "Ergebnis und TWR je Position aus der Depot-Historie dieser Position (Zahlungsströme inkl. Gebühren und Steuern, "
-                 "Fremdwährung zum EZB-Kurs des Transaktionstags, Bewertung mit dem EZB-Kurs des Tages); realisiert = gespeicherter Wert "
-                 "der Position, nur in EUR; unrealisiert = Marktwert minus Kostenbasis in EUR",
+        "basis": T("Ergebnis und TWR je Position aus der Depot-Historie dieser Position (Zahlungsströme inkl. Gebühren und Steuern, Fremdwährung zum EZB-Kurs des Transaktionstags, Bewertung mit dem EZB-Kurs des Tages); realisiert = gespeicherter Wert der Position, nur in EUR; unrealisiert = Marktwert minus Kostenbasis in EUR"),
         "data_gaps": gaps,
     }
 
@@ -982,22 +979,22 @@ def recurring_patterns(conn: sqlite3.Connection, portfolio_id: Optional[int] = N
         return d.get("kind") in ("teilverkauf", "vollstaendiger_verkauf")
 
     patterns = [
-        collect("kauf_gegen_empfehlung", "Kaeufe, die gegen die gespeicherte Handlungsempfehlung liefen",
+        collect("kauf_gegen_empfehlung", T("Kaeufe, die gegen die gespeicherte Handlungsempfehlung liefen"),
                 lambda d: buys(d) and d.get("deviation") in AGAINST_RECOMMENDATION),
-        collect("verkauf_gegen_empfehlung", "Verkaeufe, die gegen die gespeicherte Handlungsempfehlung liefen",
+        collect("verkauf_gegen_empfehlung", T("Verkaeufe, die gegen die gespeicherte Handlungsempfehlung liefen"),
                 lambda d: sells(d) and d.get("deviation") in AGAINST_RECOMMENDATION),
-        collect("entscheidung_ohne_vorhergehende_analyse", "Entscheidungen ohne zuordenbare abgeschlossene Analyse vor dem Entscheidungstag",
+        collect("entscheidung_ohne_vorhergehende_analyse", T("Entscheidungen ohne zuordenbare abgeschlossene Analyse vor dem Entscheidungstag"),
                 lambda d: criterion(d, "vorhandene_analyse").get("status") == "nicht_erfuellt"),
-        collect("kauf_ohne_strategiezuordnung", "Kaeufe ohne Strategiezuordnung zum Entscheidungszeitpunkt",
+        collect("kauf_ohne_strategiezuordnung", T("Kaeufe ohne Strategiezuordnung zum Entscheidungszeitpunkt"),
                 lambda d: buys(d) and criterion(d, "strategiezuordnung").get("status") == "nicht_erfuellt"),
-        collect("empfehlung_umgesetzt", "Entscheidungen, die der Handlungsempfehlung entsprachen",
+        collect("empfehlung_umgesetzt", T("Entscheidungen, die der Handlungsempfehlung entsprachen"),
                 lambda d: d.get("deviation") == "empfehlung_umgesetzt"),
     ]
     ohne_beleg = [{"symbol": row.get("symbol"), "case_id": (row.get("original") or {}).get("case_id"),
                    "assumption": a.get("assumption"), "status": a.get("status")}
                   for row in theses for a in (row.get("assumptions") or []) if not a.get("evidence_keys")]
     if ohne_beleg:
-        patterns.append(_pattern("annahme_ohne_evidenzschluessel", "Annahmen der These ohne benannten Belegschluessel (unbelegt)", ohne_beleg))
+        patterns.append(_pattern("annahme_ohne_evidenzschluessel", T("Annahmen der These ohne benannten Belegschluessel (unbelegt)"), ohne_beleg))
     return [p for p in patterns if p is not None]
 
 
@@ -1024,7 +1021,7 @@ def decision_quality_review(conn: sqlite3.Connection, portfolio_id: Optional[int
         "patterns": recurring_patterns(conn, portfolio_id, since=since, until=until, limit=limit, sequences=sequences,
                                        decisions=decisions, theses=theses),
         "data_gaps": sorted({g for d in decisions for g in (d.get("data_gaps") or [])}),
-        "note": "Entscheidungsqualität ist strikt getrennt vom spaeteren finanziellen Ergebnis; es wird kein Qualitaetsscore und keine Gesamtbewertung gebildet.",
+        "note": T("Entscheidungsqualität ist strikt getrennt vom spaeteren finanziellen Ergebnis; es wird kein Qualitaetsscore und keine Gesamtbewertung gebildet."),
     }
 
 
@@ -1069,7 +1066,7 @@ def main() -> int:
         original = row["original"] or {}
         print(f"  {row['symbol'] or row['security_id']}: {row['status']} - {len(row['revaluations'])} Neubewertung(en), "
               f"{len(row['assumptions'])} Annahme(n), keine davon automatisch bestaetigt oder widerlegt"
-              f"{'' if original else ' (keine These)'}")
+              f"{'' if original else T(" (keine These)")}")
         for gap in row["data_gaps"]:
             print(f"    Datenluecke: {gap}")
     print(f"Abweichungen: {result['deviations']}")

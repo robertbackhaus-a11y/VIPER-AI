@@ -36,6 +36,7 @@ import portfolio_scope
 import sector_overview
 from strategy_config import DataQualityConfig, FXConfig
 from transaction_import import apply_cost_basis
+from engine_i18n import T
 
 BASE = "EUR"
 TRANSACTION_LIMIT = 2000
@@ -401,18 +402,18 @@ def performance(points: list[dict[str, Any]], start: str, end: str) -> dict[str,
     chain needs a market value on every day of the span (a gap makes the return unknown, never estimated)."""
     span = [p for p in points if start <= p["date"] <= end]
     if not span:
-        return {"start": start, "end": end, "available": False, "reason": "keine Tage im Zeitraum"}
+        return {"start": start, "end": end, "available": False, "reason": T("keine Tage im Zeitraum")}
     first, last = span[0], span[-1]
     out: dict[str, Any] = {"start": first["date"], "end": last["date"], "value_start_eur": first["market_value_eur"], "value_end_eur": last["market_value_eur"]}
     unknown_cash = [p["date"] for p in span[1:] if p.get("flow_eur") is None or p.get("dividends_eur") is None]
     if unknown_cash:
-        return {**out, "available": False, "reason": f"{len(unknown_cash)} Tage mit Zahlungen ohne EUR-Kurs oder Übertrag ohne Kurs am Tag (erster {unknown_cash[0]})"}
+        return {**out, "available": False, "reason": T("{0} Tage mit Zahlungen ohne EUR-Kurs oder Übertrag ohne Kurs am Tag (erster {1})", len(unknown_cash), unknown_cash[0])}
     flows = sum(p["flow_eur"] for p in span[1:])
     dividends = sum(p["dividends_eur"] for p in span[1:])
     out.update({"net_flows_eur": round(flows, 2), "dividends_eur": round(dividends, 2)})
     gaps = [p["date"] for p in span if p["market_value_eur"] is None]
     if gaps:
-        return {**out, "available": False, "reason": f"{len(gaps)} Tage ohne Depotwert (erster {gaps[0]})"}
+        return {**out, "available": False, "reason": T("{0} Tage ohne Depotwert (erster {1})", len(gaps), gaps[0])}
     index = 1.0
     for previous, current in zip(span, span[1:]):
         if previous["market_value_eur"] and previous["market_value_eur"] > 0:
@@ -433,7 +434,7 @@ def periods(points: list[dict[str, Any]], end: date) -> list[dict[str, Any]]:
             start = _months_back(end, months).isoformat()
             if first_valued and start < first_valued:
                 out.append({"period": label, "start": start, "end": end.isoformat(), "available": False,
-                            "reason": f"Depotwert erst ab {first_valued} rekonstruierbar"})
+                            "reason": T("Depotwert erst ab {0} rekonstruierbar", first_valued)})
                 continue
-        out.append({"period": label, **(performance(points, start, end.isoformat()) if start else {"available": False, "reason": "kein bewertbarer Tag"})})
+        out.append({"period": label, **(performance(points, start, end.isoformat()) if start else {"available": False, "reason": T("kein bewertbarer Tag")})})
     return out

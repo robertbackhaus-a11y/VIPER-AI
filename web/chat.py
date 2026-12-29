@@ -23,6 +23,7 @@ from typing import Any, AsyncIterator, Optional
 
 from .deps import llm_client, ollama_client, tool_loop
 from .engine import server_dir
+from viper_ai.shared.i18n import T
 
 TOOL_TIMEOUT_S = tool_loop.TOOL_TIMEOUT_S
 
@@ -46,7 +47,7 @@ class ToolResult:
         if self.error:
             return self.error
         if isinstance(self.data, dict) and self.data.get("ok") is False:
-            return str(self.data.get("message") or self.data.get("error") or "Tool meldet einen Fehler")
+            return str(self.data.get("message") or self.data.get("error") or T("Tool meldet einen Fehler"))
         return ""
 
 
@@ -90,13 +91,13 @@ class ChatSession:
 
     def _call(self, loop: asyncio.AbstractEventLoop, name: str, arguments: dict[str, Any], token) -> ToolResult:
         if token.cancelled:
-            return ToolResult(name, False, error="abgebrochen", kind="CANCELLED")
+            return ToolResult(name, False, error=T("abgebrochen"), kind="CANCELLED")
         future = asyncio.run_coroutine_threadsafe(self._server.call_tool(name, arguments), loop)
         try:
             result = future.result(TOOL_TIMEOUT_S)
         except TimeoutError:
             future.cancel()
-            return ToolResult(name, False, error=f"Zeitüberschreitung nach {TOOL_TIMEOUT_S:.0f} s", kind="TIMEOUT")
+            return ToolResult(name, False, error=T("Zeitüberschreitung nach {0} s", f"{TOOL_TIMEOUT_S:.0f}"), kind="TIMEOUT")
         except Exception as exc:  # noqa: BLE001
             return ToolResult(name, False, error=f"{type(exc).__name__}: {exc}"[:300], kind="TOOL_ERROR")
         if getattr(result, "is_error", False) or getattr(result, "isError", False):
@@ -105,7 +106,7 @@ class ChatSession:
         try:
             return ToolResult(name, True, json.loads(text))
         except ValueError:
-            return ToolResult(name, False, error="Antwort ist kein JSON", kind="INVALID_RESULT")
+            return ToolResult(name, False, error=T("Antwort ist kein JSON"), kind="INVALID_RESULT")
 
     def cancel(self) -> None:
         if self._token is not None:
@@ -125,12 +126,12 @@ class ChatSession:
 
         text = (text or "").strip()
         if not text:
-            yield sse("error", "Leere Frage", {"kind": "EMPTY"})
+            yield sse("error", T("Leere Frage"), {"kind": "EMPTY"})
             yield sse("done", data={"outcome": "error"})
             return
         with self._lock:
             if self.busy:
-                yield sse("warning", "Es läuft bereits eine Anfrage. Warte auf das Ende oder stoppe sie.")
+                yield sse("warning", T("Es läuft bereits eine Anfrage. Warte auf das Ende oder stoppe sie."))
                 yield sse("done", data={"outcome": "busy"})
                 return
             self.busy = True
@@ -157,7 +158,7 @@ class ChatSession:
                 try:
                     return runner.run(list(self.history), text, emit, token)
                 except Exception as exc:  # noqa: BLE001 - the page must survive anything the loop does
-                    emit(tool_loop.LoopEvent("error", f"Interner Fehler: {type(exc).__name__}", {"kind": "INTERNAL"}))
+                    emit(tool_loop.LoopEvent("error", T("Interner Fehler: {0}", type(exc).__name__), {"kind": "INTERNAL"}))
                     emit(tool_loop.LoopEvent("done", data={"outcome": "error"}))
                     return tool_loop.LoopResult("error", self.history, error=f"INTERNAL: {type(exc).__name__}")
 

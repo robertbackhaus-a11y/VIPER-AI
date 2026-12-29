@@ -15,16 +15,17 @@ from typing import Any, Mapping, Optional
 
 from .portfolio import DASH, fmt_eur, fmt_pct, fmt_time, _num
 from .treemap import NEUTRAL, performance_color
+from ..i18n import T, Texts, texts
 
 COMPANY_HEADERS = ["Unternehmen / Symbol", "Direkt €", "Direkt %", "ETF €", "ETF %", "Effektiv €", "Effektiv %", "Beitragende ETFs", "Datenstand"]
 EFFECTIVE_COLUMNS = (5, 6)  # the columns the page highlights: the economic total per company
 NUMERIC_COLUMNS = (1, 2, 3, 4, 5, 6)
 DEFAULT_SORT_COLUMN = 6  # Effektiv %, descending
 ETF_HEADERS = ["ETF", "Wert €", "Daten", "Stand", "Art / Quelle", "Holdings", "Aktien-Gewicht", "Direkt gehaltene Firmen", "Nur über ETFs", "Unklar", "Sonstiges / Rundung"]
-STATUS_TEXT = {"APPLIED": "angewendet", "STALE": "angewendet (veraltet)", "NO_DATA": "keine Daten", "ALLOCATION_INVALID": "Daten ungültig", "NO_ISIN": "keine ISIN"}
-KIND_TEXT = {"physical": "physisch (Fondsvermögen)", "synthetic_index": "synthetisch (Index-Zusammensetzung)"}
-MATCH_TEXT = {"isin": "ISIN", "alias": "geprüfte Zuordnung", "ticker_exchange": "Ticker + Börse", "standalone": "ohne Portfolio-Wertpapier", "ambiguous": "mehrdeutig", "name_only": "nur Name"}
-CATEGORY_TEXT = {"direct_matched": "direkt gehalten", "etf_only": "nur über ETFs (eindeutig identifiziert)", "ambiguous_unmatched": "unklar / nicht zuordenbar"}
+STATUS_TEXT = Texts({"APPLIED": "angewendet", "STALE": "angewendet (veraltet)", "NO_DATA": "keine Daten", "ALLOCATION_INVALID": "Daten ungültig", "NO_ISIN": "keine ISIN"})
+KIND_TEXT = Texts({"physical": "physisch (Fondsvermögen)", "synthetic_index": "synthetisch (Index-Zusammensetzung)"})
+MATCH_TEXT = Texts({"isin": "ISIN", "alias": "geprüfte Zuordnung", "ticker_exchange": "Ticker + Börse", "standalone": "ohne Portfolio-Wertpapier", "ambiguous": "mehrdeutig", "name_only": "nur Name"})
+CATEGORY_TEXT = Texts({"direct_matched": "direkt gehalten", "etf_only": "nur über ETFs (eindeutig identifiziert)", "ambiguous_unmatched": "unklar / nicht zuordenbar"})
 
 
 @dataclass
@@ -52,19 +53,19 @@ class CompanyVM:
         bases = {str(c.get("match")) for c in self.contributors}
         out = []
         if "alias" in bases:
-            out.append("Zuordnungshinweis: Die Holding wurde über eine geprüfte Zuordnung (zum Beispiel ADR ↔ Stammaktie desselben Emittenten) mit dem Wertpapier des Portfolios zusammengeführt.")
+            out.append(T("Zuordnungshinweis: Die Holding wurde über eine geprüfte Zuordnung (zum Beispiel ADR ↔ Stammaktie desselben Emittenten) mit dem Wertpapier des Portfolios zusammengeführt."))
         if "ticker_exchange" in bases:
-            out.append("Zuordnungshinweis: Zuordnung über denselben Ticker an derselben Börse.")
+            out.append(T("Zuordnungshinweis: Zuordnung über denselben Ticker an derselben Börse."))
         if self.key.startswith("grp:"):
-            out.append("Zuordnungshinweis: Gattungen eines Emittenten (zum Beispiel Alphabet A und C) sind als eine Firma zusammengeführt.")
+            out.append(T("Zuordnungshinweis: Gattungen eines Emittenten (zum Beispiel Alphabet A und C) sind als eine Firma zusammengeführt."))
         return out
 
     @property
     def tile_tip(self) -> str:
         """The tooltip of the treemap tile: everything of the table tooltip plus the daily change of the company's own share and the matching hints."""
         lines = [self.tip]
-        lines.append("Tagesperformance der Aktie: " + (f"{'+' if self.change_pct > 0 else ''}{fmt_pct(self.change_pct, 2)}" if self.change_pct is not None
-                                                      else "nicht verfügbar (die Performance eines ETF wird nie als Unternehmensperformance verwendet)"))
+        lines.append(T("Tagesperformance der Aktie: ") + (f"{'+' if self.change_pct > 0 else ''}{fmt_pct(self.change_pct, 2)}" if self.change_pct is not None
+                                                      else T("nicht verfügbar (die Performance eines ETF wird nie als Unternehmensperformance verwendet)")))
         lines.extend(self.hints)
         return "\n".join(lines)
 
@@ -80,7 +81,7 @@ class CompanyVM:
         for c in self.contributors:
             info = self.etf_info.get(str(c.get("etf")), {})
             day = _day(c.get("etf_as_of") or info.get("as_of"))
-            parts.append(f"{c.get('etf')} {day[:5] + '.' if len(day) >= 10 and day[2] == '.' else day}" + (" ⚠ veraltet" if info.get("status") == "STALE" else ""))
+            parts.append(f"{c.get('etf')} {day[:5] + '.' if len(day) >= 10 and day[2] == '.' else day}" + (T(" ⚠ veraltet") if info.get("status") == "STALE" else ""))
         return "; ".join(parts) or DASH
 
     @property
@@ -94,17 +95,16 @@ class CompanyVM:
     @property
     def tip(self) -> str:
         lines = [f"{self.name}" + (f" ({self.ticker})" if self.ticker else ""), f"ISIN: {self.isin or DASH}",
-                 f"Direkt: {fmt_eur(self.direct_value)} ({fmt_pct(self.direct_weight, 2)})", f"Über ETFs: {fmt_eur(self.etf_value)} ({fmt_pct(self.etf_weight, 2)})",
-                 f"Effektiv: {fmt_eur(self.effective_value)} ({fmt_pct(self.effective_weight, 2)})"]
+                 T("Direkt: {0} ({1})", fmt_eur(self.direct_value), fmt_pct(self.direct_weight, 2)), T("Über ETFs: {0} ({1})", fmt_eur(self.etf_value), fmt_pct(self.etf_weight, 2)),
+                 T("Effektiv: {0} ({1})", fmt_eur(self.effective_value), fmt_pct(self.effective_weight, 2))]
         for c in self.contributors:
             info = self.etf_info.get(str(c.get("etf")), {})
-            lines.append(f"• {c.get('etf')}: {fmt_eur(c.get('value_eur'))}, {fmt_pct(c.get('weight_in_etf_pct'), 3)} des ETF "
-                         f"(Holding „{c.get('holding_name')}“, Zuordnung: {MATCH_TEXT.get(str(c.get('match')), c.get('match'))})")
-            lines.append(f"   Datenstand {_day(c.get('etf_as_of') or info.get('as_of')) if (c.get('etf_as_of') or info.get('as_of')) else DASH}"
-                         + (f" ({info.get('provider')})" if info.get("provider") else "") + (" – veraltet" if info.get("status") == "STALE" else "")
-                         + (f"\n   Quelle: {info.get('source')}" if info.get("source") else ""))
-        lines.append("Einordnung: " + CATEGORY_TEXT.get(self.category, self.category))
-        lines.append("Als Wertpapier des Portfolios erkannt: " + ("ja" if self.matched else "nein (eigene Firma aus den ETF-Holdings, eindeutig identifiziert)" if self.category == "etf_only" else "nein"))
+            lines.append(T("• {0}: {1}, {2} des ETF (Holding „{3}“, Zuordnung: {4})", c.get('etf'), fmt_eur(c.get('value_eur')), fmt_pct(c.get('weight_in_etf_pct'), 3), c.get('holding_name'), MATCH_TEXT.get(str(c.get('match')), c.get('match'))))
+            lines.append(T("   Datenstand {0}", _day(c.get('etf_as_of') or info.get('as_of')) if (c.get('etf_as_of') or info.get('as_of')) else DASH)
+                         + (f" ({info.get('provider')})" if info.get("provider") else "") + (T(" – veraltet") if info.get("status") == "STALE" else "")
+                         + (T("\n   Quelle: {0}", info.get('source')) if info.get("source") else ""))
+        lines.append(T("Einordnung: ") + CATEGORY_TEXT.get(self.category, self.category))
+        lines.append(T("Als Wertpapier des Portfolios erkannt: ") + (T("ja") if self.matched else T("nein (eigene Firma aus den ETF-Holdings, eindeutig identifiziert)") if self.category == "etf_only" else T("nein")))
         return "\n".join(lines)
 
 
@@ -164,20 +164,20 @@ def _bucket_lines(b: dict) -> list[tuple[str, str]]:
         x = _d(b.get(key))
         return label, f"{fmt_eur(x.get('value_eur'))} ({fmt_pct(x.get('pct_of_total'), 2)}){extra}"
 
-    lines = [line("Direkt gehalten (inkl. ETF-Anteil)", "direct_matched"),
-             line("Nur über ETFs (eindeutig identifiziert)", "etf_only"),
-             line("Unklar / nicht zuordenbar", "ambiguous_unmatched"),
-             line("Sonstiges (Cash, Derivate, Rest)", "other")]
+    lines = [line(T("Direkt gehalten (inkl. ETF-Anteil)"), "direct_matched"),
+             line(T("Nur über ETFs (eindeutig identifiziert)"), "etf_only"),
+             line(T("Unklar / nicht zuordenbar"), "ambiguous_unmatched"),
+             line(T("Sonstiges (Cash, Derivate, Rest)"), "other")]
     if _d(b.get("rounding_drift")).get("value_eur"):
-        lines.append(line("Rundungsabweichung (Index-Liste)", "rounding_drift"))
-    return lines if b else [("Aufteilung", DASH)]
+        lines.append(line(T("Rundungsabweichung (Index-Liste)"), "rounding_drift"))
+    return lines if b else [(T("Aufteilung"), DASH)]
 
 
 def holdings_freshness(env: dict) -> tuple[str, str]:
     """``(text, level)`` of the holdings the exposure is based on: current / stale / incomplete, with the oldest stand."""
     etfs = [e for e in _l(env.get("etfs")) if isinstance(e, dict)]
     if not etfs:
-        return "keine ETFs", ""
+        return T("keine ETFs"), ""
     stale = [e for e in etfs if e.get("status") == "STALE"]
     missing = [e for e in etfs if e.get("status") not in ("APPLIED", "STALE")]
     used = [e for e in etfs if e.get("status") in ("APPLIED", "STALE") and e.get("as_of")]
@@ -188,14 +188,14 @@ def holdings_freshness(env: dict) -> tuple[str, str]:
             from datetime import date as _date
 
             days = (_date.fromisoformat(str(env.get("as_of"))[:10]) - _date.fromisoformat(str(oldest["as_of"])[:10])).days
-            age = f", {days} Tage"
+            age = T(", {0} Tage", days)
         except ValueError:
             pass
     if missing:
-        return "unvollständig: " + ", ".join(f"{e.get('symbol')} ({STATUS_TEXT.get(str(e.get('status')), e.get('status'))})" for e in missing), "blocker"
+        return T("unvollständig: ") + ", ".join(f"{e.get('symbol')} ({STATUS_TEXT.get(str(e.get('status')), e.get('status'))})" for e in missing), "blocker"
     if stale:
-        return "veraltet: " + ", ".join(f"{e.get('symbol')} (Stand {_day(e.get('as_of'))})" for e in stale), "warning"
-    return f"aktuell – ältester Stand {_day(oldest['as_of'])}{age}" if oldest else "aktuell", ""
+        return T("veraltet: ") + ", ".join(T("{0} (Stand {1})", e.get('symbol'), _day(e.get('as_of'))) for e in stale), "warning"
+    return T("aktuell – ältester Stand {0}{1}", _day(oldest['as_of']), age) if oldest else T("aktuell"), ""
 
 
 def _headline(vm: "EffectiveVM", env: dict) -> None:
@@ -203,15 +203,14 @@ def _headline(vm: "EffectiveVM", env: dict) -> None:
     if vm.companies:
         top = max(vm.companies, key=lambda c: c.effective_weight)
         share = (lambda part: fmt_pct(part / top.effective_value * 100.0, 0)) if top.effective_value > 0 else (lambda part: DASH)
-        vm.headline = f"{top.label} – {fmt_pct(top.effective_weight, 2)} effektiv"
-        vm.headline_detail = (f"Direkt {fmt_pct(top.direct_weight, 2) if top.direct_value else DASH} · ETF {fmt_pct(top.etf_weight, 2) if top.etf_value else DASH}"
-                              f" (Anteil direkt / ETF: {share(top.direct_value)} / {share(top.etf_value)})")
+        vm.headline = T("{0} – {1} effektiv", top.label, fmt_pct(top.effective_weight, 2))
+        vm.headline_detail = (T("Direkt {0} · ETF {1} (Anteil direkt / ETF: {2} / {3})", fmt_pct(top.direct_weight, 2) if top.direct_value else DASH, fmt_pct(top.etf_weight, 2) if top.etf_value else DASH, share(top.direct_value), share(top.etf_value)))
     else:
         vm.headline, vm.headline_detail = DASH, ""
     over5 = sum(1 for c in vm.companies if c.effective_weight > 5.0)
     over10 = sum(1 for c in vm.companies if c.effective_weight > 10.0)
     text, level = holdings_freshness(env)
-    vm.chips = [("Firmen über 5 %", str(over5), ""), ("Firmen über 10 %", str(over10), "warning" if over10 else ""), ("Holdings-Daten", text, level)]
+    vm.chips = [(T("Firmen über 5 %"), str(over5), ""), (T("Firmen über 10 %"), str(over10), "warning" if over10 else ""), (T("Holdings-Daten"), text, level)]
 
 
 def direct_performance(sector_envelope: Any) -> dict[int, float]:
@@ -256,15 +255,15 @@ def _tiles(vm: "EffectiveVM", env: dict, companies: list[CompanyVM]) -> list[Til
     rest = (_num(chk.get("companies_eur")) or 0.0) - listed
     remaining = int(env.get("company_count") or 0) - len(companies)
     if rest > 0.5 and remaining > 0:
-        tiles.append(TileVM("rest", f"Weitere {remaining} Firmen", rest, weight(rest), "#c9d1dc",
-                            f"Weitere {remaining} Firmen\nSumme: {fmt_eur(rest)} ({fmt_pct(weight(rest), 2)})\nJede dieser Firmen liegt unter der kleinsten gezeigten Kachel."))
+        tiles.append(TileVM("rest", T("Weitere {0} Firmen", remaining), rest, weight(rest), "#c9d1dc",
+                            T("Weitere {0} Firmen\nSumme: {1} ({2})\nJede dieser Firmen liegt unter der kleinsten gezeigten Kachel.", remaining, fmt_eur(rest), fmt_pct(weight(rest), 2))))
     other = _num(_d(buckets.get("other")).get("value_eur")) or 0.0
     if other > 0.5:
-        tiles.append(TileVM("other", "Sonstiges", other, weight(other), "#d9dde3", f"Sonstiges (Cash, Derivate, nicht erklärter Rest eines ETF)\n{fmt_eur(other)} ({fmt_pct(weight(other), 2)}); keine Firma."))
+        tiles.append(TileVM("other", T("Sonstiges"), other, weight(other), "#d9dde3", T("Sonstiges (Cash, Derivate, nicht erklärter Rest eines ETF)\n{0} ({1}); keine Firma.", fmt_eur(other), fmt_pct(weight(other), 2))))
     unresolved = _num(_d(buckets.get("ambiguous_unmatched")).get("unresolved_etf_value_eur")) or 0.0
     if unresolved > 0.5:
-        tiles.append(TileVM("unresolved", "ETFs ohne Holdings", unresolved, weight(unresolved), "#e8d5d0",
-                            f"ETFs ohne Holdings-Daten\n{fmt_eur(unresolved)} ({fmt_pct(weight(unresolved), 2)}); nicht auf Firmen aufgelöst."))
+        tiles.append(TileVM("unresolved", T("ETFs ohne Holdings"), unresolved, weight(unresolved), "#e8d5d0",
+                            T("ETFs ohne Holdings-Daten\n{0} ({1}); nicht auf Firmen aufgelöst.", fmt_eur(unresolved), fmt_pct(weight(unresolved), 2))))
     return tiles  # the rounding drift is a reconciliation bucket (negative); it is never a tile
 
 
@@ -272,10 +271,10 @@ def build_effective(envelope: Any, refreshed: Optional[datetime] = None, perform
     vm = EffectiveVM(refreshed=fmt_time(refreshed))
     env = _d(envelope)
     if not env:
-        vm.error = "Keine Daten"
+        vm.error = T("Keine Daten")
         return vm
     if env.get("ok") is False or not isinstance(env.get("top"), list):
-        vm.error = str(env.get("message") or env.get("error") or "Einzelwert-Auswertung nicht verfügbar")
+        vm.error = str(env.get("message") or env.get("error") or T("Einzelwert-Auswertung nicht verfügbar"))
         return vm
     vm.available = True
     etf_info = {str(_d(e).get("symbol")): {"as_of": _d(e).get("as_of"), "source": _d(e).get("source"), "status": _d(e).get("status"), "provider": _d(e).get("provider")}
@@ -306,42 +305,38 @@ def build_effective(envelope: Any, refreshed: Optional[datetime] = None, perform
         applied = status in ("APPLIED", "STALE")
         vm.etf_rows.append([str(e.get("symbol") or DASH), fmt_eur(e.get("value_eur")), STATUS_TEXT.get(status, status or DASH), _day(e.get("as_of")) if e.get("as_of") else DASH,
                             (KIND_TEXT.get(str(e.get("kind")), str(e.get("kind") or DASH)) + (f" · {e.get('provider')}" if e.get("provider") else "")) if applied else DASH,
-                            f"{int(e.get('holdings_count') or 0)} ({int(e.get('equity_count') or 0)} Aktien)" if applied else DASH,
+                            T("{0} ({1} Aktien)", int(e.get('holdings_count') or 0), int(e.get('equity_count') or 0)) if applied else DASH,
                             fmt_pct(e.get("equity_weight_pct"), 1) if applied else DASH]
                            + ([f"{fmt_pct(e.get(f'{k}_weight_pct'), 1)} ({int(e.get(f'{k}_count') or 0)})" for k in ("direct_matched", "etf_only", "ambiguous_unmatched")] if applied else [DASH] * 3)
                            + [(fmt_pct(e.get("other_weight_pct"), 1) + (f" / {fmt_signed(e.get('weights_drift_pct'))}" if e.get("weights_drift_pct") is not None else "")) if applied else DASH])
         vm.etf_levels.append("" if status == "APPLIED" else "warning")
-        tip = [f"{e.get('symbol')}: {e.get('name') or ''}", f"Quelle: {e.get('source') or DASH}", f"Stand: {_day(e.get('as_of')) if e.get('as_of') else DASH}"]
+        tip = [f"{e.get('symbol')}: {e.get('name') or ''}", T("Quelle: {0}", e.get('source') or DASH), T("Stand: {0}", _day(e.get('as_of')) if e.get('as_of') else DASH)]
         if applied:
-            tip.append(f"Summe der veröffentlichten Gewichte: {fmt_pct(e.get('weights_total_pct'), 2)}" + (f" (Rundungsabweichung {fmt_pct(e.get('weights_drift_pct'), 2)} über 100 %: die Gewichte werden nicht skaliert, die Abweichung steht als negativer Block {fmt_eur(e.get('rounding_drift_eur'))})"
+            tip.append(T("Summe der veröffentlichten Gewichte: {0}", fmt_pct(e.get('weights_total_pct'), 2)) + (T(" (Rundungsabweichung {0} über 100 %: die Gewichte werden nicht skaliert, die Abweichung steht als negativer Block {1})", fmt_pct(e.get('weights_drift_pct'), 2), fmt_eur(e.get('rounding_drift_eur')))
                                                                                                           if e.get("weights_drift_pct") is not None else ""))
-            tip.append(f"Direkt gehaltene Firmen: {int(e.get('direct_matched_count') or 0)} ({fmt_pct(e.get('direct_matched_weight_pct'), 2)}); nur über ETFs, eindeutig identifiziert: "
-                       f"{int(e.get('etf_only_count') or 0)} ({fmt_pct(e.get('etf_only_weight_pct'), 2)}); unklar (mehrdeutig oder ohne Kennung): {int(e.get('ambiguous_unmatched_count') or 0)} "
-                       f"({fmt_pct(e.get('ambiguous_unmatched_weight_pct'), 3)})")
-            tip.append(f"Gewicht mit ISIN: {fmt_pct(e.get('isin_weight_pct'), 1)}")
+            tip.append(T("Direkt gehaltene Firmen: {0} ({1}); nur über ETFs, eindeutig identifiziert: {2} ({3}); unklar (mehrdeutig oder ohne Kennung): {4} ({5})", int(e.get('direct_matched_count') or 0), fmt_pct(e.get('direct_matched_weight_pct'), 2), int(e.get('etf_only_count') or 0), fmt_pct(e.get('etf_only_weight_pct'), 2), int(e.get('ambiguous_unmatched_count') or 0), fmt_pct(e.get('ambiguous_unmatched_weight_pct'), 3)))
+            tip.append(T("Gewicht mit ISIN: {0}", fmt_pct(e.get('isin_weight_pct'), 1)))
             if e.get("note"):
                 tip.append(str(e["note"]))
         else:
-            tip.append(f"Nicht aufgelöst: {e.get('detail') or status}")
+            tip.append(T("Nicht aufgelöst: {0}", e.get('detail') or status))
         vm.etf_tips.append("\n".join(tip))
     _headline(vm, env)
     vm.tiles = _tiles(vm, env, _merge_by_key([CompanyVM(**{**c.__dict__, "contributors": list(c.contributors)}) for c in vm.companies]))
     cov, chk = _d(env.get("coverage")), _d(env.get("checks"))
     total = _num(env.get("total_market_value_eur")) or 0.0
     vm.summary = [
-        ("Bewertungsdatum", str(env.get("as_of") or DASH)),
-        ("Investierter Wert", fmt_eur(total)),
-        ("Firmen insgesamt", f"{int(env.get('company_count') or 0)} (direkt {int(env.get('direct_company_count') or 0)}, über ETFs {int(env.get('etf_company_count') or 0)}, beides {int(env.get('overlap_company_count') or 0)})"),
-        (f"Top {int(env.get('top_count') or 0)}", fmt_pct(env.get("top_share_pct"), 1) + " des Werts"),
-        ("ETF-Holdings-Abdeckung", fmt_pct(cov.get("resolved_pct"), 0) + " des ETF-Werts"),
+        (T("Bewertungsdatum"), str(env.get("as_of") or DASH)),
+        (T("Investierter Wert"), fmt_eur(total)),
+        (T("Firmen insgesamt"), T("{0} (direkt {1}, über ETFs {2}, beides {3})", int(env.get('company_count') or 0), int(env.get('direct_company_count') or 0), int(env.get('etf_company_count') or 0), int(env.get('overlap_company_count') or 0))),
+        (f"Top {int(env.get('top_count') or 0)}", fmt_pct(env.get("top_share_pct"), 1) + T(" des Werts")),
+        (T("ETF-Holdings-Abdeckung"), fmt_pct(cov.get("resolved_pct"), 0) + T(" des ETF-Werts")),
         *_bucket_lines(_d(env.get("buckets"))),
-        ("Summen stimmen", "ja" if chk.get("reconciles") else "NEIN" if chk.get("reconciles") is False else DASH),
+        (T("Summen stimmen"), T("ja") if chk.get("reconciles") else T("NEIN") if chk.get("reconciles") is False else DASH),
     ]
     for item in _l(env.get("unvalued")):
-        vm.notes.append(f"{_d(item).get('symbol', DASH)}: ohne EUR-Bewertung, nicht in den Werten enthalten")
+        vm.notes.append(T("{0}: ohne EUR-Bewertung, nicht in den Werten enthalten", _d(item).get('symbol', DASH)))
     for warning in _l(env.get("warnings")):
         vm.notes.append(str(warning))
-    vm.notes.append("Effektive Exposure = direkte Position + Anteil derselben Firma in allen gehaltenen ETFs (Marktwert × Holding-Gewicht laut Anbieter); eine Firma zählt nur einmal. "
-                    "Die Zuordnung läuft über ISIN, eine geprüfte Zuordnung oder exakt Ticker + Börse, nie unscharf. Bei synthetischen ETFs zählt die Index-Zusammensetzung, nicht der Collateral-Korb; ihre veröffentlichten Gewichte werden nicht auf 100 % skaliert, eine Abweichung steht als Rundungsabweichung. "
-                    "Es wird kein Limit angewendet; der Risk Guard ist unverändert.")
+    vm.notes.append(T("Effektive Exposure = direkte Position + Anteil derselben Firma in allen gehaltenen ETFs (Marktwert × Holding-Gewicht laut Anbieter); eine Firma zählt nur einmal. Die Zuordnung läuft über ISIN, eine geprüfte Zuordnung oder exakt Ticker + Börse, nie unscharf. Bei synthetischen ETFs zählt die Index-Zusammensetzung, nicht der Collateral-Korb; ihre veröffentlichten Gewichte werden nicht auf 100 % skaliert, eine Abweichung steht als Rundungsabweichung. Es wird kein Limit angewendet; der Risk Guard ist unverändert."))
     return vm

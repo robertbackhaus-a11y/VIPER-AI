@@ -15,6 +15,7 @@ from typing import Any, Mapping, Optional
 
 from .reason_codes import format_reason_code
 from .watchlist import ActionMessage, WatchRow, sector_text, strategy_text
+from ..i18n import T, Texts, texts
 
 # the strategies that exist and may be chosen: (shown text, backend value); None = no strategy
 STRATEGY_OPTIONS: list[tuple[str, Optional[str]]] = [("Keine", None), ("Swing", "swing"), ("Long-Term", "long_term")]
@@ -26,7 +27,7 @@ OTHER_HINT = "Dieser Strategiewert wird hier nicht bearbeitet."
 PENDING_TEXT = "Geändert"
 PENDING_TIP = "Noch nicht gespeichert: „Änderung übernehmen“ speichert, „Änderung verwerfen“ macht die Änderung rückgängig."
 
-MESSAGE_TEXT = {
+MESSAGE_TEXT = Texts({
     "STRATEGY_SET": "Strategie gespeichert.",
     "STRATEGY_REMOVED": "Strategie entfernt.",
     "UNCHANGED": "Die Strategie war bereits so gesetzt.",
@@ -39,15 +40,15 @@ MESSAGE_TEXT = {
     "INVALID_IDENTIFIER": "Das Wertpapier konnte nicht eindeutig bestimmt werden.",
     "INVALID_STRATEGY": "Ungültige Strategie.",
     "ASSIGNMENT_HISTORY_UNCLEAR": "Die Strategie-Historie dieses Wertpapiers ist nicht eindeutig; es wurde nichts geändert.",
-}
+})
 
 
 def strategy_editable(row: WatchRow) -> tuple[bool, str]:
     """``(editable, hint)``: the strategy cell of a held row, or one holding a value that is not offered, has no editor."""
     if row.held:
-        return False, HELD_HINT
+        return False, T(HELD_HINT)
     if row.strategy_value not in EDITABLE_VALUES:
-        return False, OTHER_HINT
+        return False, T(OTHER_HINT)
     return True, ""
 
 
@@ -87,24 +88,24 @@ def describe_strategy(res_ok: bool, data: Any, fallback_error: str = "") -> Acti
     d = data if isinstance(data, dict) else {}
     result = str(d.get("result") or "")
     if not res_ok or not result:
-        return ActionMessage("blocker", f"Die Strategie wurde nicht gespeichert: {d.get('message') or fallback_error or 'unbekannter Fehler'}", False, result, format_reason_code(d.get("error")).tip if d.get("error") else "")
+        return ActionMessage("blocker", T("Die Strategie wurde nicht gespeichert: {0}", d.get('message') or fallback_error or T("unbekannter Fehler")), False, result, format_reason_code(d.get("error")).tip if d.get("error") else "")
     tip = format_reason_code(result).tip
     text = MESSAGE_TEXT.get(result)
     if result in STRATEGY_SUCCESS:
         lines = [text or ""]
         started, closed = d.get("campaign_started"), d.get("campaign_closed")
         if isinstance(started, dict):
-            lines.append(f"Swing-Kampagne gestartet am {started.get('opened_at')} (Basis {started.get('original_quantity')} Stück).")
+            lines.append(T("Swing-Kampagne gestartet am {0} (Basis {1} Stück).", started.get('opened_at'), started.get('original_quantity')))
         if isinstance(closed, dict):
-            lines.append(f"Swing-Kampagne (seit {str(closed.get('opened_at'))[:10]}) zum {closed.get('closed_at')} abgeschlossen.")
+            lines.append(T("Swing-Kampagne (seit {0}) zum {1} abgeschlossen.", str(closed.get('opened_at'))[:10], closed.get('closed_at')))
         return ActionMessage("info", "\n".join(lines), result != "UNCHANGED", result, tip)
     if result == "ERROR":
-        return ActionMessage("blocker", f"Die Strategie wurde nicht gespeichert: {d.get('message') or 'unbekannter Fehler'}", False, result, tip)
+        return ActionMessage("blocker", T("Die Strategie wurde nicht gespeichert: {0}", d.get('message') or T("unbekannter Fehler")), False, result, tip)
     level = "warning" if result in ("BLOCKED_HELD_POSITION", "BLOCKED_HELD_REQUIRES_STRATEGY", "BLOCKED_ACTIVE_CAMPAIGN", "SWING_CAMPAIGN_REQUIRED",
                                     "CAMPAIGN_INITIALIZATION_REQUIRED", "ASSIGNMENT_HISTORY_UNCLEAR", "INVALID_STRATEGY", "NOT_FOUND", "INVALID_IDENTIFIER") else "blocker"
-    text = text or f"Die Strategie wurde nicht gespeichert ({format_reason_code(result)})."
+    text = text or T("Die Strategie wurde nicht gespeichert ({0}).", format_reason_code(result))
     if d.get("reason"):
-        text += f" Grund: {d.get('reason')}"
+        text += T(" Grund: {0}", d.get('reason'))
     return ActionMessage(level, text, False, result, tip)
 
 
@@ -121,7 +122,7 @@ def strategy_saved(res_ok: bool, data: Any) -> bool:
 NO_SECTOR_LABEL = "Nicht zugeordnet"
 REMOVE_OVERRIDE_LABEL = "Lokale Zuordnung entfernen"
 SECTOR_SUCCESS = {"SECTOR_SET", "SECTOR_OVERRIDE_REMOVED", "UNCHANGED"}
-SECTOR_MESSAGE_TEXT = {
+SECTOR_MESSAGE_TEXT = Texts({
     "SECTOR_SET": "Sektor gespeichert.",
     "SECTOR_OVERRIDE_REMOVED": "Lokale Sektor-Zuordnung entfernt.",
     "UNCHANGED": "Die Sektor-Zuordnung war bereits so gesetzt.",
@@ -131,7 +132,7 @@ SECTOR_MESSAGE_TEXT = {
     "NO_MAP_KEY": "Das Wertpapier hat weder ein Yahoo-Symbol noch ein Symbol und kann nicht in der Sector-Map geführt werden.",
     "SECTOR_MAP_UNAVAILABLE": "Die öffentliche Sector-Map ist nicht lesbar; es wurde nichts geändert.",
     "LOCAL_MAP_INVALID": "Die lokale Sector-Map ist ungültig; es wurde nichts geändert.",
-}
+})
 
 
 def sector_options(row: WatchRow, groups: list[str]) -> list[tuple[str, Optional[str]]]:
@@ -139,9 +140,9 @@ def sector_options(row: WatchRow, groups: list[str]) -> list[tuple[str, Optional
     unassigned row it is the current state, and for a row that has only a public value it is not offered (there is nothing local to remove)."""
     options: list[tuple[str, Optional[str]]] = []
     if row.sector_source == "local":
-        options.append((REMOVE_OVERRIDE_LABEL, None))
+        options.append((T(REMOVE_OVERRIDE_LABEL), None))
     elif row.sector_source == "none":
-        options.append((NO_SECTOR_LABEL, None))
+        options.append((T(NO_SECTOR_LABEL), None))
     options.extend((group, group) for group in groups)
     return options
 
@@ -149,18 +150,18 @@ def sector_options(row: WatchRow, groups: list[str]) -> list[tuple[str, Optional
 def sector_editable(groups: list[str]) -> tuple[bool, str]:
     """A sector can be chosen when the sector map has groups; a held position or an open campaign does not matter (a classification, not a lifecycle state)."""
     if not groups:
-        return False, "Die Sector-Map ist nicht verfügbar; der Sektor kann hier nicht gewählt werden."
+        return False, T("Die Sector-Map ist nicht verfügbar; der Sektor kann hier nicht gewählt werden.")
     return True, ""
 
 
 def sector_tooltip(row: WatchRow, editable_hint: str = "") -> str:
     if row.sector_source == "local":
-        replaced = f" Sie ersetzt den öffentlichen Wert „{row.sector_public}“ der sector_map_v1.json." if row.sector_public and row.sector_public != row.sector_value else " Sie entspricht dem öffentlichen Wert."
-        text = f"Lokale Zuordnung aus sector_map_local.json.{replaced}"
+        replaced = T(" Sie ersetzt den öffentlichen Wert „{0}“ der sector_map_v1.json.", row.sector_public) if row.sector_public and row.sector_public != row.sector_value else T(" Sie entspricht dem öffentlichen Wert.")
+        text = T("Lokale Zuordnung aus sector_map_local.json.{0}", replaced)
     elif row.sector_source == "public":
-        text = "Zuordnung aus der öffentlichen sector_map_v1.json."
+        text = T("Zuordnung aus der öffentlichen sector_map_v1.json.")
     else:
-        text = "Nicht zugeordnet: Der Sector-Guard bewertet dieses Wertpapier nicht (er blockiert nie wegen eines fehlenden Sektors)."
+        text = T("Nicht zugeordnet: Der Sector-Guard bewertet dieses Wertpapier nicht (er blockiert nie wegen eines fehlenden Sektors).")
     return text + (" " + editable_hint if editable_hint else "")
 
 
@@ -179,14 +180,14 @@ def describe_sector(res_ok: bool, data: Any, fallback_error: str = "") -> Action
     d = data if isinstance(data, dict) else {}
     result = str(d.get("result") or "")
     if not res_ok or not result:
-        return ActionMessage("blocker", f"Der Sektor wurde nicht gespeichert: {d.get('message') or fallback_error or 'unbekannter Fehler'}", False, result, format_reason_code(d.get("error")).tip if d.get("error") else "")
+        return ActionMessage("blocker", T("Der Sektor wurde nicht gespeichert: {0}", d.get('message') or fallback_error or T("unbekannter Fehler")), False, result, format_reason_code(d.get("error")).tip if d.get("error") else "")
     tip = format_reason_code(result).tip
     if result in SECTOR_SUCCESS:
         return ActionMessage("info", SECTOR_MESSAGE_TEXT[result], result != "UNCHANGED", result, tip)
     if result == "ERROR":
-        return ActionMessage("blocker", f"Der Sektor wurde nicht gespeichert: {d.get('message') or 'unbekannter Fehler'}", False, result, tip)
+        return ActionMessage("blocker", T("Der Sektor wurde nicht gespeichert: {0}", d.get('message') or T("unbekannter Fehler")), False, result, tip)
     level = "warning" if result in ("INVALID_SECTOR", "NOT_FOUND", "INVALID_IDENTIFIER", "NO_MAP_KEY") else "blocker"
-    return ActionMessage(level, SECTOR_MESSAGE_TEXT.get(result) or f"Der Sektor wurde nicht gespeichert ({format_reason_code(result)}).", False, result, tip)
+    return ActionMessage(level, SECTOR_MESSAGE_TEXT.get(result) or T("Der Sektor wurde nicht gespeichert ({0}).", format_reason_code(result)), False, result, tip)
 
 
 def sector_saved(res_ok: bool, data: Any) -> bool:

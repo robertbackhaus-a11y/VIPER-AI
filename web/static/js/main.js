@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Router of the single page: #/<page>[/<argument>] loads js/<module>.js and calls its render(target, argument).
 
-import { disposeCharts, el, failure, get, loading, portfolioId, post, setPortfolioId } from "./core.js";
+import { disposeCharts, el, failure, get, loading, portfolioId, post, setPortfolioId, T } from "./core.js";
+import { translateTree } from "./i18n.js";
 
 const ROUTES = {
   dashboard: "dashboard",
@@ -43,6 +44,8 @@ const nav = document.getElementById("nav");
 const gear = document.querySelector(".gear:not(.help)");
 const NAV_KEY = "viper.nav.collapsed"; // collapsed navigation: a setting of this browser only (localStorage), nothing on the server
 const narrow = window.matchMedia("(max-width: 820px)");
+translateTree(document.querySelector(".topbar"));
+translateTree(nav);
 
 async function route() {
   const [name = "dashboard", arg = ""] = location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
@@ -65,23 +68,23 @@ async function route() {
 
 // Header status: database and the language model (Ollama, Basalt, OpenAI or Anthropic) as compact chips; the detail of a failure is in the tooltip and on the settings page.
 // A reachable Ollama without the configured model is a warning (choose the model on the settings page), not an outage.
-const chip = (label, ok, tip, level = ok ? "" : "err", text = ok ? "OK" : "Fehler") =>
+const chip = (label, ok, tip, level = ok ? "" : "err", text = ok ? "OK" : T("Fehler")) =>
   el("span", { class: `chip ${level}`, title: tip || null }, el("span", { class: `dot ${level}` }), `${label} ${text}`);
-const ollamaChip = (o, n = o.label || "Ollama") => (o.ok ? chip(n, true, `${o.model} · ${n} ${o.version || ""}`.trim())
-  : o.reachable ? chip(n, false, `${n} ${o.version || ""} läuft, aber das Modell ${o.model} der Einstellungen ist nicht vorhanden – Modell unter Einstellungen wählen`, "warn", "Modell fehlt")
-  : chip(n, false, `${o.error || "nicht erreichbar"} – betrifft nur Chat und Analysen`));
+const ollamaChip = (o, n = o.label || T("Ollama")) => (o.ok ? chip(n, true, `${o.model} · ${n} ${o.version || ""}`.trim())
+  : o.reachable ? chip(n, false, T("{0} {1} läuft, aber das Modell {2} der Einstellungen ist nicht vorhanden – Modell unter Einstellungen wählen", n, o.version || "", o.model), "warn", T("Modell fehlt"))
+  : chip(n, false, T("{0} – betrifft nur Chat und Analysen", o.error || T("nicht erreichbar"))));
 
 async function status() {
   const box = document.getElementById("status");
   try {
     const s = await get("/api/status");
     const db = s.database || {}, ollama = s.ollama || {};
-    const warn = s.warnings && s.warnings.length ? el("span", { style: "color:#91601c", "data-tip": s.warnings.join("\n\n") }, `⚠ ${s.warnings.length} Hinweis${s.warnings.length > 1 ? "e" : ""}`) : "";
-    box.replaceChildren(warn, chip("Datenbank", db.ok, db.ok ? s.db_path : db.message || db.error),
+    const warn = s.warnings && s.warnings.length ? el("span", { style: "color:#91601c", "data-tip": s.warnings.join("\n\n") }, (s.warnings.length > 1 ? T("⚠ {0} Hinweise", s.warnings.length) : T("⚠ 1 Hinweis"))) : "";
+    box.replaceChildren(warn, chip(T("Datenbank"), db.ok, db.ok ? s.db_path : db.message || db.error),
       ollamaChip(ollama),
       el("span", { class: "muted" }, `v${s.version}`));
   } catch (error) {
-    box.replaceChildren(el("span", { class: "chip err" }, el("span", { class: "dot err" }), "Server nicht erreichbar"));
+    box.replaceChildren(el("span", { class: "chip err" }, el("span", { class: "dot err" }), T("Server nicht erreichbar")));
   }
 }
 
@@ -93,7 +96,7 @@ async function depots() {
     const active = (data.portfolios || []).filter((p) => p.active);
     if (!data.available || !active.length) { box.hidden = true; setPortfolioId(""); return; }
     if (portfolioId() && !active.some((p) => String(p.id) === portfolioId())) setPortfolioId(""); // deleted or deactivated: back to the total
-    select.replaceChildren(el("option", { value: "" }, data.total_label || "Gesamt"), ...active.map((p) => el("option", { value: String(p.id) }, p.name)));
+    select.replaceChildren(el("option", { value: "" }, data.total_label || T("Gesamt")), ...active.map((p) => el("option", { value: String(p.id) }, p.name)));
     select.value = portfolioId();
     box.hidden = false;
   } catch (error) {
@@ -114,12 +117,12 @@ window.addEventListener("viper:status", status); // the settings page asks for a
 window.addEventListener("hashchange", route);
 // Stop: the same shutdown as viper-ai stop (POST /api/shutdown). Only this web process ends; scheduled tasks and running data jobs are separate processes.
 document.getElementById("app-stop").addEventListener("click", async (event) => {
-  if (!confirm("VIPER-AI beenden? Geplante Aufgaben und laufende Datenjobs der Windows-Aufgabenplanung laufen weiter.")) return;
+  if (!confirm(T("VIPER-AI beenden? Geplante Aufgaben und laufende Datenjobs der Windows-Aufgabenplanung laufen weiter."))) return;
   const button = event.currentTarget;
-  button.disabled = true; button.textContent = "Stoppt …";
-  try { await post("/api/shutdown"); } catch (error) { button.disabled = false; button.textContent = "Stop"; alert(`Beenden fehlgeschlagen: ${error.message || error}`); return; }
+  button.disabled = true; button.textContent = T("Stoppt …");
+  try { await post("/api/shutdown"); } catch (error) { button.disabled = false; button.textContent = T("Stop"); alert(T("Beenden fehlgeschlagen: {0}", error.message || error)); return; }
   document.body.append(el("div", { class: "app-stopped", role: "status" },
-    el("div", {}, el("strong", {}, "VIPER-AI wurde beendet."), el("p", {}, "Dieses Fenster kann geschlossen werden. Neu starten über das Startmenü (VIPER-AI) oder viper-ai start."))));
+    el("div", {}, el("strong", {}, T("VIPER-AI wurde beendet.")), el("p", {}, T("Dieses Fenster kann geschlossen werden. Neu starten über das Startmenü (VIPER-AI) oder viper-ai start.")))));
 });
 depots().finally(route);
 status();

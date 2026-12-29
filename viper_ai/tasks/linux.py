@@ -26,6 +26,7 @@ from typing import Optional
 
 from .definitions import PREFIX, TaskDefinition
 from .status import TaskInfo, definition_triggers
+from ..shared.i18n import T
 
 LOG = logging.getLogger(__name__)  # without a configured handler: stderr, i.e. the console or web.log
 
@@ -92,7 +93,7 @@ class SystemdBackend:
         code, out, err = self.runner.run(["systemctl", "--user", *args], 60.0)
         if check and code != 0:
             LOG.warning("systemctl --user %s: exit code %s: %s", " ".join(args), code, err.strip() or "no message")  # raw output to the log only
-            raise RuntimeError(f"systemd hat den Befehl abgelehnt (systemctl --user {args[0]}, Code {code}; Details im Log)")
+            raise RuntimeError(T("systemd hat den Befehl abgelehnt (systemctl --user {0}, Code {1}; Details im Log)", args[0], code))
         return out
 
     def files(self, name: str, task: TaskDefinition, command) -> dict[Path, str]:
@@ -106,10 +107,10 @@ class SystemdBackend:
                 have = path.read_text(encoding="utf-8")
                 found = True
             except FileNotFoundError:
-                differences.append(f"{path.name} fehlt")
+                differences.append(T("{0} fehlt", path.name))
                 continue
             if have != text:
-                differences.append(f"{path.name} geändert")
+                differences.append(T("{0} geändert", path.name))
         return found, differences
 
     def query(self, tasks) -> dict[str, TaskInfo]:
@@ -130,7 +131,7 @@ class SystemdBackend:
                 status = props.get("ExecMainStatus", "")
                 info.last_result = int(status) if status.isdigit() and info.last_run else None
                 if enabled != task.enabled:
-                    differences.append("Aktiviert")
+                    differences.append(T("Aktiviert"))
             info.drift = differences
             infos[name] = info
         return infos
@@ -145,10 +146,10 @@ class SystemdBackend:
 
     def deploy(self, name: str, task: TaskDefinition, command, current: Optional[TaskInfo], dry_run: bool = False) -> str:
         if current is not None and current.found and not current.drift:
-            return "unverändert"
-        action = "aktualisiert" if current is not None and current.found else "angelegt"
+            return T("unverändert")
+        action = T("aktualisiert") if current is not None and current.found else T("angelegt")
         if dry_run:
-            return action + " (Probelauf)"
+            return action + T(" (Probelauf)")
         changed = False
         self.directory.mkdir(parents=True, exist_ok=True)
         for path, text in self.files(name, task, command).items():
@@ -157,7 +158,7 @@ class SystemdBackend:
             except FileNotFoundError:
                 have = None
             if have is not None and not have.startswith(MARKER):
-                raise RuntimeError(f"{path} gehört nicht VIPER-AI (keine Markierung); nicht überschrieben")
+                raise RuntimeError(T("{0} gehört nicht VIPER-AI (keine Markierung); nicht überschrieben", path))
             if have != text:
                 path.write_text(text, encoding="utf-8")
                 changed = True
@@ -176,18 +177,18 @@ class SystemdBackend:
         paths = [self.directory / f"{unit}.timer", self.directory / f"{unit}.service"]
         present = [p for p in paths if p.is_file()]
         if not present:
-            return "nicht vorhanden"
+            return T("nicht vorhanden")
         for path in present:
             if not path.read_text(encoding="utf-8").startswith(MARKER):
-                raise RuntimeError(f"{path} gehört nicht VIPER-AI (keine Markierung); nicht gelöscht")
+                raise RuntimeError(T("{0} gehört nicht VIPER-AI (keine Markierung); nicht gelöscht", path))
         if dry_run:
-            return "gelöscht (Probelauf)"
+            return T("gelöscht (Probelauf)")
         self._systemctl("disable", "--now", f"{unit}.timer", check=False)
         self._systemctl("disable", f"{unit}.service", check=False)
         for path in present:
             path.unlink()
         self._systemctl("daemon-reload")
-        return "gelöscht"
+        return T("gelöscht")
 
     def run(self, name: str) -> None:
         self._systemctl("start", "--no-block", f"{unit_name(name)}.service")

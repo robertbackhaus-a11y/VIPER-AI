@@ -4,7 +4,7 @@ VIPER-AI is a local tool for managing and analysing private securities portfolio
 
 This guide describes every menu item: purpose, screen, operation, metrics, interpretation, examples, interplay and troubleshooting. It can be read without knowing the program code. All screenshots show fictional demo data (depots "Vorsorge" (retirement) and "Wachstum" (growth), invented securities with placeholder ISINs `XA…`).
 
-The user interface is in German. This guide quotes each German label in **bold** and gives its meaning, for example **Neu berechnen** (recalculate).
+The user interface is German by default and can be switched to English under Settings → **Sprache / Language** (see [Settings](settings.md)). This guide quotes each German label in **bold** and gives its meaning, for example **Neu berechnen** (recalculate); with the English interface the screen shows that meaning as the label.
 
 ## Contents
 

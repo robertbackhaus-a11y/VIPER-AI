@@ -19,6 +19,7 @@ import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, Optional
+from ..shared.i18n import T
 
 DAYS = ("daily", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -71,23 +72,23 @@ def key_of(name: str) -> str:
     for key in BUILTIN_BY_KEY:
         if key.lower() == text.lower():
             return key
-    raise KeyError(f"keine VIPER-Aufgabe: {name!r} (erlaubt: {', '.join(BUILTIN_BY_KEY)})")
+    raise KeyError(T("keine VIPER-Aufgabe: {0} (erlaubt: {1})", f"{name!r}", ', '.join(BUILTIN_BY_KEY)))
 
 
 def check_times(times: Iterable[str]) -> tuple[str, ...]:
     out = tuple(sorted({t.strip() for t in times if t.strip()}))
     if not out:
-        raise ValueError("mindestens eine Uhrzeit HH:MM")
+        raise ValueError(T("mindestens eine Uhrzeit HH:MM"))
     for t in out:
         if not _TIME.match(t):
-            raise ValueError(f"Uhrzeit {t!r}: erwartet HH:MM")
+            raise ValueError(T("Uhrzeit {0}: erwartet HH:MM", f"{t!r}"))
     return out
 
 
 def check_day(day: str) -> str:
     value = day.strip().lower()
     if value not in DAYS:
-        raise ValueError(f"Tag {day!r}: erwartet {', '.join(DAYS)}")
+        raise ValueError(T("Tag {0}: erwartet {1}", f"{day!r}", ', '.join(DAYS)))
     return value
 
 
@@ -106,7 +107,7 @@ class TaskStore:
             return cls(Path(path))
         tasks = raw.get("tasks") if isinstance(raw, dict) else None
         if not isinstance(tasks, dict):
-            raise ValueError(f"{path}: erwartet {{\"tasks\": {{...}}}}")
+            raise ValueError(T("{0}: erwartet {\"tasks\": {...}}", path))
         return cls(Path(path), {k: dict(v) for k, v in tasks.items() if k in BUILTIN_BY_KEY and isinstance(v, dict)})
 
     def save(self) -> None:
@@ -137,7 +138,7 @@ class TaskStore:
 
     def edit(self, key: str, times: Optional[Iterable[str]] = None, day: Optional[str] = None, enabled: Optional[bool] = None) -> TaskDefinition:
         if self.definition(key) is None:
-            raise KeyError(f"{PREFIX}{key} ist gelöscht (viper-ai tasks restore {key})")
+            raise KeyError(T("{0}{1} ist gelöscht (viper-ai tasks restore {2})", PREFIX, key, key))
         change = self.changes.setdefault(key, {})
         if times is not None:
             change["times"] = list(check_times(times))
@@ -168,5 +169,5 @@ class TaskStore:
 def schedule_text(task: TaskDefinition) -> str:
     """``täglich 17:15``, ``So 10:00``, ``täglich 08:15, 17:45`` (+ ``bei Anmeldung``)."""
     short = {"monday": "Mo", "tuesday": "Di", "wednesday": "Mi", "thursday": "Do", "friday": "Fr", "saturday": "Sa", "sunday": "So"}
-    text = ("täglich " if task.day == "daily" else short[task.day] + " ") + ", ".join(task.times)
-    return text + (" + bei Anmeldung" if task.at_login else "")
+    text = (T("täglich ") if task.day == "daily" else short[task.day] + " ") + ", ".join(task.times)
+    return text + (T(" + bei Anmeldung") if task.at_login else "")

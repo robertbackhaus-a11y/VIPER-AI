@@ -100,6 +100,8 @@ build_py = "viper_ai._build.CleanBuildPy"
 [tool.setuptools.package-data]
 # versioned universe files only; *_local.json and their backups are private runtime data
 "viper_ai.app" = ["universe/*_v1.json"]
+# the English texts of the user interface (viper_ai.shared.i18n)
+"viper_ai.shared" = ["en.json"]
 "viper_ai.web" = ["static/*", "static/js/*", "static/vendor/*"]
 # the user handbook (Markdown and screenshots), served by the web front end under /handbook
 "viper_ai.handbook" = ["de/*.md", "en/*.md", "images/*.png"]

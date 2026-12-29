@@ -32,6 +32,7 @@ import portfolio_risk_profile
 import portfolio_scope
 import trading_analytics
 from strategy_config import DataQualityConfig, FXConfig
+from engine_i18n import T
 
 __all__ = [
     "PHASE_PRESETS",
@@ -64,7 +65,7 @@ def phase_window(start: str, end: str) -> dict[str, str]:
     date.fromisoformat(first)
     date.fromisoformat(last)
     if last < first:
-        raise ValueError(f"Zeitraum endet vor seinem Anfang: {first} .. {last}")
+        raise ValueError(T("Zeitraum endet vor seinem Anfang: {0} .. {1}", first, last))
     return {"start": first, "end": last}
 
 
@@ -161,15 +162,15 @@ def actual_development(conn: sqlite3.Connection, start: str, end: str, *, portfo
     points = [p for p in (history.get("points") or []) if window["start"] <= p["date"] <= window["end"]]
     valued = [p for p in points if p["market_value_eur"] is not None]
     result = portfolio_history.performance(points, window["start"], window["end"]) if points else {
-        "available": False, "reason": "keine Transaktionen im Zeitraum"}
+        "available": False, "reason": T("keine Transaktionen im Zeitraum")}
     gaps = sorted({symbol for p in points for symbol in p.get("missing", ())})
     fx_gaps = sorted({symbol for p in points for symbol in p.get("fx_missing", ())})
     first_valued = history.get("first_valued_date")
     drawdown = portfolio_risk_profile.max_drawdown(portfolio_risk_profile.return_index(points, days), None) if points else {
-        "available": False, "reason": "keine Tage im Zeitraum"}
+        "available": False, "reason": T("keine Tage im Zeitraum")}
     return {
         "view": "actual_development",
-        "view_label": "Tatsächliche historische Depotentwicklung",
+        "view_label": T("Tatsächliche historische Depotentwicklung"),
         "start": window["start"], "end": window["end"],
         "portfolio": portfolio_scope.label(conn, portfolio_id),
         "days": len(points), "valued_days": len(valued),
@@ -183,7 +184,7 @@ def actual_development(conn: sqlite3.Connection, start: str, end: str, *, portfo
         "missing_prices": gaps, "missing_fx": fx_gaps,
         "unvalued_days": history.get("unvalued_days") or {},
         "reconstructable": "yes" if result.get("available") else "no",
-        "reason": result.get("reason") or (f"Depotwert erst ab {first_valued} rekonstruierbar" if first_valued and first_valued > window["start"] else None),
+        "reason": result.get("reason") or (T("Depotwert erst ab {0} rekonstruierbar", first_valued) if first_valued and first_valued > window["start"] else None),
     }
 
 
@@ -238,7 +239,7 @@ def hypothetical_on_current_holdings(conn: sqlite3.Connection, start: str, end: 
             "hypothetical_value_today_eur": None if today is None or eur is None else round(today * (1.0 + eur / 100.0), 2),
             "hypothetical_change_eur": None if today is None or eur is None else round(today * (eur / 100.0), 2),
             "gap": (None if bars and not partial else
-                    f"Kurse erst ab {first_date}: nur Teilfenster, nicht verwendet" if partial else "keine gespeicherten Kurse im Zeitraum"),
+                    T("Kurse erst ab {0}: nur Teilfenster, nicht verwendet", first_date) if partial else T("keine gespeicherten Kurse im Zeitraum")),
         })
     usable = [r for r in rows if r["return_eur_pct"] is not None]
     today_total = sum(r["market_value_today_eur"] or 0.0 for r in usable)
@@ -246,7 +247,7 @@ def hypothetical_on_current_holdings(conn: sqlite3.Connection, start: str, end: 
     hypothetical_total = sum(r["hypothetical_value_today_eur"] or 0.0 for r in usable)
     return {
         "view": "hypothetical_on_current_holdings",
-        "view_label": "Hypothetische Anwendung historischer Renditen auf heutige Bestände",
+        "view_label": T("Hypothetische Anwendung historischer Renditen auf heutige Bestände"),
         "start": window["start"], "end": window["end"],
         "portfolio": portfolio_scope.label(conn, portfolio_id),
         "positions": rows,
@@ -256,7 +257,7 @@ def hypothetical_on_current_holdings(conn: sqlite3.Connection, start: str, end: 
         "hypothetical_value_today_eur": round(hypothetical_total, 2) if usable else None,
         "hypothetical_change_eur": round(hypothetical_total - today_total, 2) if usable else None,
         "hypothetical_change_pct": round((hypothetical_total / today_total - 1.0) * 100.0, 4) if today_total else None,
-        "note": "Gegenfaktisch: die Renditen des Zeitraums werden auf die heutigen Stückzahlen angewendet; die heutigen Bestände existierten damals nicht.",
+        "note": T("Gegenfaktisch: die Renditen des Zeitraums werden auf die heutigen Stückzahlen angewendet; die heutigen Bestände existierten damals nicht."),
     }
 
 
@@ -279,7 +280,7 @@ def stress_phases(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, 
         covered = coverage["covered_positions"]
         total = len(coverage["positions"])
         out.append({
-            "key": phase.get("key"), "label": phase.get("label") or f"{window['start']} – {window['end']}",
+            "key": phase.get("key"), "label": T(phase.get("label")) if phase.get("label") else f"{window['start']} – {window['end']}",
             "start": window["start"], "end": window["end"],
             "reconstructable": "yes" if covered and covered == total else ("partial" if covered else "no"),
             "coverage": coverage,
@@ -287,5 +288,5 @@ def stress_phases(conn: sqlite3.Connection, portfolio_id: Optional[int] = None, 
             "hypothetical_on_current_holdings": hypothetical,
         })
     return {"base_currency": portfolio_history.BASE, "phases": out,
-            "views": {"actual_development": "(a) tatsächliche historische Depotentwicklung aus Transaktionen und gespeicherten Kursen",
-                      "hypothetical_on_current_holdings": "(b) hypothetische Anwendung der historischen Renditen auf die heutigen Bestände"}}
+            "views": {"actual_development": T("(a) tatsächliche historische Depotentwicklung aus Transaktionen und gespeicherten Kursen"),
+                      "hypothetical_on_current_holdings": T("(b) hypothetische Anwendung der historischen Renditen auf die heutigen Bestände")}}

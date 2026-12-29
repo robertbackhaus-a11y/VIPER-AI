@@ -9,11 +9,19 @@ Die Seite **Einstellungen und Diagnose** (Zahnrad oben rechts) zeigt, womit VIPE
 ![Einstellungen](../images/settings.png)
 
 1. **Diagnose**: Datenbank und Status, Log-Ordner, Task-Definitionen, Einstellungsdatei, Engine-Ordner, Ollama-URL, Modell, Erreichbarkeit, Version
-2. **Einstellungen**: KI-Anbieter (Ollama, Basalt, OpenAI, Anthropic), URL und Modell je Anbieter (Auswahl aus den Modellen des aktiven Anbieters), Datenbank, Aktualisierung (Sekunden), Thinking im Chat
+2. **Einstellungen**: Sprache (Deutsch oder English), KI-Anbieter (Ollama, Basalt, OpenAI, Anthropic), URL und Modell je Anbieter (Auswahl aus den Modellen des aktiven Anbieters), Datenbank, Aktualisierung (Sekunden), Thinking im Chat
 3. **Depots**: Name, Transaktionen, Positionen, Status; Umbenennen, Deaktivieren/Aktivieren, Löschen; neues Depot anlegen
 4. **Tool-Klassifikation**: welche Werkzeuge lesend sind und welche Aktionen die Oberfläche ausführen darf
 
 ## Schritt für Schritt
+
+### Sprache wählen
+
+1. Unter **Sprache / Language** Deutsch oder English wählen.
+2. **Speichern.** Die Seite lädt neu und zeigt Menüs, Tabellen, Meldungen, Zahlen und Datumsangaben in der gewählten Sprache (Deutsch: 1.234,56 € und 29.12.2026, English: 1,234.56 € and 29 Dec 2026). Das Handbuch öffnet sich in derselben Sprache.
+3. Chat und Intelligence antworten in der gewählten Sprache. Gespeicherte Analysen und Chatverläufe bleiben in der Sprache, in der sie entstanden sind.
+
+Eingaben folgen der Sprache: Deutsch mit Dezimalkomma (ein Punkt wird ebenfalls angenommen), English mit Dezimalpunkt und optionalem Tausender-Komma. Importdateien behalten ihr eigenes, je Spalte gewähltes Zahlenformat. Die Kommandozeile, die Logs der geplanten Aufgaben und der MCP-Server für externe Clients bleiben deutsch.
 
 ### Ollama-Modell wählen
 

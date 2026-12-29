@@ -40,6 +40,7 @@ import depot_strategy
 import effective_exposure
 import portfolio_construction
 import portfolio_scope
+from engine_i18n import T
 
 SIMULATION = True  # a scenario changes nothing that is stored
 MAX_SCENARIOS = 12
@@ -71,13 +72,13 @@ def _checked(value: Any, what: str) -> Optional[float]:
     if number is None:
         return None
     if not MIN_PCT <= number <= MAX_PCT:
-        raise ValueError(f"{what}: {number} % liegt außerhalb von {MIN_PCT:g} bis {MAX_PCT:g} %")
+        raise ValueError(T("{0}: {1} % liegt außerhalb von {2} bis {3} %", what, number, f"{MIN_PCT:g}", f"{MAX_PCT:g}"))
     return number
 
 
 def normalize_shock(scenario: Mapping[str, Any]) -> dict[str, Any]:
     """Clean one user scenario: percentages as floats in ``MIN_PCT..MAX_PCT``, mappings keyed by upper-case label/symbol/currency."""
-    out: dict[str, Any] = {"name": str(scenario.get("name") or "Szenario")[:80]}
+    out: dict[str, Any] = {"name": T(str(scenario.get("name") or "Szenario"))[:80]}
     market = _checked(scenario.get("market_pct"), "Gesamtmarkt")
     if market is not None:
         out["market_pct"] = market
@@ -110,7 +111,7 @@ def _lookthrough(conn: sqlite3.Connection, *, as_of: Optional[str], universe_dir
         exposure = effective_exposure.build_effective_exposure(conn, as_of=as_of, universe_dir=universe_dir,
                                                                context=context, with_companies=True)
     except Exception as exc:  # noqa: BLE001 - the scenario still runs, the ETFs stay blocks, and the result says why
-        return {}, [f"LOOKTHROUGH_UNAVAILABLE: {type(exc).__name__}: {exc}; ETFs bleiben ein Block"]
+        return {}, [T("LOOKTHROUGH_UNAVAILABLE: {0}: {1}; ETFs bleiben ein Block", type(exc).__name__, exc)]
     warnings = [str(w) for w in exposure.get("warnings") or [] if str(w).startswith("HOLDINGS_")]
     symbols = {int(r[0]): str(r[1] or "").upper() for r in conn.execute("SELECT id, symbol FROM security")}
     out: dict[int, dict[str, Any]] = {}
@@ -276,7 +277,7 @@ def run_scenario(conn: sqlite3.Connection, scenario: Mapping[str, Any], *, portf
         shocked = shock_context(context, scenario, sector_of=sector_of, lookthrough=lookthrough)
         # the existing scenario logic evaluates the shocked state and diffs the findings against the base
         evaluated = portfolio_construction.build_scenario(conn, [], as_of=as_of, config=cfg, base=base,
-                                                          context=shocked, name=str(scenario.get("name") or "Szenario"),
+                                                          context=shocked, name=str(scenario.get("name") or T("Szenario")),
                                                           universe_dir=universe_dir)
         composition = evaluated["composition"]
         base_total = _num(base.get("totals", {}).get("invested_value_eur")) or 0.0
@@ -284,17 +285,17 @@ def run_scenario(conn: sqlite3.Connection, scenario: Mapping[str, Any], *, portf
         currency_of = {int(e.security_id): str(getattr(e, "market_price_currency", "") or "").upper() for e in shocked.exposures}
         etf_ids = {int(r["security_id"]) for r in base.get("holdings", []) or []
                    if str(r.get("asset_type") or "").lower() == "etf" and r.get("security_id") is not None}
-        method_of = {sid: ("Look-through" if lookthrough.get(sid, {}).get("constituents") else "ETF als Block") for sid in etf_ids}
-        blocks = sorted(str(r.get("symbol")) for r in base.get("holdings", []) or [] if method_of.get(int(r.get("security_id") or -1)) == "ETF als Block")
+        method_of = {sid: (T("Look-through") if lookthrough.get(sid, {}).get("constituents") else T("ETF als Block")) for sid in etf_ids}
+        blocks = sorted(str(r.get("symbol")) for r in base.get("holdings", []) or [] if method_of.get(int(r.get("security_id") or -1)) == T("ETF als Block"))
         if blocks:
-            warnings.append("ETF ohne Look-through-Daten, als Block geschockt: " + ", ".join(blocks))
+            warnings.append(T("ETF ohne Look-through-Daten, als Block geschockt: ") + ", ".join(blocks))
         positions = _positions(base, composition, currency_of, method_of)
         change = scenario_total - base_total
         return {
             "simulation": SIMULATION, "name": scenario.get("name"), "shocks": scenario,
             "scope": {"portfolio_id": resolved, "label": portfolio_scope.label(conn, resolved)},
             "as_of": str(context.evaluation_as_of)[:10],
-            "value_basis": "investierter Marktwert ohne Cash",
+            "value_basis": T("investierter Marktwert ohne Cash"),
             "base": {"total_market_value_eur": base_total, "positions": len(base.get("holdings", []) or [])},
             "scenario": {"total_market_value_eur": scenario_total, "positions": len(composition.get("holdings", []) or [])},
             "value_change_eur": change, "value_change_pct": (change / base_total * 100.0 if base_total else None),
@@ -324,7 +325,7 @@ def stress_scenarios(conn: sqlite3.Connection, scenarios: Sequence[Mapping[str, 
                      config: Optional[Any] = None, universe_dir: Optional[Any] = None) -> dict[str, Any]:
     """Several scenarios side by side, in the given order.  No ranking, no persistence."""
     if len(scenarios) > MAX_SCENARIOS:
-        raise ValueError(f"höchstens {MAX_SCENARIOS} Szenarien")
+        raise ValueError(T("höchstens {0} Szenarien", MAX_SCENARIOS))
     resolved = portfolio_scope.parse_portfolio_id(portfolio_id)
     results = [run_scenario(conn, s, portfolio_id=resolved, as_of=as_of, config=config, universe_dir=universe_dir)
                for s in scenarios]
@@ -339,7 +340,7 @@ def preset_scenarios(conn: Optional[sqlite3.Connection] = None, names: Optional[
     keys = list(names) if names else list(PRESETS)
     unknown = [key for key in keys if key not in PRESETS]
     if unknown:
-        raise ValueError(f"unbekannte Szenarien: {', '.join(unknown)} (vorhanden: {', '.join(PRESETS)})")
+        raise ValueError(T("unbekannte Szenarien: {0} (vorhanden: {1})", ', '.join(unknown), ', '.join(PRESETS)))
     return [dict(PRESETS[key], key=key) for key in keys]
 
 

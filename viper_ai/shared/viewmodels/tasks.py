@@ -20,8 +20,9 @@ from typing import Any, Mapping, Optional
 from ..services import task_model as tm
 from ...tasks.status import TaskInfo, result_text, rhythm_text, trigger_line
 from .portfolio import DASH, fmt_time
+from ..i18n import T, stamp, Texts, texts
 
-STATE_TEXT = {"ready": "bereit", "running": "läuft", "disabled": "deaktiviert", "queued": "wartet", "unknown": "unbekannt"}
+STATE_TEXT = Texts({"ready": "bereit", "running": "läuft", "disabled": "deaktiviert", "queued": "wartet", "unknown": "unbekannt"})
 MAX_DURATION_HOURS = 6.0  # a log written more than this long after the start belongs to something else
 SUCCESS_GAP_MINUTES = 5.0  # the last success is "the last run" when they are this close
 
@@ -52,11 +53,11 @@ class TaskRowVM:
 
 def _short(value: Optional[datetime]) -> str:
     """``14.10. 10:55`` -- the table cells of this page are compact; the tooltip has the full time with year and seconds."""
-    return value.strftime("%d.%m. %H:%M") if value else DASH
+    return stamp(value, year=False) if value else DASH
 
 
 def _long(value: Optional[datetime]) -> str:
-    return value.strftime("%d.%m.%Y %H:%M") if value else DASH
+    return stamp(value) if value else DASH
 
 
 def _iso_duration(text: str) -> str:
@@ -69,7 +70,7 @@ def _iso_duration(text: str) -> str:
     def unit(n: int, one: str, many: str) -> str:
         return f"{n} {one if n == 1 else many}"
 
-    parts = ([unit(total_h, "Stunde", "Stunden")] if total_h else []) + ([unit(minutes, "Minute", "Minuten")] if minutes else []) + ([unit(seconds, "Sekunde", "Sekunden")] if seconds else [])
+    parts = ([unit(total_h, T("Stunde"), T("Stunden"))] if total_h else []) + ([unit(minutes, T("Minute"), T("Minuten"))] if minutes else []) + ([unit(seconds, T("Sekunde"), T("Sekunden"))] if seconds else [])
     return " ".join(parts) or DASH
 
 
@@ -90,7 +91,7 @@ def duration_text(task: TaskInfo, now: datetime) -> str:
     if task.last_run is None:
         return DASH
     if task.running:
-        return "läuft seit " + _span(max(0.0, (now - task.last_run).total_seconds()))
+        return T("läuft seit ") + _span(max(0.0, (now - task.last_run).total_seconds()))
     if task.log_modified is None or task.log_modified < task.last_run:
         return DASH
     seconds = (task.log_modified - task.last_run).total_seconds()
@@ -106,7 +107,7 @@ def last_success(task: TaskInfo, fresh: Optional[tm.Freshness]) -> Optional[date
 
 def _error_text(task: TaskInfo) -> str:
     if task.last_result not in (None, *tm.NO_ERROR_RESULTS):
-        return f"Ergebnis des Schedulers {result_text(task.last_result)} beim Lauf vom {fmt_time(task.last_run)}"
+        return T("Ergebnis des Schedulers {0} beim Lauf vom {1}", result_text(task.last_result), fmt_time(task.last_run))
     return ""
 
 
@@ -121,29 +122,28 @@ def build_task_rows(tasks: list[TaskInfo], freshness: Optional[Mapping[str, Any]
     rows: list[TaskRowVM] = []
     for task in tasks:
         spec = tm.SPECS.get(task.name)
-        title = spec.title if spec else task.name
+        title = T(spec.title) if spec else task.name
         if not task.found:
-            rows.append(TaskRowVM(task.name, "nicht deployt", DASH, DASH, DASH, False, "Task ist nicht deployt", "blocker", title,
-                                  details=f"{task.name}: im Scheduler des Betriebssystems nicht vorhanden; „Deployen“ legt ihn nach der VIPER-Definition an.",
-                                  status_line="nicht deployt"))
+            rows.append(TaskRowVM(task.name, T("nicht deployt"), DASH, DASH, DASH, False, T("Task ist nicht deployt"), "blocker", title,
+                                  details=T("{0}: im Scheduler des Betriebssystems nicht vorhanden; „Deployen“ legt ihn nach der VIPER-Definition an.", task.name),
+                                  status_line=T("nicht deployt")))
             continue
         fresh = stands.get(spec.produces) if spec else None
-        state = STATE_TEXT.get(task.state.lower(), task.state or "unbekannt")
+        state = STATE_TEXT.get(task.state.lower(), task.state or T("unbekannt"))
         level = "warning" if task.last_result not in (None, *tm.NO_ERROR_RESULTS) else ""
-        run_hint = "Task läuft bereits" if task.running else "Task ist deaktiviert" if task.disabled else "Aktion: startet den deployten Task über den Scheduler"
+        run_hint = T("Task läuft bereits") if task.running else T("Task ist deaktiviert") if task.disabled else T("Aktion: startet den deployten Task über den Scheduler")
         dep_lines: list[str] = []
         warnings: list[str] = []
         for need in spec.needs if spec else ():
             dep_level, text = tm.dependency_state(need, stands, results)
             marker = {"ok": "✓", "warning": "⚠", "blocker": "✗", "info": "ℹ"}[dep_level]
-            dep_lines.append(f"{marker} {'benötigt' if need.kind == tm.HARD else 'optional'}: {tm.SOURCE_TEXT.get(need.source, need.source)} "
+            dep_lines.append(f"{marker} {T("benötigt") if need.kind == tm.HARD else T("optional")}: {tm.SOURCE_TEXT.get(need.source, need.source)} "
                              f"(Task {need.task.replace('Trading-', '')}) – {text}")
             if dep_level != "ok":
-                warnings.append(f"{'Vorläufer' if need.kind == tm.HARD else 'Optionaler Vorläufer'}: {text}")
+                warnings.append(f"{T("Vorläufer") if need.kind == tm.HARD else T("Optionaler Vorläufer")}: {text}")
         if task.silent is False:  # the task still starts a console program: a window opens on every run
             level = level or "warning"
-            warnings_exec = ("Der Task öffnet bei jedem Lauf ein Konsolenfenster (Aktion: " + ntpath.basename(task.action_execute) + "); "
-                             "„Deployen“ stellt ihn auf pythonw.exe um.")
+            warnings_exec = (T("Der Task öffnet bei jedem Lauf ein Konsolenfenster (Aktion: ") + ntpath.basename(task.action_execute) + T("); „Deployen“ stellt ihn auf pythonw.exe um."))
         else:
             warnings_exec = ""
         data_level = "" if fresh is None or fresh.level in (tm.OK, tm.UNKNOWN) else "warning" if fresh.level == tm.AGING else "blocker"
@@ -153,39 +153,39 @@ def build_task_rows(tasks: list[TaskInfo], freshness: Optional[Mapping[str, Any]
         success = last_success(task, fresh)
         success_text = _short(success)
         if task.last_run and task.last_result not in (None, 267009, 267011) and (success is None or (task.last_run - success).total_seconds() > SUCCESS_GAP_MINUTES * 60):
-            success_text += f" (Lauf {_short(task.last_run)}: {result_text(task.last_result)})"
+            success_text += T(" (Lauf {0}: {1})", _short(task.last_run), result_text(task.last_result))
         stand_text = fresh.as_of if fresh is not None else DASH
         if fresh is not None and fresh.level in (tm.AGING, tm.STALE):
             stand_text += f" – {tm.LEVEL_TEXT[fresh.level]}"
         elif fresh is not None and fresh.level == tm.UNKNOWN and stand_text == DASH:
-            stand_text = "unbekannt"
-        status_line = (f"{state} · Lauf {_short(task.last_run) if task.last_run else 'nie'}" + (f" · {result_text(task.last_result)}" if task.last_result is not None else "")
-                  + (" · Log-Hinweis" if task.log_hint else ""))
+            stand_text = T("unbekannt")
+        status_line = (T("{0} · Lauf {1}", state, _short(task.last_run) if task.last_run else 'nie') + (f" · {result_text(task.last_result)}" if task.last_result is not None else "")
+                  + (T(" · Log-Hinweis") if task.log_hint else ""))
         log_path = ntpath.join(logs_dir, task.log_file) if logs_dir and task.log_file else task.log_file
-        error = _error_text(task) or (f"Hinweis aus dem Log-Ende: {task.log_hint}" if task.log_hint else "")
+        error = _error_text(task) or (T("Hinweis aus dem Log-Ende: {0}", task.log_hint) if task.log_hint else "")
         kb = f"{task.log_size / 1024:,.0f}".replace(",", ".") if task.log_size is not None else ""
-        log_size = f" ({kb} KB, zuletzt geschrieben {fmt_time(task.log_modified)})" if task.log_modified and task.log_size is not None else ""
+        log_size = T(" ({0} KB, zuletzt geschrieben {1})", kb, fmt_time(task.log_modified)) if task.log_modified and task.log_size is not None else ""
         details = "\n".join(filter(None, [
             f"{task.name} ({title})",
-            f"Weicht von der VIPER-Definition ab: {drift} (der nächste Deploy stellt die VIPER-Definition wieder her)" if drift else "",
-            f"Rhythmus: {rhythm_text(task.triggers)}" if task.triggers else "Rhythmus: unbekannt (Auslöser nicht gelesen)",
-            "Auslöser: " + "; ".join(trigger_line(t) for t in task.triggers) if task.triggers else "",
-            "Nachholen verpasster Läufe (StartWhenAvailable): " + ("Ja" if task.start_when_available else "Nein" if task.start_when_available is False else "unbekannt"),
-            "Keine zweite Instanz (IgnoreNew): " + ("Ja – ein neuer Start wird ignoriert, solange der Task läuft" if task.multiple_instances == "IgnoreNew"
-                                                    else f"Nein (Mehrfachinstanzen: {task.multiple_instances})" if task.multiple_instances else "unbekannt"),
-            ("Ausführung: unsichtbar (pythonw.exe, ohne Konsolenfenster)" if task.silent else f"Ausführung: {warnings_exec}" if task.silent is False else ""),
-            f"Zeitlimit: {_iso_duration(task.time_limit)}" if task.time_limit else "",
-            f"Verpasste Läufe: {task.missed_runs}" if task.missed_runs is not None else "",
-            "Aktiviert: " + ("Nein" if task.disabled else "Ja"),
-            "Abhängigkeiten (technisch, aus dem Code der Skripte; kein Task startet einen anderen):" if spec else "",
-            *(["  " + line for line in dep_lines] if dep_lines else (["  keine – eigenständig"] if spec else [])),
-            f"Genutzt von: {spec.reads_by}" if spec and spec.reads_by else "",
-            f"Hinweis: {spec.note}" if spec and spec.note else "",
-            f"Datenstand: {fresh.detail}" if fresh is not None and fresh.detail else "",
-            f"Letzter Lauf: {fmt_time(task.last_run)} – Ergebnis {result_text(task.last_result)}",
-            f"Letzter Erfolg: {_long(success)}{success_text[len(_short(success)):]}" if success else "Letzter Erfolg: nicht bekannt",
-            f"Dauer: {duration_text(task, now)} (aus Start und letztem Schreiben des Logs; der Scheduler speichert keine Laufzeit)",
-            f"Letzter Fehler: {error}" if error else "Letzter Fehler: keiner erkannt",
+            T("Weicht von der VIPER-Definition ab: {0} (der nächste Deploy stellt die VIPER-Definition wieder her)", drift) if drift else "",
+            T("Rhythmus: {0}", rhythm_text(task.triggers)) if task.triggers else T("Rhythmus: unbekannt (Auslöser nicht gelesen)"),
+            T("Auslöser: ") + "; ".join(trigger_line(t) for t in task.triggers) if task.triggers else "",
+            T("Nachholen verpasster Läufe (StartWhenAvailable): ") + (T("Ja") if task.start_when_available else T("Nein") if task.start_when_available is False else T("unbekannt")),
+            T("Keine zweite Instanz (IgnoreNew): ") + (T("Ja – ein neuer Start wird ignoriert, solange der Task läuft") if task.multiple_instances == "IgnoreNew"
+                                                    else T("Nein (Mehrfachinstanzen: {0})", task.multiple_instances) if task.multiple_instances else T("unbekannt")),
+            (T("Ausführung: unsichtbar (pythonw.exe, ohne Konsolenfenster)") if task.silent else T("Ausführung: {0}", warnings_exec) if task.silent is False else ""),
+            T("Zeitlimit: {0}", _iso_duration(task.time_limit)) if task.time_limit else "",
+            T("Verpasste Läufe: {0}", task.missed_runs) if task.missed_runs is not None else "",
+            T("Aktiviert: ") + (T("Nein") if task.disabled else T("Ja")),
+            T("Abhängigkeiten (technisch, aus dem Code der Skripte; kein Task startet einen anderen):") if spec else "",
+            *(["  " + line for line in dep_lines] if dep_lines else ([T("  keine – eigenständig")] if spec else [])),
+            T("Genutzt von: {0}", T(spec.reads_by)) if spec and spec.reads_by else "",
+            T("Hinweis: {0}", T(spec.note)) if spec and spec.note else "",
+            T("Datenstand: {0}", fresh.detail) if fresh is not None and fresh.detail else "",
+            T("Letzter Lauf: {0} – Ergebnis {1}", fmt_time(task.last_run), result_text(task.last_result)),
+            T("Letzter Erfolg: {0}{1}", _long(success), success_text[len(_short(success)):]) if success else T("Letzter Erfolg: nicht bekannt"),
+            T("Dauer: {0} (aus Start und letztem Schreiben des Logs; der Scheduler speichert keine Laufzeit)", duration_text(task, now)),
+            T("Letzter Fehler: {0}", error) if error else T("Letzter Fehler: keiner erkannt"),
             f"Log: {log_path}{log_size}",
         ]))
         rows.append(TaskRowVM(task.name, state, fmt_time(task.last_run), _short(task.next_run), result_text(task.last_result), not task.running and not task.disabled, run_hint, level,
@@ -215,29 +215,29 @@ def run_progress(watch: RunWatch, info: Optional[TaskInfo], now: datetime) -> tu
     script, which the launcher hands on - or, after the grace period, that no new run was seen.
     """
     spec = tm.SPECS.get(watch.name)
-    title = spec.title if spec else watch.name
+    title = T(spec.title) if spec else watch.name
     if info is None or not info.found:
-        return f"{title}: nicht im Scheduler registriert.", "blocker", True
+        return T("{0}: nicht im Scheduler registriert.", title), "blocker", True
     if info.running:
         watch.seen_running = True
-        return f"{title}: läuft seit {_span((now - watch.started).total_seconds())} (gestartet {watch.started:%H:%M:%S}) – Status wird alle paar Sekunden aktualisiert.", "info", False
+        return T("{0}: läuft seit {1} (gestartet {2}) – Status wird alle paar Sekunden aktualisiert.", title, _span((now - watch.started).total_seconds()), f"{watch.started:%H:%M:%S}"), "info", False
     new_run = info.last_run is not None and (info.last_run - watch.started).total_seconds() >= -RUN_CLOCK_SLACK_S
     if new_run:
         code = info.last_result
         ok = code == 0
-        text = (f"{title}: beendet ({_short(info.last_run)}) – Ergebnis {result_text(code)}" + (" (Exitcode 0)" if ok else "")
-                + (f"; Dauer {duration_text(info, now)}" if duration_text(info, now) != DASH else "") + ". Das Log steht unten.")
+        text = (T("{0}: beendet ({1}) – Ergebnis {2}", title, _short(info.last_run), result_text(code)) + (T(" (Exitcode 0)") if ok else "")
+                + (T("; Dauer {0}", duration_text(info, now)) if duration_text(info, now) != DASH else "") + T(". Das Log steht unten."))
         if info.log_hint and not ok:
-            text += f" Hinweis aus dem Log: {info.log_hint}"
+            text += T(" Hinweis aus dem Log: {0}", info.log_hint)
         return text, "info" if ok else "blocker", True
     waited = (now - watch.started).total_seconds()
     if waited > WATCH_LIMIT_H * 3600 or (waited > START_GRACE_S and not watch.seen_running):
-        return f"{title}: der Scheduler meldet keinen neuen Lauf – der Start ist nicht bestätigt.", "warning", True
-    return f"{title}: wird gestartet …", "info", False
+        return T("{0}: der Scheduler meldet keinen neuen Lauf – der Start ist nicht bestätigt.", title), "warning", True
+    return T("{0}: wird gestartet …", title), "info", False
 
 
 ETF_HEADERS = ["Datensatz", "Stand", "Alter", "Status", "Hinweis"]
-ETF_STATUS_TEXT = {"MISSING": "fehlt", "INVALID": "ungültig"}
+ETF_STATUS_TEXT = Texts({"MISSING": "fehlt", "INVALID": "ungültig"})
 
 
 def build_etf_rows(freshness: Optional[Mapping[str, Any]], now: Optional[datetime] = None) -> tuple[list[list[str]], list[str]]:
@@ -250,14 +250,14 @@ def build_etf_rows(freshness: Optional[Mapping[str, Any]], now: Optional[datetim
     levels: list[str] = []
     for d in tm.etf_datasets(facts, now):
         if d.manual:
-            status = "manuell gepflegt" + (" – älter als die Grenze der Loader" if d.level != tm.UNKNOWN and d.age_days is not None and d.age_days > int(facts.get("stale_after_days") or 120) else "")
-            note = "keine strukturierte Quelle; wird nicht automatisch aktualisiert"
+            status = T("manuell gepflegt") + (T(" – älter als die Grenze der Loader") if d.level != tm.UNKNOWN and d.age_days is not None and d.age_days > int(facts.get("stale_after_days") or 120) else "")
+            note = T("keine strukturierte Quelle; wird nicht automatisch aktualisiert")
             level = "warning" if d.age_days is not None and d.age_days > tm.MANUAL_FRESH_D else ""
         else:
             status = ETF_STATUS_TEXT.get(d.status) or tm.LEVEL_TEXT[d.level]
-            note = f"{d.rows} Zeilen" if d.dataset == "holdings" and d.rows else ""
+            note = T("{0} Zeilen", d.rows) if d.dataset == "holdings" and d.rows else ""
             level = "" if d.level in (tm.OK, tm.UNKNOWN) else "warning" if d.level == tm.AGING else "blocker"
-        rows.append([tm.etf_label(d), tm.fmt_day(d.as_of), f"{d.age_days} Tage" if d.age_days is not None else DASH, status, note or d.detail])
+        rows.append([tm.etf_label(d), tm.fmt_day(d.as_of), T("{0} Tage", d.age_days) if d.age_days is not None else DASH, status, note or d.detail])
         levels.append(level)
     return rows, levels
 
@@ -268,11 +268,11 @@ def summarize(rows: list[TaskRowVM], freshness_available: bool) -> str:
     stale = [r.title or r.name for r in rows if r.data_level == "blocker"]
     parts = [f"{len(rows)} Tasks"]
     if stale:
-        parts.append("Daten veraltet: " + ", ".join(stale))
+        parts.append(T("Daten veraltet: ") + ", ".join(stale))
     if len(issues) > len(stale):
-        parts.append(f"{len(issues)} mit Hinweis")
+        parts.append(T("{0} mit Hinweis", len(issues)))
     if not freshness_available:
-        parts.append("Datenstand nicht verfügbar (MCP nicht verbunden?)")
+        parts.append(T("Datenstand nicht verfügbar (MCP nicht verbunden?)"))
     if len(parts) == 1 and rows:
-        parts.append("alles im Plan")
+        parts.append(T("alles im Plan"))
     return " · ".join(parts)

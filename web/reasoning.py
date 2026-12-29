@@ -23,6 +23,7 @@ from fastapi import FastAPI, HTTPException, Request
 from .deps import llm_client, ollama_client, reason_codes
 from .engine import PORTFOLIO
 from .views import jsonable
+from viper_ai.shared.i18n import T, answer_language
 
 LLM_TIMEOUT_S = 300.0  # per wait for the model (first byte, then every chunk), not per analysis
 
@@ -35,18 +36,18 @@ def ollama_llm(settings, token=None) -> Any:
 
     def complete(system: str, user: str) -> str:
         if token.cancelled:
-            raise ollama_client.OllamaError(ollama_client.CANCELLED, "Analyse abgebrochen")
+            raise ollama_client.OllamaError(ollama_client.CANCELLED, T("Analyse abgebrochen"))
         text = ""
         try:
-            for chunk in client.chat_stream(model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            for chunk in client.chat_stream(model, [{"role": "system", "content": f"{system}\n{answer_language()}"}, {"role": "user", "content": user}],
                                             think=settings.think_enabled, response_format="json", token=token):
                 if chunk.kind == "content":
                     text += chunk.text
         except ollama_client.OllamaError as exc:
             if exc.kind == ollama_client.TIMEOUT:
-                raise ollama_client.OllamaError(exc.kind, f"{who}-Timeout nach {LLM_TIMEOUT_S:.0f} s") from exc
+                raise ollama_client.OllamaError(exc.kind, T("{0}-Timeout nach {1} s", who, f"{LLM_TIMEOUT_S:.0f}")) from exc
             if exc.kind == ollama_client.CANCELLED:
-                raise ollama_client.OllamaError(exc.kind, "Analyse abgebrochen") from exc
+                raise ollama_client.OllamaError(exc.kind, T("Analyse abgebrochen")) from exc
             raise
         return text
 
@@ -82,7 +83,7 @@ def register(app: FastAPI, state) -> None:
         try:
             engine.module("portfolio_scope").scope(conn, case.get("portfolio_id"))
         except ValueError:
-            return ["Depot der Analyse existiert nicht mehr"]
+            return [T("Depot der Analyse existiert nicht mehr")]
         return vr.staleness(conn, case)
 
     def overview(portfolio_id) -> dict:
@@ -90,7 +91,7 @@ def register(app: FastAPI, state) -> None:
         conn = vr.readonly(engine.db_path)
         try:
             if not store.available(conn):
-                return {"available": False, "message": "Die Analyse-Tabellen fehlen. Einmalig ausführen: viper-ai run Migrate-TradingAnalysisCases.py --write"}
+                return {"available": False, "message": T("Die Analyse-Tabellen fehlen. Einmalig ausführen: viper-ai run Migrate-TradingAnalysisCases.py --write")}
             theses = store.latest_per_security(conn, portfolio_id)
             for case in theses:
                 case["stale"] = stale(conn, vr, case)
@@ -127,7 +128,7 @@ def register(app: FastAPI, state) -> None:
 
         found = await in_thread(load)
         if found is None:
-            raise HTTPException(404, f"Analyse {case_id} nicht gefunden")
+            raise HTTPException(404, T("Analyse {0} nicht gefunden", case_id))
         return found
 
     @app.post("/api/intelligence/analyze")
@@ -145,7 +146,7 @@ def register(app: FastAPI, state) -> None:
                 finally:
                     conn.close()
                 if found is None:
-                    raise ValueError(f"Analyse {case_id} nicht gefunden")
+                    raise ValueError(T("Analyse {0} nicht gefunden", case_id))
                 return found.get("portfolio_id")
 
             try:
@@ -178,7 +179,7 @@ def register(app: FastAPI, state) -> None:
         """Stop a running analysis: the model call in progress is closed, no further one starts (the case ends FAILED, resumable)."""
         token = tokens.get(case_id)
         if token is None:
-            raise HTTPException(409, f"Analyse {case_id} läuft nicht in diesem Prozess")
+            raise HTTPException(409, T("Analyse {0} läuft nicht in diesem Prozess", case_id))
         token.cancel()
         return {"case_id": case_id, "cancel_requested": True}
 

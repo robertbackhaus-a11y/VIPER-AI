@@ -312,7 +312,7 @@ Run commands from an activated virtual environment, or invoke the executable fro
 
 ## Release and roadmap
 
-Current release: **v1.11.0** — watchlist with price, valuation and risk, language model provider as a setting, audit fixes, December 2026 (v1.10.0 — data management and universal CSV import; v1.9.0 — risk and stress scenario analysis).
+Current release: **v1.12.0** — English user interface as a setting, December 2026 (v1.11.0: watchlist with price, valuation and risk, language model provider as a setting, audit fixes; v1.10.0 — data management and universal CSV import; v1.9.0 — risk and stress scenario analysis).
 
 | Milestone | Status |
 | --- | --- |

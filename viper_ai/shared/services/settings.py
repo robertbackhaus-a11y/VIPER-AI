@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ... import runtime
+from ..i18n import LANGUAGES, T
 
 PATH_FIELDS = ("trading_db_path",)
 MIN_REFRESH_S, MAX_REFRESH_S = 30, 3600
@@ -77,6 +78,7 @@ class Settings:
     trading_db_path: str = field(default_factory=default_db_path)
     think_enabled: bool = False
     refresh_interval_s: int = 120
+    language: str = "de"  # the language of the user interface (viper_ai.shared.i18n)
 
 
 @dataclass
@@ -89,23 +91,25 @@ class LoadedSettings:
 def _valid(name: str, value: Any, default: Any) -> Optional[str]:
     """``None`` when ``value`` is acceptable for the field ``name``, else a short reason."""
     if isinstance(default, bool):
-        return None if isinstance(value, bool) else "erwartet true/false"
+        return None if isinstance(value, bool) else T("erwartet true/false")
     if isinstance(default, int):
         if isinstance(value, bool) or not isinstance(value, int):
-            return "erwartet eine ganze Zahl"
+            return T("erwartet eine ganze Zahl")
         if name == "refresh_interval_s" and not MIN_REFRESH_S <= value <= MAX_REFRESH_S:
-            return f"erwartet {MIN_REFRESH_S}..{MAX_REFRESH_S}"
+            return T("erwartet {0}..{1}", MIN_REFRESH_S, MAX_REFRESH_S)
         return None
     if not isinstance(value, str):
-        return "erwartet Text"
+        return T("erwartet Text")
     if name in PATH_FIELDS and not os.path.isabs(value):
-        return "erwartet einen absoluten Pfad"
+        return T("erwartet einen absoluten Pfad")
+    if name == "language" and value not in LANGUAGES:
+        return T("erwartet {0}", '/'.join(LANGUAGES))
     if name == "llm_provider" and value not in LLM_PROVIDERS:
-        return f"erwartet {'/'.join(LLM_PROVIDERS)}"
+        return T("erwartet {0}", '/'.join(LLM_PROVIDERS))
     if name in URL_FIELDS and not value.lower().startswith(("http://", "https://")):
-        return "erwartet eine http(s)-URL"
+        return T("erwartet eine http(s)-URL")
     if name in MODEL_FIELDS and not value.strip():
-        return "darf nicht leer sein"
+        return T("darf nicht leer sein")
     return None
 
 
@@ -122,16 +126,16 @@ def load_settings(path: Optional[Path] = None) -> LoadedSettings:
     try:
         raw = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(raw, dict):
-            raise ValueError("Wurzel ist kein Objekt")
+            raise ValueError(T("Wurzel ist kein Objekt"))
     except (OSError, ValueError) as exc:
-        return LoadedSettings(defaults, [f"settings.json ist unlesbar ({type(exc).__name__}); Standardwerte werden verwendet"], path)
+        return LoadedSettings(defaults, [T("settings.json ist unlesbar ({0}); Standardwerte werden verwendet", type(exc).__name__)], path)
     values = asdict(defaults)
     for f in fields(Settings):
         if f.name not in raw:
             continue
         problem = _valid(f.name, raw[f.name], getattr(defaults, f.name))
         if problem:
-            warnings.append(f"Einstellung {f.name} ungültig ({problem}); Standardwert wird verwendet")
+            warnings.append(T("Einstellung {0} ungültig ({1}); Standardwert wird verwendet", f.name, problem))
         else:
             values[f.name] = raw[f.name]
     return LoadedSettings(Settings(**values), warnings, path)
@@ -143,9 +147,9 @@ def runtime_warnings(settings: Settings) -> list[str]:
     paths = runtime_paths()
     configured = os.environ.get(paths.TRADING_ROOT_ENV, "").strip()
     if configured and not os.path.isabs(configured):
-        out.append(f"{paths.TRADING_ROOT_ENV} ist kein absoluter Pfad ({configured}); {paths.default_trading_root()} wird verwendet")
+        out.append(T("{0} ist kein absoluter Pfad ({1}); {2} wird verwendet", paths.TRADING_ROOT_ENV, configured, paths.default_trading_root()))
     if not Path(settings.trading_db_path).is_file():
-        out.append(f"Datenbank nicht gefunden: {settings.trading_db_path}")
+        out.append(T("Datenbank nicht gefunden: {0}", settings.trading_db_path))
     return out
 
 

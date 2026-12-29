@@ -24,6 +24,7 @@ from typing import Any, Iterator, Optional
 
 from .ollama_client import (CANCELLED, HTTP_ERROR, MODEL_MISSING, PROTOCOL, TIMEOUT, UNREACHABLE, CancelToken, Chunk, OllamaClient, OllamaError,
                             OllamaStatus, _normalize_call, check_ollama)
+from ..i18n import T
 
 PROVIDERS = ("ollama", "basalt", "openai", "anthropic")
 LABELS = {"ollama": "Ollama", "basalt": "Basalt", "openai": "OpenAI", "anthropic": "Anthropic"}
@@ -77,25 +78,25 @@ def check(settings, timeout: float = 2.0) -> OllamaStatus:
 def _api_key(p: str) -> Optional[str]:
     key = os.environ.get(KEY_ENV[p], "").strip()
     if not key and p != "basalt":  # Basalt runs without a key unless its server was started with --api-key
-        raise OllamaError(HTTP_ERROR, f"API-Schlüssel fehlt: Umgebungsvariable {KEY_ENV[p]} setzen")
+        raise OllamaError(HTTP_ERROR, T("API-Schlüssel fehlt: Umgebungsvariable {0} setzen", KEY_ENV[p]))
     return key or None
 
 
 def _sdk_error(exc: Exception, token: CancelToken, who: str) -> OllamaError:
     """An ``openai``/``anthropic`` SDK exception as ``OllamaError`` (both SDKs have the same class names)."""
     if token.cancelled:
-        return OllamaError(CANCELLED, "abgebrochen")
+        return OllamaError(CANCELLED, T("abgebrochen"))
     name = type(exc).__name__
     status = getattr(exc, "status_code", None)
     message = str(getattr(exc, "message", "") or exc)[:300]
     if name == "APITimeoutError":
-        return OllamaError(TIMEOUT, f"Zeitüberschreitung beim Warten auf {who}")
+        return OllamaError(TIMEOUT, T("Zeitüberschreitung beim Warten auf {0}", who))
     if name == "APIConnectionError":
-        return OllamaError(UNREACHABLE, f"{who} nicht erreichbar")
+        return OllamaError(UNREACHABLE, T("{0} nicht erreichbar", who))
     if name == "AuthenticationError":
-        return OllamaError(HTTP_ERROR, f"{who}: API-Schlüssel ungültig ({message})", status)
+        return OllamaError(HTTP_ERROR, T("{0}: API-Schlüssel ungültig ({1})", who, message), status)
     if name == "NotFoundError":
-        return OllamaError(MODEL_MISSING, f"{who}: Modell nicht vorhanden ({message})", status)
+        return OllamaError(MODEL_MISSING, T("{0}: Modell nicht vorhanden ({1})", who, message), status)
     if status is not None:
         return OllamaError(HTTP_ERROR, f"{who}: HTTP {status}: {message}", status)
     return OllamaError(PROTOCOL, f"{who}: {name}: {message}")
@@ -161,7 +162,7 @@ class OpenAICompatClient:
             stats: dict[str, Any] = {}
             for event in stream:
                 if token.cancelled:
-                    raise OllamaError(CANCELLED, "abgebrochen")
+                    raise OllamaError(CANCELLED, T("abgebrochen"))
                 if event.usage:
                     stats = {"prompt_eval_count": event.usage.prompt_tokens, "eval_count": event.usage.completion_tokens}
                 for choice in event.choices:
@@ -269,12 +270,12 @@ class AnthropicClient:
                 token.attach(stream)
                 for event in stream:
                     if token.cancelled:
-                        raise OllamaError(CANCELLED, "abgebrochen")
+                        raise OllamaError(CANCELLED, T("abgebrochen"))
                     if event.type == "content_block_delta" and event.delta.type == "text_delta":
                         yield Chunk("content", event.delta.text)
                 final = stream.get_final_message()
             if final.stop_reason == "refusal":
-                raise OllamaError(HTTP_ERROR, "Anthropic: Anfrage vom Modell abgelehnt (refusal)")
+                raise OllamaError(HTTP_ERROR, T("Anthropic: Anfrage vom Modell abgelehnt (refusal)"))
             calls = [{"name": b.name, "arguments": dict(b.input or {})} for b in final.content if b.type == "tool_use"]
             if calls:
                 yield Chunk("tool_calls", tool_calls=calls)

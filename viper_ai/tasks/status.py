@@ -15,10 +15,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from ..shared.i18n import T, Texts, texts
 
 DAY_NAMES = ((1, "So"), (2, "Mo"), (4, "Di"), (8, "Mi"), (16, "Do"), (32, "Fr"), (64, "Sa"))  # the DaysOfWeek bit mask of the Windows Task Scheduler
 DAY_BITS = {"sunday": 1, "monday": 2, "tuesday": 4, "wednesday": 8, "thursday": 16, "friday": 32, "saturday": 64}
-RESULT_TEXT = {0: "OK", 267009: "läuft", 267010: "nicht geplant", 267011: "noch nie gelaufen", 267014: "beendet (Zeitlimit/Abbruch)", 1: "Fehler (Exitcode 1)"}
+RESULT_TEXT = Texts({0: "OK", 267009: "läuft", 267010: "nicht geplant", 267011: "noch nie gelaufen", 267014: "beendet (Zeitlimit/Abbruch)", 1: "Fehler (Exitcode 1)"})
 
 
 @dataclass(frozen=True)
@@ -87,31 +88,31 @@ def _days_text(mask: int) -> str:
 
 def trigger_line(trigger: TriggerInfo) -> str:
     """One trigger in words, for the details: ``täglich 17:15``, ``alle 2 Tage 10:00``, ``wöchentlich So 10:00``, ``bei Anmeldung``."""
-    suffix = "" if trigger.enabled else " (deaktiviert)"
+    suffix = "" if trigger.enabled else T(" (deaktiviert)")
     at = f" {trigger.time}" if trigger.time else ""
     if trigger.kind == "Daily":
-        return (("täglich" if trigger.days_interval <= 1 else f"alle {trigger.days_interval} Tage") + at) + suffix
+        return ((T("täglich") if trigger.days_interval <= 1 else T("alle {0} Tage", trigger.days_interval)) + at) + suffix
     if trigger.kind == "Weekly":
-        return (("wöchentlich" if trigger.weeks_interval <= 1 else f"alle {trigger.weeks_interval} Wochen") + f" {_days_text(trigger.days_of_week)}" + at) + suffix
+        return ((T("wöchentlich") if trigger.weeks_interval <= 1 else T("alle {0} Wochen", trigger.weeks_interval)) + f" {_days_text(trigger.days_of_week)}" + at) + suffix
     if trigger.kind == "Logon":
-        return "bei Anmeldung" + suffix
-    return "anderer Auslöser" + suffix
+        return T("bei Anmeldung") + suffix
+    return T("anderer Auslöser") + suffix
 
 
 def rhythm_text(triggers: list[TriggerInfo]) -> str:
     """The rhythm of a task from its (enabled) triggers: ``täglich 17:15 + bei Anmeldung``, ``2× täglich 08:15, 17:45``, ``wöchentlich So 10:00 + bei Anmeldung``."""
     active = [t for t in triggers if t.enabled]
     if not active:
-        return "kein Auslöser" if not triggers else "Auslöser deaktiviert"
+        return T("kein Auslöser") if not triggers else T("Auslöser deaktiviert")
     parts: list[str] = []
     daily = sorted((t for t in active if t.kind == "Daily"), key=lambda t: t.time or "")
     if len(daily) == 1:
         parts.append(trigger_line(daily[0]))
     elif len(daily) > 1:
-        parts.append(f"{len(daily)}× täglich " + ", ".join(t.time or "?" for t in daily))
+        parts.append(T("{0}× täglich ", len(daily)) + ", ".join(t.time or "?" for t in daily))
     parts += [trigger_line(t) for t in active if t.kind == "Weekly"]
     if any(t.kind == "Logon" for t in active):
-        parts.append("bei Anmeldung")
+        parts.append(T("bei Anmeldung"))
     parts += [trigger_line(t) for t in active if t.kind == "Other"]
     return " + ".join(parts)
 
@@ -129,8 +130,8 @@ def result_text(code: Optional[int]) -> str:
     if code in RESULT_TEXT:
         return RESULT_TEXT[code]
     if 0 < code < 256:
-        return f"Fehler (Exitcode {code})"  # the exit code of the script (the launcher hands it on to the scheduler)
-    return f"Fehler (0x{code & 0xFFFFFFFF:08X})"
+        return T("Fehler (Exitcode {0})", code)  # the exit code of the script (the launcher hands it on to the scheduler)
+    return T("Fehler (0x{0})", f"{code & 0xFFFFFFFF:08X}")
 
 
 _ERROR_LINE = re.compile(r"traceback|\berror\b|\bfailed\b|\bfehler\b|getaddrinfo|forbidden|timed? ?out", re.I)
@@ -150,7 +151,7 @@ def log_hint(tail_text: str) -> str:
 def tail_log(path: Optional[Path], max_lines: int = 300, max_bytes: int = 200_000) -> LogTail:
     """Last lines of a log file (reads at most ``max_bytes`` from the end; never modifies the file)."""
     if path is None:
-        return LogTail(False, note="Kein gültiger Log-Pfad")
+        return LogTail(False, note=T("Kein gültiger Log-Pfad"))
     try:
         stat = path.stat()
         with open(path, "rb") as handle:
@@ -158,9 +159,9 @@ def tail_log(path: Optional[Path], max_lines: int = 300, max_bytes: int = 200_00
             handle.seek(start)
             data = handle.read()
     except FileNotFoundError:
-        return LogTail(False, note=f"Log-Datei nicht vorhanden: {path.name}")
+        return LogTail(False, note=T("Log-Datei nicht vorhanden: {0}", path.name))
     except OSError as exc:
-        return LogTail(False, note=f"Log nicht lesbar ({type(exc).__name__})")
+        return LogTail(False, note=T("Log nicht lesbar ({0})", type(exc).__name__))
     text = data.decode("utf-8", "replace")
     lines = text.splitlines()
     cut = start > 0

@@ -17,6 +17,7 @@ import importlib.util
 import sys
 
 from ... import runtime
+from ..i18n import T
 
 _MODULE_NAME = "viper_ai_server_tool_policy"
 
@@ -55,4 +56,4 @@ class ToolDenied(Exception):
 
 def require_read(name: str) -> None:
     if not is_read(name):
-        raise ToolDenied(f"{name}: {'Aktion' if is_known(name) else 'unbekanntes Tool'} – in VIPER nicht erlaubt")
+        raise ToolDenied(T("{0}: {1} – in VIPER nicht erlaubt", name, T("Aktion") if is_known(name) else 'unbekanntes Tool'))

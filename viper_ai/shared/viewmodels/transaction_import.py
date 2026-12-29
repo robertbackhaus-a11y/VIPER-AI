@@ -14,15 +14,16 @@ from typing import Any, Optional
 
 from .portfolio import DASH
 from .reason_codes import format_reason_code
+from ..i18n import T, number, Texts, texts
 
 FORMATS = {"Parqet-Export": "parqet", "Kanonisches CSV": "canonical"}  # shown text -> value of the tool
 STRATEGY_CHOICES = {"Offen": None, "Swing": "swing", "Long-Term": "long_term", "Keine": "none"}  # shown text -> value; "none" is a decision (stay without a strategy), not sent to the tool
 ALIAS_CHOICES = {"Offen": None, "Alias übernehmen": "accept"}
-ALIAS_STATUS = {"NEW": "wird übernommen", "EXISTS": "bereits gespeichert", "REFUSED": "abgelehnt"}
-TYPE_TEXT = {"BUY": "Kauf", "SELL": "Verkauf", "DIVIDEND": "Dividende", "COST": "Kosten", "TRANSFERIN": "Einlieferung", "TRANSFEROUT": "Auslieferung"}
-KIND_TEXT = {"new": "neu", "changed": "geändert", "closed": "geschlossen"}
+ALIAS_STATUS = Texts({"NEW": "wird übernommen", "EXISTS": "bereits gespeichert", "REFUSED": "abgelehnt"})
+TYPE_TEXT = Texts({"BUY": "Kauf", "SELL": "Verkauf", "DIVIDEND": "Dividende", "COST": "Kosten", "TRANSFERIN": "Einlieferung", "TRANSFEROUT": "Auslieferung"})
+KIND_TEXT = Texts({"new": "neu", "changed": "geändert", "closed": "geschlossen"})
 FIELD_TEXT = {"isin": "ISIN", "wkn": "WKN"}
-CLASS_TEXT = {"CONFLICT": "Konflikt", "UNKNOWN_SECURITY": "Wertpapier unbekannt", "INVALID": "ungültig"}
+CLASS_TEXT = Texts({"CONFLICT": "Konflikt", "UNKNOWN_SECURITY": "Wertpapier unbekannt", "INVALID": "ungültig"})
 
 SECURITY_HEADERS = ["Name", "ISIN", "WKN", "Art", "Hinweis"]
 MASTERDATA_HEADERS = ["Wertpapier", "Feld", "Datenbank", "Datei", "Bewertung"]
@@ -70,7 +71,7 @@ def request_arguments(path: str, format_text: str, create_securities: bool, incl
 
 def _num(value: Any, digits: int = 2) -> str:
     try:
-        return f"{float(value):,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        return number(float(value), digits)
     except (TypeError, ValueError):
         return DASH
 
@@ -93,13 +94,13 @@ def _types(by_type: dict[str, int]) -> str:
 
 
 def failure(message: str) -> ImportView:
-    return ImportView(False, "blocker", f"Nicht möglich: {message or 'unbekannter Fehler'}")
+    return ImportView(False, "blocker", T("Nicht möglich: {0}", message or T("unbekannter Fehler")))
 
 
 def build(res_ok: bool, data: Any, message: str = "") -> ImportView:
     """The view of one answer of ``check_transaction_import`` or ``import_transactions``."""
     if not res_ok or not isinstance(data, dict) or data.get("ok") is False or not isinstance(data.get("diff"), dict):
-        return failure(message or (data.get("message") if isinstance(data, dict) else "") or "ungültige Antwort")
+        return failure(message or (data.get("message") if isinstance(data, dict) else "") or T("ungültige Antwort"))
     diff, closing = data["diff"], data.get("closing") or {}
     written, mode = bool(data.get("written")), data.get("mode")
     new_tx = diff["new_transactions"]
@@ -113,51 +114,50 @@ def build(res_ok: bool, data: Any, message: str = "") -> ImportView:
     view.refused = refused
     for candidate in diff.get("alias_candidates", []):
         view.alias_infos[candidate["identifier"]] = {"security": candidate["security"], "name": candidate.get("name"), "wkn": candidate.get("wkn"),
-                                                       "database_isin": candidate.get("database_isin"), "same_wkn": bool(candidate.get("same_wkn")), "status": "OFFEN", "reason": ""}
+                                                       "database_isin": candidate.get("database_isin"), "same_wkn": bool(candidate.get("same_wkn")), "status": T("OFFEN"), "reason": ""}
     for identifier, alias in results.items():  # an alias already chosen: the result of the server (accepted, already stored or refused with the reason)
         info = view.alias_infos.setdefault(identifier, {"security": alias["security"], "name": alias.get("symbol"), "wkn": None, "database_isin": None, "same_wkn": None})
         info.update(status=alias["status"], reason=alias.get("reason") or "")
     for item in diff.get("removed_in_source", []):
         view.removal_infos[str(item["transaction_id"])] = {"symbol": item.get("symbol"), "name": item.get("name"), "date": _date(item.get("transaction_date")),
-                                                            "text": f"{TYPE_TEXT.get(item['transaction_type'], item['transaction_type'])} {_shares(item.get('shares'))} Stück zu {_num(item.get('price'))} {item.get('currency') or ''}".rstrip(),
+                                                            "text": T("{0} {1} Stück zu {2} {3}", TYPE_TEXT.get(item['transaction_type'], item['transaction_type']), _shares(item.get('shares')), _num(item.get('price')), item.get('currency') or '').rstrip(),
                                                             "remove": bool(item.get("remove")), "linked": bool(item.get("campaign_events"))}
     for needed in diff.get("strategy_needed", []):
         view.strategy_infos[needed["key"]] = {"name": needed.get("name") or needed.get("symbol"), "symbol": needed.get("symbol"), "shares": needed.get("shares")}
 
     nothing = not (new_tx["count"] or created or updates)
-    prefix = "Import abgeschlossen" if written else "Prüfung"
+    prefix = T("Import abgeschlossen") if written else T("Prüfung")
     gone = diff.get("removed_in_source", [])
     if written:
-        view.headline = f"Import abgeschlossen: {new_tx['count']} neue Transaktionen, {len(created)} neue Wertpapiere, {len(changes)} geänderte Positionen."
+        view.headline = T("Import abgeschlossen: {0} neue Transaktionen, {1} neue Wertpapiere, {2} geänderte Positionen.", new_tx['count'], len(created), len(changes))
     elif nothing and not would_write and gone:
-        view.headline = f"Nichts Neues in der Datei, aber {len(gone)} früher importierte Buchung(en) fehlen im Export. Bitte unten entscheiden."
+        view.headline = T("Nichts Neues in der Datei, aber {0} früher importierte Buchung(en) fehlen im Export. Bitte unten entscheiden.", len(gone))
     elif nothing and not would_write and diff.get("historical_skipped"):
-        view.headline = (f"Keine Änderungen: {diff['historical_skipped']} Zeile(n) liegen vor der letzten Buchung des Depots und wurden übersprungen. "
-                         "Zum Übernehmen „historische Zeilen einbeziehen“ wählen und erneut prüfen.")
+        view.headline = (T("Keine Änderungen: {0} Zeile(n) liegen vor der letzten Buchung des Depots und wurden übersprungen. Zum Übernehmen „historische Zeilen einbeziehen“ wählen und erneut prüfen.", diff['historical_skipped']))
     elif nothing and not would_write:
-        view.headline = "Keine Änderungen: Alles aus der Datei ist bereits in der Datenbank."
+        view.headline = T("Keine Änderungen: Alles aus der Datei ist bereits in der Datenbank.")
     else:
-        view.headline = f"{prefix}: {new_tx['count']} neue Transaktionen, {len(created)} neue Wertpapiere, {len(updates)} ergänzte Stammdaten, {len(changes)} geänderte Positionen. Es wurde nichts geschrieben."
+        view.headline = T("{0}: {1} neue Transaktionen, {2} neue Wertpapiere, {3} ergänzte Stammdaten, {4} geänderte Positionen. Es wurde nichts geschrieben.", prefix, new_tx['count'], len(created), len(updates), len(changes))
     problems = diff["problem_row_count"]
     summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
     rows = next((v for v in (data.get("source_row_count"), data.get("records_total"), summary.get("records_total")) if v is not None), DASH)  # a run reports records_total
     view.lines = [
-        f"Datei: {rows} Zeilen, {counts.get('duplicate', diff['existing_transactions'])} davon bereits in der Datenbank",
-        f"Neue Transaktionen: {new_tx['count']}" + (f" ({_types(new_tx['by_type'])})" if new_tx["by_type"] else ""),
-        f"Neue Wertpapiere: {len(created)}; ergänzte Stammdaten: {len(updates)}; Stammdaten-Konflikte: {len(conflicts)}",
-        f"Historische Zeilen übersprungen: {diff['historical_skipped']}; Zeilen mit Problem: {problems}",
+        T("Datei: {0} Zeilen, {1} davon bereits in der Datenbank", rows, counts.get('duplicate', diff['existing_transactions'])),
+        T("Neue Transaktionen: {0}", new_tx['count']) + (f" ({_types(new_tx['by_type'])})" if new_tx["by_type"] else ""),
+        T("Neue Wertpapiere: {0}; ergänzte Stammdaten: {1}; Stammdaten-Konflikte: {2}", len(created), len(updates), len(conflicts)),
+        T("Historische Zeilen übersprungen: {0}; Zeilen mit Problem: {1}", diff['historical_skipped'], problems),
     ]
     removed = diff.get("removed_in_source", [])
     if removed:
         chosen = sum(bool(item.get("remove")) for item in removed)
-        view.lines.append(f"Nicht mehr im Export: {len(removed)} früher importierte Buchung(en)" + (f", davon {chosen} " + ("entfernt" if written else "zum Entfernen gewählt") if chosen else ""))
+        view.lines.append(T("Nicht mehr im Export: {0} früher importierte Buchung(en)", len(removed)) + (T(", davon {0} ", chosen) + (T("entfernt") if written else T("zum Entfernen gewählt")) if chosen else ""))
     if data.get("backup_path"):
-        view.lines.append("Sicherung der Datenbank: " + str(data["backup_path"]))
+        view.lines.append(T("Sicherung der Datenbank: ") + str(data["backup_path"]))
 
-    view.securities = [[c.get("name") or DASH, c.get("isin") or DASH, c.get("wkn") or DASH, "Aktie (Standard)" if c.get("asset_type_defaulted") else str(c.get("asset_type") or DASH),
-                        "Parqet nennt keine Art; angelegt als Aktie" if c.get("asset_type_defaulted") else ""] for c in created]
-    view.masterdata = [[u.get("symbol") or DASH, FIELD_TEXT.get(u["field"], u["field"]), DASH, str(u["to"]), "wird ergänzt"] for u in updates]
-    view.masterdata += [[c.get("symbol") or DASH, FIELD_TEXT.get(c["field"], c["field"]), str(c.get("database") or DASH), str(c.get("file") or DASH), "Konflikt – nicht überschrieben"]
+    view.securities = [[c.get("name") or DASH, c.get("isin") or DASH, c.get("wkn") or DASH, T("Aktie (Standard)") if c.get("asset_type_defaulted") else str(c.get("asset_type") or DASH),
+                        T("Parqet nennt keine Art; angelegt als Aktie") if c.get("asset_type_defaulted") else ""] for c in created]
+    view.masterdata = [[u.get("symbol") or DASH, FIELD_TEXT.get(u["field"], u["field"]), DASH, str(u["to"]), T("wird ergänzt")] for u in updates]
+    view.masterdata += [[c.get("symbol") or DASH, FIELD_TEXT.get(c["field"], c["field"]), str(c.get("database") or DASH), str(c.get("file") or DASH), T("Konflikt – nicht überschrieben")]
                         for c in conflicts]
     view.positions = [[c["symbol"], KIND_TEXT.get(c["kind"], c["kind"]), _shares(c["shares_before"]), _shares(c["shares_after"])] for c in changes]
     view.problems = [[str(p["row"]), str(p.get("holding") or p.get("identifier") or DASH), CLASS_TEXT.get(p["classification"], p["classification"]), str(p["reason"])] for p in diff["problem_rows"]]
@@ -165,18 +165,16 @@ def build(res_ok: bool, data: Any, message: str = "") -> ImportView:
 
     if closing:
         counts_c, value, fvd = closing["counts"], closing.get("portfolio_value") or {}, closing["file_vs_database"]
-        where = "nach dem Import" if written else "für den simulierten Stand nach dem Import"
+        where = T("nach dem Import") if written else T("für den simulierten Stand nach dem Import")
         view.closing = [
-            f"Abgleich Datei ↔ Datenbank ({where}): " + ("Übereinstimmung" if closing["status"] == "MATCH" else "Abweichungen"),
-            f"Wertpapiere {counts_c['securities']}, Transaktionen {counts_c['transactions']}, gehaltene Positionen {counts_c['positions_held']}, Zeilen der Datei {counts_c['file_rows']}",
-            "Depotwert: " + (f"{_num(value['total_market_value_eur'])} EUR ({value.get('as_of') or DASH})" if value.get("total_market_value_eur") is not None else "nicht verfügbar"),
-            f"Stückzahl-Unterschiede {fvd['share_difference_count']}, Dateizeilen nicht in der Datenbank {fvd['file_rows_not_in_database_count']}, "
-            f"Datenbankzeilen nicht in der Datei {fvd['database_rows_not_in_file']}, nicht zugeordnet {closing['unresolved_count']}, "
-            f"Positionen ungleich ihren Transaktionen {closing['positions_vs_transactions']['drift_count']}",
-            "Datenbankprüfung: integrity_check " + ("ok" if closing["integrity_check"] == ["ok"] else "FEHLER") + ", foreign_key_check " + ("ok" if not closing["foreign_key_check"] else "FEHLER"),
+            T("Abgleich Datei ↔ Datenbank ({0}): ", where) + (T("Übereinstimmung") if closing["status"] == "MATCH" else T("Abweichungen")),
+            T("Wertpapiere {0}, Transaktionen {1}, gehaltene Positionen {2}, Zeilen der Datei {3}", counts_c['securities'], counts_c['transactions'], counts_c['positions_held'], counts_c['file_rows']),
+            T("Depotwert: ") + (f"{_num(value['total_market_value_eur'])} EUR ({value.get('as_of') or DASH})" if value.get("total_market_value_eur") is not None else T("nicht verfügbar")),
+            T("Stückzahl-Unterschiede {0}, Dateizeilen nicht in der Datenbank {1}, Datenbankzeilen nicht in der Datei {2}, nicht zugeordnet {3}, Positionen ungleich ihren Transaktionen {4}", fvd['share_difference_count'], fvd['file_rows_not_in_database_count'], fvd['database_rows_not_in_file'], closing['unresolved_count'], closing['positions_vs_transactions']['drift_count']),
+            T("Datenbankprüfung: integrity_check ") + ("ok" if closing["integrity_check"] == ["ok"] else T("FEHLER")) + ", foreign_key_check " + ("ok" if not closing["foreign_key_check"] else T("FEHLER")),
         ]
         view.differences = [[d["security"], _shares(d["file_net_shares"]), _shares(d["database_shares"]),
-                             "Die Datei verkauft mehr Stücke, als sie kauft; die Position wird nie negativ." if d.get("note") else ""] for d in fvd["share_differences"]]
+                             T("Die Datei verkauft mehr Stücke, als sie kauft; die Position wird nie negativ.") if d.get("note") else ""] for d in fvd["share_differences"]]
         if closing["integrity_check"] != ["ok"] or closing["foreign_key_check"]:
             view.level = "blocker"
         elif closing["status"] != "MATCH" or conflicts or problems:
@@ -185,10 +183,10 @@ def build(res_ok: bool, data: Any, message: str = "") -> ImportView:
         view.level = "warning"
     if refused:
         view.level = "blocker" if view.level != "blocker" else view.level
-        view.headline = "Zuordnung abgelehnt – bitte die Auswahl ändern. " + view.headline
+        view.headline = T("Zuordnung abgelehnt – bitte die Auswahl ändern. ") + view.headline
     if view.open_items and view.level == "info":
         view.level = "warning"
     if isinstance(data.get("portfolio"), dict):  # the target depot: duplicates and positions are judged within it
-        view.headline = f"Depot {data['portfolio'].get('name')}: " + view.headline
-    view.tooltip = "Prüfen schreibt nichts: Der Import wird auf einer Kopie im Speicher simuliert."
+        view.headline = T("Depot {0}: ", data['portfolio'].get('name')) + view.headline
+    view.tooltip = T("Prüfen schreibt nichts: Der Import wird auf einer Kopie im Speicher simuliert.")
     return view

@@ -32,6 +32,7 @@ import portfolio_risk
 import portfolio_scope
 import sector_overview
 import trading_analytics
+from engine_i18n import T
 
 __all__ = [
     "build_risk_profile",
@@ -161,7 +162,7 @@ def max_drawdown(points: list[dict[str, Any]], window: Optional[int] = DRAWDOWN_
     if window:
         series = series[-int(window):]
     if len(series) < 2:
-        return {"available": False, "reason": "keine bewerteten Tage in der Historie", "days": len(series)}
+        return {"available": False, "reason": T("keine bewerteten Tage in der Historie"), "days": len(series)}
 
     peak_value = peak_date = None
     worst = {"depth_pct": 0.0, "peak_date": None, "trough_date": None, "trough_value": None}
@@ -181,7 +182,7 @@ def max_drawdown(points: list[dict[str, Any]], window: Optional[int] = DRAWDOWN_
         "open": True, "days": len(series), "window_days": window,
     }
     if not out["available"]:
-        out["reason"] = "der Verlauf ist nie unter sein Hoch gefallen"
+        out["reason"] = T("der Verlauf ist nie unter sein Hoch gefallen")
         return out
 
     peak_value = _num(dict((d, v) for d, v in series).get(worst["peak_date"]))
@@ -297,7 +298,7 @@ def currency_exposure(conn: sqlite3.Connection, positions: list[dict[str, Any]],
     unresolved = [row["currency"] for row in rows if row["currency"] != base and row.get("rate") is None]
     return {
         "base_currency": base, "as_of": as_of, "currencies": rows,
-        "basis": "Notierungswährung der Position; Marktwerte in EUR, der Kurs ist nur Information",
+        "basis": T("Notierungswährung der Position; Marktwerte in EUR, der Kurs ist nur Information"),
         "non_eur_weight_pct": sum(row["weight_pct"] for row in rows if row["currency"] != base),
         "unresolved": unresolved,
         "complete": not unresolved,
@@ -431,8 +432,8 @@ def risk_contributions(conn: sqlite3.Connection, *, as_of: Optional[str] = None,
         row = rows[sid]
         row["correlation_pairs_missing"] = missing.get(sid, 0)
         if row["risk_contribution_pct"] is None:
-            row["reason"] = ("keine Kurshistorie" if row["volatility_pct"] is None
-                             else f"{missing.get(sid, 0)} Korrelationspaare nicht berechenbar")
+            row["reason"] = (T("keine Kurshistorie") if row["volatility_pct"] is None
+                             else T("{0} Korrelationspaare nicht berechenbar", missing.get(sid, 0)))
 
     ordered = sorted((rows[sid] for sid in ids), key=lambda r: -(r["risk_contribution_pct"] or -1.0))
     for row in ordered:
@@ -441,12 +442,12 @@ def risk_contributions(conn: sqlite3.Connection, *, as_of: Optional[str] = None,
         "as_of": holdings.get("as_of"), "base_currency": holdings.get("base_currency"),
         "total_market_value_eur": total, "position_count": len(ids),
         "method": {
-            "weight": "Anteil der marktwertgewichteten Position am investierten Marktwert (portfolio_history.holdings)",
-            "volatility": "annualisierte Volatilitaet der Tagesrenditen der Position in ihrer Handelswaehrung, ohne Wechselkurseffekt (trading_analytics.annualized_volatility_pct, Fenster " + str(volatility_window) + " Handelstage)",
+            "weight": T("Anteil der marktwertgewichteten Position am investierten Marktwert (portfolio_history.holdings)"),
+            "volatility": T("annualisierte Volatilitaet der Tagesrenditen der Position in ihrer Handelswaehrung, ohne Wechselkurseffekt (trading_analytics.annualized_volatility_pct, Fenster ") + str(volatility_window) + " Handelstage)",
             "volatility_currency": "Handelswaehrung",
-            "correlation": "portfolio_risk.return_correlation, Fenster " + str(cfg.risk.correlation_window_days) + ", mindestens " + str(cfg.risk.correlation_min_common_days) + " gemeinsame Handelstage",
-            "risk_contribution": "Anteil der Portfoliovarianz: w_i * (cov * w)_i / (w' cov w); cov(i,j) = rho_ij * sigma_i * sigma_j",
-            "marginal_contribution": "(cov * w)_i / sigma_p -- Aenderung der Portfoliovolatilitaet in Prozentpunkten je 1 Prozentpunkt Kapitalgewicht",
+            "correlation": T("portfolio_risk.return_correlation, Fenster ") + str(cfg.risk.correlation_window_days) + T(", mindestens ") + str(cfg.risk.correlation_min_common_days) + T(" gemeinsame Handelstage"),
+            "risk_contribution": T("Anteil der Portfoliovarianz: w_i * (cov * w)_i / (w' cov w); cov(i,j) = rho_ij * sigma_i * sigma_j"),
+            "marginal_contribution": T("(cov * w)_i / sigma_p -- Aenderung der Portfoliovolatilitaet in Prozentpunkten je 1 Prozentpunkt Kapitalgewicht"),
         },
         "portfolio_volatility_pct": portfolio_vol_pct,
         "basis": {"positions": len(basis), "market_value_eur": basis_value,
@@ -538,7 +539,7 @@ def build_risk_profile(conn: sqlite3.Connection, portfolio_id: Optional[int] = N
         returns = daily_return_series(points, days)
         volatility = portfolio_volatility_pct(points, volatility_window, days)
         drawdown = max_drawdown(return_index(points, days), drawdown_window)
-        drawdown["basis"] = "flussbereinigter Wertindex (Käufe und Verkäufe zählen nicht als Verlust), Fenster in Handelstagen"
+        drawdown["basis"] = T("flussbereinigter Wertindex (Käufe und Verkäufe zählen nicht als Verlust), Fenster in Handelstagen")
         return {
             "as_of": holdings.get("as_of"), "base_currency": holdings.get("base_currency"),
             "portfolio_id": portfolio_scope.current(conn), "portfolio": portfolio_scope.label(conn, portfolio_id),
@@ -547,9 +548,9 @@ def build_risk_profile(conn: sqlite3.Connection, portfolio_id: Optional[int] = N
             "volatility": {
                 "annualized_pct": volatility,
                 "window_days": volatility_window, "return_days": len(returns),
-                "basis": "Tagesrenditen des Depotwerts an Handelstagen, flussbereinigt, annualisiert mit Wurzel 252",
+                "basis": T("Tagesrenditen des Depotwerts an Handelstagen, flussbereinigt, annualisiert mit Wurzel 252"),
                 "available": volatility is not None,
-                "reason": None if volatility is not None else "zu wenige bewertete Handelstage in der Historie",
+                "reason": None if volatility is not None else T("zu wenige bewertete Handelstage in der Historie"),
             },
             "drawdown": drawdown,
             "concentration": concentration(conn, as_of=as_of, max_sector_weight=max_sector_weight),

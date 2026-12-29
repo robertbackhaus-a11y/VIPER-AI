@@ -18,7 +18,7 @@ Browser (http://127.0.0.1:8765/)
 - Erlaubt ist genau, was die frühere Desktop-GUI durfte: die READ-Tools und die Aktionen aus `GUI_ACTIONS` von `tool_policy.py`. `sql_execute`, `approve_swing_promotion` und jeder unbekannte Name werden abgelehnt (HTTP 403, `TOOL_NOT_ALLOWED`).
 - Werte, die kein Tool liefert (Bestände mit Einstandswert, Transaktionen, Tageskurse, Depotverlauf), kommen aus `portfolio_history.py` über eine nur lesende Verbindung (`mode=ro`, `query_only`).
 - Die Seite nutzt Apache ECharts 5.6.0 (Dashboard-Grafiken) und TradingView Lightweight Charts 4.2.3 (Kursverläufe), beide unter `web/static/vendor` mitgeliefert; sie lädt nichts aus dem Internet.
-- Der Server hört nur auf 127.0.0.1. Ein schreibender Aufruf (alles außer `GET`/`HEAD`/`OPTIONS`) wird nur mit dem `Host` `127.0.0.1:<Port>` oder `localhost:<Port>` dieses Servers angenommen und, falls der Browser einen `Origin` mitschickt, nur mit `http://127.0.0.1:<Port>` oder `http://localhost:<Port>`; alles andere bekommt HTTP 403 (`FOREIGN_ORIGIN`). Das hält fremde Webseiten im Browser und umgebogene Hostnamen (DNS-Rebinding) ab. Es gibt bewusst keine Anmeldung, keine Benutzer und keine Tokens.
+- Der Server hört nur auf 127.0.0.1. Jeder Aufruf, auch ein lesender, wird nur mit dem `Host` `127.0.0.1:<Port>` oder `localhost:<Port>` dieses Servers angenommen; ein schreibender (alles außer `GET`/`HEAD`/`OPTIONS`) außerdem, falls der Browser einen `Origin` mitschickt, nur mit `http://127.0.0.1:<Port>` oder `http://localhost:<Port>`; alles andere bekommt HTTP 403 (`FOREIGN_ORIGIN`). Das hält fremde Webseiten im Browser und umgebogene Hostnamen (DNS-Rebinding) ab. Es gibt bewusst keine Anmeldung, keine Benutzer und keine Tokens.
 
 ## 2. Installation und Start
 

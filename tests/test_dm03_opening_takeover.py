@@ -94,6 +94,18 @@ class TakeoverTest(unittest.TestCase):
         self.assertIsNone(day["flow_eur"])
         self.assertFalse(ph.performance(points, D2, D4)["available"])
 
+    def test_depot_transfer_moves_its_market_value_and_creates_no_return(self):
+        # Sollwert: 10 AAA bought at 100, worth 150 when moved from depot 1 to depot 2 (which holds 10 BBB at 150): 0 % in both depots and in the total
+        self.prices(1, {D1: 100, D2: 150, D3: 150, D4: 150})
+        self.prices(2, {D1: 150, D2: 150, D3: 150, D4: 150})
+        mt.create(self.conn, {"transaction_type": "BUY", "portfolio_id": 1, "security_id": 1, "trade_date": D1, "shares": 10, "price": 100, "strategy": "long_term"})
+        mt.create(self.conn, {"transaction_type": "BUY", "portfolio_id": 2, "security_id": 2, "trade_date": D1, "shares": 10, "price": 150, "strategy": "long_term"})
+        mt.create(self.conn, {"transaction_type": "TRANSFER", "portfolio_id": 1, "target_portfolio_id": 2, "security_id": 1, "trade_date": D3, "shares": 10})
+        for depot, flow in ((1, -1500.0), (2, 1500.0), (None, 0.0)):
+            points = ph.portfolio_history(self.conn, D4, portfolio_id=depot)["points"]
+            self.assertEqual(flow, next(p for p in points if p["date"] == D3)["flow_eur"], depot)
+            self.assertEqual(0.0, ph.performance(points, D2, D4)["twr_pct"], depot)
+
     def test_review_names_the_opening_holding_and_counts_the_result_from_the_takeover(self):
         self.prices(2, {D3: 150, D4: 165})
         self.takeover()

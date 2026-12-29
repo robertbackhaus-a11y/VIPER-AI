@@ -164,6 +164,7 @@ _TEXTS: dict[str, tuple[str, str]] = {
     "NEWS_HIGH_ATTENTION": ("Hohe Aufmerksamkeit", "Es gibt mindestens eine direkte Meldung hoher Wichtigkeit zu diesem Wertpapier."),
     "NEWS_UNAVAILABLE": ("News nicht verfügbar", "Es liegt kein gültiger Markt-Intelligence-Bericht vor."),
     "RANKING_UNAVAILABLE": ("Ranking nicht verfügbar", "Das Ranking der Watchlist konnte nicht berechnet werden; Rang und Score fehlen."),
+    "WATCHLIST_METRICS_UNAVAILABLE": ("Kennzahlen nicht verfügbar", "Kurs, Abstand zum Hoch, Risiko, KGV, FCF-Rendite und Verschuldung der Watchlist konnten nicht berechnet werden."),
     "DECISIONS_UNAVAILABLE": ("Einstufung nicht verfügbar", "Die Einstufung der Kandidaten konnte nicht berechnet werden."),
     "ENGINE_UNAVAILABLE": ("Planner nicht verfügbar", "Das Ergebnis des Planners liegt nicht vor; der Einstiegsstatus fehlt."),
     "MARKET_INTELLIGENCE_REPORT_UNAVAILABLE": ("News-Bericht fehlt", "Es liegt kein gültiger Markt-Intelligence-Bericht vor; der News-Status ist nicht verfügbar."),

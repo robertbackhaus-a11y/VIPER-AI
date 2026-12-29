@@ -57,6 +57,7 @@ POLICY: dict[str, str] = {
     "add_watchlist_candidate": ACTION,
     "remove_watchlist_candidate": ACTION,
     "set_watchlist_priority": ACTION,
+    "set_watchlist_target_entry": ACTION,
     # action: creates one new security in the Security Master (explicit dialog of the Watchlist page, dry run first); never offered to the chat
     "onboard_security": ACTION,
     # action: sets or removes the strategy of ONE security that is not held (strategy_assignment only); explicit "Übernehmen" of the Watchlist page, never the chat
@@ -74,7 +75,7 @@ POLICY: dict[str, str] = {
 }
 
 # the ACTIONs the GUI itself may call (explicit button + confirmation where destructive); profile gui
-GUI_ACTIONS: frozenset[str] = frozenset({"add_watchlist_candidate", "remove_watchlist_candidate", "set_watchlist_priority", "onboard_security", "set_security_strategy", "set_security_sector",
+GUI_ACTIONS: frozenset[str] = frozenset({"add_watchlist_candidate", "remove_watchlist_candidate", "set_watchlist_priority", "set_watchlist_target_entry", "onboard_security", "set_security_strategy", "set_security_sector",
                                          "update_security_master", "lookup_security_master", "check_transaction_import", "import_transactions"})
 
 PROFILE_ENV = "TRADING_TOOL_PROFILE"

@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Robert Backhaus
 # SPDX-License-Identifier: Apache-2.0
 
-"""Narrow watchlist administration: add, remove and re-prioritize one watchlist entry (the only writes of the desktop GUI to the database).
+"""Narrow watchlist administration: add, remove, re-prioritize one watchlist entry and set its target entry price (the only writes of the desktop GUI to the database).
 
 Each operation touches the ``watchlist`` table and nothing else: no position, strategy assignment, campaign, transaction or market-data
 row is read for writing, and **no security is ever created** -- an identifier that is not in the Security Master is reported as
@@ -19,6 +19,7 @@ A digit string that is both an existing ``security_id`` and a WKN of another sec
 
 from __future__ import annotations
 
+import math
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -39,6 +40,8 @@ INVALID_PRIORITY = "INVALID_PRIORITY"
 REMOVED = "REMOVED"
 NOT_FOUND = "NOT_FOUND"
 PRIORITY_SET = "PRIORITY_SET"
+TARGET_ENTRY_SET = "TARGET_ENTRY_SET"
+INVALID_TARGET_ENTRY = "INVALID_TARGET_ENTRY"
 ERROR = "ERROR"
 
 DEFAULT_STATUS = "WATCH"  # the status every existing watchlist row has; the column default of the table
@@ -249,6 +252,50 @@ def set_watchlist_priority(conn: sqlite3.Connection, security_id: Any, priority:
         if changed != 1:
             return _result(op, NOT_FOUND, security_id=sid, message="Das Wertpapier steht nicht auf der Watchlist.")
         return _result(op, PRIORITY_SET, changed=True, security_id=sid, priority=wanted, previous_priority=row[1], message="Priorität gesetzt.")
+    except (sqlite3.Error, ValueError) as exc:
+        return _error(op, exc)
+
+
+def check_target_entry(value: Any) -> Optional[float]:
+    """The target entry price as a float, or ``None`` to clear it; raises ``ValueError`` for anything but a finite number > 0 (text with a decimal comma
+    or point is accepted: "12,5" / "12.5")."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    message = "target_entry must be a finite number > 0 (or null to clear it)"
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(message)
+    try:
+        number = float(value.strip().replace(",", ".")) if isinstance(value, str) else float(value)
+    except ValueError:
+        raise ValueError(message) from None
+    if not math.isfinite(number) or number <= 0:
+        raise ValueError(message)
+    return number
+
+
+def set_watchlist_target_entry(conn: sqlite3.Connection, security_id: Any, target_entry: Any) -> dict[str, Any]:
+    """Set (or, with ``None``, clear) the target entry price of one watchlist entry, in the trading currency of the security.  Only ``target_entry`` and
+    ``updated_at`` of that row change; no order, no planner decision."""
+    op = "set_watchlist_target_entry"
+    try:
+        sid = _whole_id(security_id)
+        if sid is None:
+            return _result(op, INVALID_IDENTIFIER, message="security_id muss eine positive ganze Zahl sein.")
+        try:
+            wanted = check_target_entry(target_entry)
+        except ValueError as exc:
+            return _result(op, INVALID_TARGET_ENTRY, security_id=sid, message=str(exc))
+        row = conn.execute("SELECT target_entry FROM watchlist WHERE security_id = ?", (sid,)).fetchone()
+        if row is None:
+            return _result(op, NOT_FOUND, security_id=sid, message="Das Wertpapier steht nicht auf der Watchlist.")
+        if row[0] == wanted:
+            return _result(op, TARGET_ENTRY_SET, security_id=sid, target_entry=wanted, previous_target_entry=row[0], message="Der Wunschkurs war bereits so gesetzt; nichts wurde geändert.")
+        with _transaction(conn):
+            changed = conn.execute("UPDATE watchlist SET target_entry = ?, updated_at = CURRENT_TIMESTAMP WHERE security_id = ?", (wanted, sid)).rowcount
+        if changed != 1:
+            return _result(op, NOT_FOUND, security_id=sid, message="Das Wertpapier steht nicht auf der Watchlist.")
+        return _result(op, TARGET_ENTRY_SET, changed=True, security_id=sid, target_entry=wanted, previous_target_entry=row[0],
+                       message="Wunschkurs gesetzt." if wanted is not None else "Wunschkurs gelöscht.")
     except (sqlite3.Error, ValueError) as exc:
         return _error(op, exc)
 

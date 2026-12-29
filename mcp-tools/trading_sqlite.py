@@ -1162,7 +1162,7 @@ class Tools:
             return None
 
     def _get_watchlist_sync(self, status: str | None, strategy: str | None, symbol: str | None, limit: int, detail: bool, table: bool = False,
-                            portfolio_id: Any = None) -> dict:
+                            portfolio_id: Any = None, offset: int = 0) -> dict:
         view_module = self._load_runtime_trading_module("watchlist_view")
         opportunity = self._load_runtime_trading_module("opportunity_view")
         analytics = self._load_runtime_trading_module("trading_analytics")
@@ -1175,13 +1175,14 @@ class Tools:
             decisions = self._optional(lambda: [item.primitive() for item in decisions_module.evaluate_watchlist_candidates(conn)])
             engine = self._optional(lambda: self._load_runtime_trading_module("trading_orchestrator").run_trading_orchestrator(conn).primitive())
             symbol_map, alias_index = opportunity.load_symbol_map(conn), opportunity.load_alias_index(conn)
+            metrics = self._optional(lambda: self._load_runtime_trading_module("watchlist_metrics").compute(conn, [r["security_id"] for r in rows], date.today().isoformat()))
         finally:
             conn.close()
         intelligence, _reason, _ = intelligence_module.read_latest_report(self._market_intelligence_report_directory())
         sector_layers = self._optional(lambda: self._load_runtime_trading_module("sector_assignment").read_layers())  # a missing or broken map only leaves the sectors empty
         view = view_module.build_watchlist(rows=rows, ranking=ranking, decisions=decisions, engine=engine, mi=intelligence, symbol_map=symbol_map, alias_index=alias_index,
-                                           sector_layers=sector_layers)
-        return view_module.query_watchlist(view, status=status, strategy=strategy, symbol=symbol, limit=limit, detail=detail, table=table)
+                                           sector_layers=sector_layers, metrics=metrics)
+        return view_module.query_watchlist(view, status=status, strategy=strategy, symbol=symbol, limit=limit, detail=detail, table=table, offset=offset)
 
     async def get_watchlist(
         self,
@@ -1192,6 +1193,7 @@ class Tools:
         detail: bool = False,
         table: bool = False,
         portfolio_id: int | None = None,
+        offset: int = 0,
     ) -> dict:
         """Every watchlist entry with security data, strategy, priority, rank, score, data quality, candidate decision, entry status and news status
         (read-only: no web, no scan, no DB write, no order; joins the existing ranking, decision, planner and news results and computes nothing new).
@@ -1201,13 +1203,15 @@ class Tools:
         :param symbol: one or comma-separated symbols, ISINs or WKNs
         :param limit: rows (default 150, max 200)
         :param detail: true = complete rows (at most 10), only for diagnosis
-        :param table: true = the row shape of the desktop GUI table (ids, ISIN, dates, notes flag); chat and LLM clients leave it false
+        :param table: true = the row shape of the web table (ids, ISIN, target entry, price, distance to the 52-week high, risk 1-100 by the
+            one-year volatility within the watchlist, P/E, FCF yield, debt in years; a missing figure has its reason code in na); chat and LLM clients leave it false
         :param portfolio_id: one depot (id from database_status.portfolios): its strategies, holdings and planner; omitted = all active depots ("mixed" where they differ)
+        :param offset: skip the first matching rows (paging: a cut answer names next_offset)
         The default answer is compact: a summary (counts by strategy, status, data quality, news) plus a few fields per entry; absent fields have no value.
         Rows are ordered by rank (scored entries first), then priority (higher first), then symbol.
         """
         try:
-            return await asyncio.to_thread(self._get_watchlist_sync, status, strategy, symbol, int(limit), bool(detail), bool(table), portfolio_id)
+            return await asyncio.to_thread(self._get_watchlist_sync, status, strategy, symbol, int(limit), bool(detail), bool(table), portfolio_id, int(offset or 0))
         except Exception as exc:
             return {"ok": False, "operation": "get_watchlist", "error": "WATCHLIST_VIEW_FAILED", "message": str(exc)}
 
@@ -1504,6 +1508,14 @@ class Tools:
         Results: PRIORITY_SET, NOT_FOUND, INVALID_IDENTIFIER, INVALID_PRIORITY, ERROR.
         """
         return await self._watchlist_write("set_watchlist_priority", security_id, priority)
+
+    async def set_watchlist_target_entry(self, security_id: int, target_entry: float | None) -> dict:
+        """ACTION (writes only the watchlist table; for the GUI only): set the target entry price of one watchlist entry, in the trading currency of the
+        security (a finite number > 0; null clears it). It places no order and changes no planner decision.
+
+        Results: TARGET_ENTRY_SET, NOT_FOUND, INVALID_IDENTIFIER, INVALID_TARGET_ENTRY, ERROR.
+        """
+        return await self._watchlist_write("set_watchlist_target_entry", security_id, target_entry)
 
     def _set_security_sector_sync(self, security_id, sector) -> dict:
         assignment = self._load_runtime_trading_module("sector_assignment")

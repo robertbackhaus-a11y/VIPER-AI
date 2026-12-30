@@ -5,8 +5,9 @@
 
 Two additive tables: ``benchmark_definition`` (a named benchmark: one index, one ETF or a weighted combination) and
 ``benchmark_default`` (the standard benchmark of one depot, scope 0 = the total).  The stored depot assignments in
-``benchmark_assignment`` and their history are never touched, and the shipped MSCI World standard is only offered
-where no individual assignment or standard benchmark exists yet.  Records ``metadata.benchmark_schema_version = 1``.
+``benchmark_assignment`` and their history are never touched; the shipped MSCI World standard is offered as a named
+benchmark only, never as an assignment or default.  The table schema lives in ``benchmarking._ensure``.  Repeatable: a
+second ``--write`` changes nothing.  Records ``metadata.benchmark_schema_version = 1``.
 """
 
 from __future__ import annotations
@@ -23,23 +24,6 @@ DB_PATH = runtime_paths.default_db_path()
 FEATURE_VERSION_KEY = "benchmark_schema_version"
 FEATURE_VERSION = "1"
 
-MIGRATION_SQL = """
-CREATE TABLE IF NOT EXISTS benchmark_definition (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    components  TEXT NOT NULL,
-    substitute  INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS benchmark_default (
-    scope         INTEGER PRIMARY KEY,
-    benchmark_id  INTEGER NOT NULL,
-    updated_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-"""
-
 
 def _benchmarking():
     """``benchmarking.py`` next to this script, loaded the way the facade loads its helpers."""
@@ -53,15 +37,15 @@ def _benchmarking():
 
 def inspect_migration(conn: sqlite3.Connection) -> dict:
     module = _benchmarking()
-    definitions = module.definitions(conn) if conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE name='benchmark_definition'").fetchone() else []
+
+    def count(table):
+        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] if module._has(conn, table) else None
+
     version = conn.execute("SELECT value FROM metadata WHERE key = ?", (FEATURE_VERSION_KEY,)).fetchone()
     return {
-        "definitions": len(definitions),
-        "defaults": conn.execute("SELECT COUNT(*) FROM benchmark_default").fetchone()[0] if conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE name='benchmark_default'").fetchone() else None,
-        "assignments_kept": conn.execute("SELECT COUNT(*) FROM benchmark_assignment").fetchone()[0] if conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE name='benchmark_assignment'").fetchone() else None,
+        "definitions": len(module.definitions(conn)),
+        "defaults": count("benchmark_default"),
+        "assignments_kept": count("benchmark_assignment"),
         "feature_version": version[0] if version else None,
         "target_feature_version": FEATURE_VERSION,
     }
@@ -70,20 +54,13 @@ def inspect_migration(conn: sqlite3.Connection) -> dict:
 def apply_migration(conn: sqlite3.Connection) -> dict:
     before = inspect_migration(conn)
     module = _benchmarking()
-    try:
-        conn.executescript(
-            "BEGIN IMMEDIATE;\n"
-            + MIGRATION_SQL
-            + f"""
-        INSERT INTO metadata(key, value, updated_at)
-        VALUES ('{FEATURE_VERSION_KEY}', '{FEATURE_VERSION}', CURRENT_TIMESTAMP)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
-        COMMIT;
-        """
-        )
-    except Exception:
-        conn.rollback()
-        raise
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        module._ensure(conn)
+        conn.execute(
+            "INSERT INTO metadata(key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (FEATURE_VERSION_KEY, FEATURE_VERSION))
     # The shipped MSCI World standard: offered as a named benchmark, never as an assignment.
     standard = module.seed_standard(conn)
     return {"before": before, "after": inspect_migration(conn), "standard_benchmark": standard}

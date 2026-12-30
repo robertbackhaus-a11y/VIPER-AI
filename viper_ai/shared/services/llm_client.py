@@ -20,7 +20,6 @@ the environment (``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``, optional ``BASALT_AP
 from __future__ import annotations
 
 import json
-import os
 from typing import Any, Iterator, Optional
 
 from . import credentials
@@ -30,7 +29,7 @@ from ..i18n import T
 
 PROVIDERS = ("ollama", "basalt", "openai", "anthropic")
 LABELS = {"ollama": "Ollama", "basalt": "Basalt", "openai": "OpenAI", "anthropic": "Anthropic"}
-KEY_ENV = {"basalt": "BASALT_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+KEY_ENV = credentials.ENV_VAR  # one map: provider -> environment variable of its key
 ANTHROPIC_MAX_TOKENS = 64_000
 # Claude 5 models: adaptive thinking with tolerant thinking-block binding (the chat shortens old tool results) and server-side fallback on refusal
 _CLAUDE_5 = ("claude-opus-5", "claude-sonnet-5", "claude-fable-5", "claude-mythos-5", "claude-haiku-5")
@@ -77,12 +76,6 @@ def check(settings, timeout: float = 2.0) -> OllamaStatus:
         return OllamaStatus(False, error=f"{type(exc).__name__}: {exc}"[:200])
 
 
-def api_key(p: str) -> Optional[str]:
-    """The key of ``p``: the environment first, then ``credentials.json`` (never raises)."""
-    key, _ = credentials.credential(p)
-    return key
-
-
 def models(settings, timeout: float = 15.0) -> dict[str, Any]:
     """``{"reachable", "models", "error"}`` of the configured provider: the model list of the settings page, never raises."""
     status = check(settings, timeout)
@@ -108,7 +101,7 @@ def test_connection(settings, model_name: Optional[str] = None, timeout: float =
     steps.append({"step": "reachable", "ok": status.reachable, "message": status.error or T("{0} erreichbar", label(settings)),
                   "version": status.version})
     chosen = str(model_name or model(settings) or "")
-    known = bool(status.models) and (not status.models or chosen in list(status.models))
+    known = chosen in (status.models or [])
     steps.append({"step": "model", "ok": known, "model": chosen,
                   "message": T("Modell {0} verfügbar", chosen) if known else T("Modell {0} nicht in der Modellliste des Anbieters", chosen)})
     if not known:
@@ -126,7 +119,7 @@ def test_connection(settings, model_name: Optional[str] = None, timeout: float =
 
 
 def _api_key(p: str) -> Optional[str]:
-    key = api_key(p)
+    key, _ = credentials.credential(p)  # the environment first, then credentials.json
     if not key and p != "basalt":  # Basalt runs without a key unless its server was started with --api-key
         raise OllamaError(HTTP_ERROR, T("API-Schlüssel fehlt: {0} setzen oder den Schlüssel in den Einstellungen hinterlegen", KEY_ENV[p]))
     return key or None

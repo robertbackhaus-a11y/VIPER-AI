@@ -25,6 +25,7 @@
         "Manage-TradingStrategyAssignments.py",
         "Manage-TradingSwingCampaigns.py",
         "Migrate-TradingAnalysisCases.py",
+        "Migrate-TradingBenchmarkDefinitions.py",
         "Migrate-TradingCandidatePromotions.py",
         "Migrate-TradingCapitalState.py",
         "Migrate-TradingCorporateActions.py",

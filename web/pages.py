@@ -484,17 +484,20 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
 
     # -- language model providers (PR02): keys outside settings.json, the model list of the chosen provider, an explicit connection test -------
     @app.get("/api/providers")
-    async def providers(provider: Optional[str] = None):
-        """The key status of every provider that needs one and the models of ``provider`` (the one chosen, or the configured one)."""
-        from .deps import credentials, llm_client
+    async def providers():
+        """The key status of every provider that needs one: local files only, answers at once whatever the provider's state."""
+        from .deps import credentials
 
-        s = state.settings
-        chosen = provider if provider in llm_client.PROVIDERS else llm_client.provider(s)
-        keys = [credentials.status(p) for p in credentials.PROVIDERS]
-        probe = replace(s, llm_provider=chosen)
-        models = await asyncio.to_thread(llm_client.models, probe)
-        return {"provider": chosen, "keys": keys, "models": models.get("models") or [], "reachable": bool(models.get("reachable")),
-                "error": models.get("error"), "env_var": llm_client.KEY_ENV.get(chosen)}
+        return {"keys": [credentials.status(p) for p in credentials.PROVIDERS]}
+
+    @app.get("/api/providers/models")
+    async def provider_models(provider: Optional[str] = None):
+        """The model list of ``provider`` (or the configured one), loaded on its own so that an unreachable provider delays nothing else."""
+        from .deps import llm_client
+
+        chosen = provider if provider in llm_client.PROVIDERS else llm_client.provider(state.settings)
+        listing = await asyncio.to_thread(llm_client.models, replace(state.settings, llm_provider=chosen))
+        return {"provider": chosen, **listing}
 
     @app.post("/api/providers/key")
     async def providers_key(request: Request):
@@ -519,7 +522,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
     @app.post("/api/providers/test")
     async def providers_test(request: Request):
         """``Verbindung testen``: the provider in four separate steps – key, reachability, model list, one short inference – so the message says which one failed."""
-        from .deps import credentials, llm_client
+        from .deps import llm_client
 
         body = await request.json()
         name = str(body.get("provider") or "")
@@ -619,7 +622,7 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
 
     @app.get("/api/diagnostics")
     async def diagnostics():
-        from .deps import llm_client
+        from .deps import credentials, llm_client
 
         s = state.settings
         db = await engine.read("database_status")
@@ -631,7 +634,8 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
                 [T("Datenbank"), engine.db_path], [T("Datenbank-Status"), "OK" if _ok(db) else T("Fehler: {0}", _message(db))],
                 [T("Log-Ordner der Tasks"), str(state.tasks().root / "logs")], [T("Task-Definitionen"), str(state.tasks().store_path)], [T("Einstellungen"), str(state.settings_path or settings_mod.settings_path())],
                 [T("Engine-Ordner"), str(engine.tools._runtime_tools_directory())], [T("KI-Anbieter"), who], [f"{who}-URL", llm_client.base_url(s)], [T("{0}-Modell", who), model],
-                *([[T("{0}-API-Schlüssel ({1})", who, llm_client.KEY_ENV[p]), T("gesetzt") if os.environ.get(llm_client.KEY_ENV[p]) else T("nicht gesetzt")]]
+                *([[T("{0}-API-Schlüssel ({1})", who, llm_client.KEY_ENV[p]),
+                    {"environment": T("aus der Umgebungsvariable"), "stored": T("hinterlegt")}.get(credentials.credential(p)[1], T("nicht gesetzt"))]]
                   if (p := llm_client.provider(s)) in llm_client.KEY_ENV else []),
                 [T("{0} erreichbar", who), T("Ja") if ollama.reachable else T("Nein ({0})", ollama.error)], [T("{0}-Version", who), ollama.version or "—"],
                 [T("Gewähltes Modell vorhanden"), (T("Ja") if ollama.has_model(model) else T("Nein")) if ollama.reachable else "—"],

@@ -3,7 +3,7 @@
 // Einstellungen / Diagnose: paths, database and language model status, the tool classification (/api/diagnostics) and the settings the web uses
 // (/api/settings; settings.json in the settings folder of the installation).
 
-import { el, get, kv, panel, post, T } from "./core.js";
+import { el, get, kv, loading, panel, post, T } from "./core.js";
 
 /** Depotverwaltung: create, rename, (de)activate; delete only a depot without transactions (the server refuses otherwise). */
 async function depotPanel() {
@@ -59,20 +59,22 @@ const FIELDS = [["language", T("Sprache / Language")], ["llm_provider", T("KI-An
   ["anthropic_model", T("Anthropic-Modell")], ["trading_db_path", T("Datenbank")],
   ["refresh_interval_s", T("Aktualisierung (Sekunden)")], ["think_enabled", T("Thinking im Chat")]];
 
-/** Provider connection: the key of every provider that needs one (hinterlegen, ändern, entfernen), the model list of the chosen provider and an
- * explicit connection test whose message names the step that failed instead of a general provider error. */
-async function providerPanel(currentProvider) {
-  const box = el("div");
+/** Provider connection for the provider chosen in the settings form (one selection only): the stored keys (hinterlegen, ändern,
+ * entfernen), the provider's model list and an explicit connection test whose message names the step that failed. */
+function providerPanel(provider, modelOf) {
   const message = el("div");
-  const select = choice(PROVIDERS, currentProvider);
   const keys = el("div");
   const models = el("div");
   const fail = (error) => message.replaceChildren(el("div", { class: "note error" }, error.message));
+  const loadKeys = async () => {
+    const data = await get("/api/providers");
+    keys.replaceChildren(...data.keys.map(keyRow));
+  };
   const run = async (fn, done) => {
     try {
-      const r = await fn();
-      message.replaceChildren(el("div", { class: "note ok" }, done(r)));
-      await load();
+      await fn();
+      message.replaceChildren(el("div", { class: "note ok" }, done));
+      await loadKeys();
     } catch (error) {
       fail(error);
     }
@@ -87,66 +89,66 @@ async function providerPanel(currentProvider) {
       el("button", { onclick: () => run(() => post("/api/providers/key", { provider: k.provider, key: input.value }), T("Schlüssel für {0} gespeichert.", k.provider)) }, T("Hinterlegen")), " ",
       el("button", { class: "danger", onclick: () => run(() => post("/api/providers/key", { provider: k.provider, key: "" }), T("Schlüssel für {0} entfernt.", k.provider)) }, T("Entfernen")));
   };
-  const load = async () => {
-    const data = await get(`/api/providers?provider=${encodeURIComponent(select.value)}`);
-    keys.replaceChildren(...data.keys.map(keyRow));
-    models.replaceChildren(
-      el("p", { class: "muted small" }, data.reachable ? T("{0} Modelle verfügbar.", data.models.length) : T("Nicht erreichbar: {0}", data.error || T("keine Antwort"))),
-      data.models.length ? el("div", { class: "table-wrap", style: "max-height:220px;overflow:auto" }, el("table", {},
-        el("tbody", {}, data.models.map((m) => el("tr", {}, el("td", {}, m))))) : "");
-    return data;
+  /** The model list of ``name``, loaded on its own; resolves to the list (empty when the provider does not answer). */
+  const loadModels = async (name) => {
+    loading(models, T("Modellliste wird geladen …"));
+    try {
+      const data = await get(`/api/providers/models?provider=${encodeURIComponent(name)}`);
+      if (provider.value !== name) return [];
+      models.replaceChildren(
+        el("p", { class: "muted small" }, data.reachable ? T("{0} Modelle verfügbar.", data.models.length) : T("Nicht erreichbar: {0}", data.error || T("keine Antwort"))),
+        data.models.length ? el("div", { class: "table-wrap", style: "max-height:220px;overflow:auto" }, el("table", {},
+          el("tbody", {}, data.models.map((m) => el("tr", {}, el("td", {}, m)))))) : "");
+      return data.models;
+    } catch (error) {
+      models.replaceChildren(el("p", { class: "note error small" }, T("Modellliste nicht abrufbar: {0}", error.message)));
+      return [];
+    }
   };
   const test = async () => {
     message.replaceChildren(el("div", { class: "muted small" }, T("Verbindung wird getestet …")));
     try {
-      const r = await post("/api/providers/test", { provider: select.value });
+      const r = await post("/api/providers/test", { provider: provider.value, model: modelOf(provider.value) });
       message.replaceChildren(...r.steps.map((s) => el("div", { class: s.ok ? "note ok" : "note error" }, `${s.step}: ${s.message}`)));
     } catch (error) {
       fail(error);
     }
   };
-  select.onchange = () => { load().catch(fail); };
-  await load().catch(fail);
-  box.replaceChildren(
-    el("div", { class: "head" }, el("div", { style: "min-width:220px" }, T("Anbieter"), select),
-      el("button", { onclick: test }, T("Verbindung testen"))),
-    keys, models,
-    el("p", { class: "muted small" }, T("Ein Schlüssel aus der Umgebungsvariable wird weiterhin bevorzugt verwendet.")));
-  return panel(T("KI-Anbieter"), box, message);
+  loadKeys().catch(fail);
+  const node = panel(T("KI-Anbieter"),
+    el("p", { class: "muted small" }, T("Gilt für den oben gewählten KI-Anbieter. Ein Schlüssel aus der Umgebungsvariable wird weiterhin bevorzugt verwendet.")),
+    el("div", { class: "head" }, el("button", { onclick: test }, T("Verbindung testen"))),
+    keys, models, message);
+  return { node, loadModels };
 }
 
 export async function render(target) {
-  const current = await get("/api/settings");
-  const [diag, depots, provider] = await Promise.all([get("/api/diagnostics"), depotPanel(), providerPanel(current.settings.llm_provider)]);
+  const [current, depots] = await Promise.all([get("/api/settings"), depotPanel()]);
   const inputs = {};
   const modelFields = {};
   const message = el("div");
-  const activeModel = `${current.settings.llm_provider}_model`;
   const formRows = FIELDS.map(([key, label]) => {
     const value = current.settings[key];
     const input = typeof value === "boolean" ? el("input", { type: "checkbox", checked: value })
       : key === "language" ? choice(LANGUAGES, value)
       : key === "llm_provider" ? choice(PROVIDERS, value)
-      : key === activeModel && diag.models.length ? modelSelect(value, diag.models)
       : el("input", { value: value ?? "", style: "width:100%" });
     inputs[key] = input;
     if (key.endsWith("_model")) modelFields[key] = input;
     return [label, input];
   });
-  // the model list belongs to the provider: changing the provider replaces the model field of the newly chosen provider
-  inputs.llm_provider.onchange = async () => {
+  // the model list belongs to the provider and arrives on its own: the page never waits for an unreachable provider
+  const provider = providerPanel(inputs.llm_provider, (name) => inputs[`${name}_model`]?.value || "");
+  const offerModels = async () => {
     const name = inputs.llm_provider.value;
-    try {
-      const data = await get(`/api/providers?provider=${encodeURIComponent(name)}`);
-      const field = `${name}_model`;
-      if (!modelFields[field]) return;
-      const fresh = data.models.length ? modelSelect(current.settings[field], data.models) : el("input", { value: current.settings[field] ?? "", style: "width:100%" });
-      modelFields[field].replaceWith(fresh);
-      inputs[field] = fresh;
-    } catch (error) {
-      message.replaceChildren(el("div", { class: "note error" }, T("Modellliste nicht abrufbar: {0}", error.message)));
-    }
+    const field = `${name}_model`;
+    const list = await provider.loadModels(name);
+    if (!list.length || !modelFields[field] || inputs.llm_provider.value !== name) return;
+    const fresh = modelSelect(inputs[field].value || current.settings[field], list);
+    inputs[field].replaceWith(fresh);
+    inputs[field] = fresh;
   };
+  inputs.llm_provider.onchange = offerModels;
   const save = async () => {
     const body = {};
     for (const [key] of FIELDS) {
@@ -165,19 +167,27 @@ export async function render(target) {
       message.replaceChildren(el("div", { class: "note error" }, T("Nicht gespeichert: {0}", error.message)));
     }
   };
+  const diagnosis = el("div");
+  const tools = el("div");
+  loading(diagnosis);
+  loading(tools);
   target.replaceChildren(
     el("div", { class: "head" }, el("div", {}, el("h1", {}, T("Einstellungen und Diagnose")))),
-    diag.warnings.length ? diag.warnings.map((w) => el("div", { class: "note warning" }, w)) : "",
     el("div", { class: "grid cols-2" },
-      panel(T("Diagnose"), kv(diag.rows)),
+      panel(T("Diagnose"), diagnosis),
       panel(T("Einstellungen"), kv(formRows),
-        diag.models.length ? "" : el("p", { class: "muted small" }, T("Der KI-Anbieter ist nicht erreichbar: das Modell kann nur von Hand eingetragen werden.")),
         el("div", { class: "head", style: "margin-top:10px" }, el("button", { class: "primary", onclick: save }, T("Speichern"))), message),
-      el("div", { class: "span-2" }, provider),
+      el("div", { class: "span-2" }, provider.node),
       el("div", { class: "span-2" }, depots),
-      el("div", { class: "span-2" }, panel(T("Tool-Klassifikation (tool_policy.py)"), el("div", { class: "table-wrap" }, el("table", {},
-        el("thead", {}, el("tr", {}, [T("Tool"), T("Klasse"), T("Web")].map((h) => el("th", {}, h)))),
-        el("tbody", {}, diag.tools.map(([name, cls, allowed]) => el("tr", {}, el("td", {}, name), el("td", {}, cls), el("td", { class: allowed === "erlaubt" ? "up" : "down" }, T(allowed)))))))))));
+      el("div", { class: "span-2" }, panel(T("Tool-Klassifikation (tool_policy.py)"), tools))));
+  offerModels();
+  // the diagnosis asks the provider too (with a short timeout): it fills its panels when it arrives
+  get("/api/diagnostics").then((diag) => {
+    diagnosis.replaceChildren(...diag.warnings.map((w) => el("div", { class: "note warning" }, w)), kv(diag.rows));
+    tools.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, [T("Tool"), T("Klasse"), T("Web")].map((h) => el("th", {}, h)))),
+      el("tbody", {}, diag.tools.map(([name, cls, allowed]) => el("tr", {}, el("td", {}, name), el("td", {}, cls), el("td", { class: allowed === "erlaubt" ? "up" : "down" }, T(allowed))))))));
+  }).catch((error) => diagnosis.replaceChildren(el("div", { class: "note error" }, error.message)));
 }
 
 function choice(options, value) {

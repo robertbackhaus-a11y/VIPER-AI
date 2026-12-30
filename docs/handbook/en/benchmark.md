@@ -4,24 +4,35 @@ How did your investments compare with an alternative chosen in advance? Select a
 
 ## Manage benchmarks
 
-Under "Manage benchmarks" you create your own benchmarks, rename them, change the weights and delete them 
-again. A benchmark consists of one or more securities whose weights add up to exactly 100%. It can be a 
-single index, a single ETF or a weighted combination of several series. Index and ETF stay distinct types: 
-the quote type decides how the series is read, not the name.
+Open Benchmarking and then "Manage benchmarks" (the same management is also on Depot strategy). A benchmark
+consists of one or more securities whose weights add up to exactly 100%: a single index, a single ETF or a
+weighted combination. Index and ETF stay distinct types: the quote type decides how the series is read, not
+the name.
 
-Deleting a benchmark removes only the definition. The already calculated history of the depot assignments 
-remains. Individual historical assignments can be deleted selectively, for example a faulty blend from a 
-specific effective date. The comparison then uses the remaining entries.
+1. Under "New benchmark" enter a name and choose security, quote type and weight per row. "+ Referenz" adds
+   a row; "Remove" removes exactly the row its button is in.
+2. "Create benchmark" saves. Invalid input is refused with a specific message, for example a missing or
+   duplicate security, a weight outside 0–100% or a total other than 100%.
+3. "Edit" loads a benchmark into the form; "Save changes" stores new components and weights. "Rename" jumps
+   straight to the name field.
+4. "Delete" removes only the definition. If it was the default benchmark of a view, that view has none
+   afterwards. Stored depot assignments and their history remain.
 
-### Standard benchmark per depot
+Under "Assignment of this view" individual historical assignments can be deleted selectively, for example a
+faulty blend from a specific effective date. The comparison then uses the remaining entries.
 
-The standard benchmark applies per view (Charlotte, Robert, Total) and is preselected when the page opens. 
-It never overwrites an individual assignment: if a depot already has a stored history, that history stays 
-unchanged. The supplied reference is MSCI World. If the data acquisition provides the net total return 
-index in EUR, that series is used. Otherwise a suitable MSCI World ETF with adjusted price history is 
-offered as an explicitly labelled substitute reference. The "substitute reference" note shows that the 
-series describes an ETF and not an index. No artificial prices, portfolio positions or transactions are 
-created.
+### Default benchmark per view
+
+The default benchmark applies per view, that is per depot or for Total, and is preselected and calculated
+on the Benchmarking page. A depot does not inherit the default of Total. "No default benchmark" removes it.
+It never overwrites an individual assignment: a stored history stays unchanged.
+
+MSCI World is supplied. No verified index series is available (IE00B4L5Y983 is the iShares Core MSCI World
+ETF, not the index), so the SPDR MSCI World UCITS ETF (IE00BFY0GT14) with adjusted price history is offered
+as "MSCI World (ETF, bereinigt)" and labelled "substitute reference" once its prices exist. The migration
+`Migrate-TradingBenchmarkDefinitions.py --write` can run any number of times: the standard reference is
+recognised by its content, also after a rename, and never created twice. No artificial prices, portfolio
+positions or transactions are created.
 
 ## Set up the reference
 

@@ -4,26 +4,38 @@ Wie hätte sich eine vorab gewählte Alternative im selben Zeitraum entwickelt? 
 
 ## Benchmarks verwalten
 
-Unter „Benchmarks verwalten“ legen Sie eigene Benchmarks an, benennen sie, ändern die Gewichtung und löschen 
-sie wieder. Eine Benchmark besteht aus einem oder mehreren Wertpapieren mit Gewichten, die zusammen genau 
-100 % ergeben. Sie kann einen einzelnen Index, einen einzelnen ETF oder eine gewichtete Kombination aus 
-mehreren Reihen enthalten. Index und ETF bleiben dabei getrennte Typen: die Auswahl der Kursart entscheidet, 
-wie die Reihe gelesen wird, nicht der Name.
+Öffnen Sie Benchmarking und dort „Benchmarks verwalten“ (dieselbe Verwaltung steht auch in der
+Depotstrategie). Eine Benchmark besteht aus einem oder mehreren Wertpapieren mit Gewichten, die zusammen
+genau 100 % ergeben: ein einzelner Index, ein einzelner ETF oder eine gewichtete Kombination. Index und ETF
+bleiben getrennte Typen: die Kursart entscheidet, wie die Reihe gelesen wird, nicht der Name.
 
-Das Löschen einer Benchmark entfernt nur die Definition. Die bereits berechnete Historie der 
-Depotzuordnungen bleibt erhalten. Einzelne historische Zuordnungen lassen sich gezielt löschen, zum Beispiel 
-eine fehlerhafte Mischung ab einem bestimmten Stichtag. Der Vergleich rechnet danach mit den verbleibenden 
+1. Unter „Neue Benchmark“ Namen eingeben, je Zeile Wertpapier, Kursart und Gewicht wählen. „+ Referenz“
+   fügt eine Zeile hinzu, „Entfernen“ entfernt genau die Zeile, in der der Button steht.
+2. „Benchmark anlegen“ speichert. Ungültige Eingaben werden mit einem konkreten Hinweis abgewiesen, zum
+   Beispiel fehlendes Wertpapier, doppeltes Wertpapier, Gewicht außerhalb 0–100 % oder eine Summe ungleich
+   100 %.
+3. „Bearbeiten“ lädt eine Benchmark in die Maske; „Änderungen speichern“ übernimmt neue Komponenten und
+   Gewichte. „Umbenennen“ springt direkt in das Namensfeld.
+4. „Löschen“ entfernt nur die Definition. War sie Standardbenchmark einer Sicht, ist danach keine gesetzt.
+   Gespeicherte Depotzuordnungen und ihre Historie bleiben erhalten.
+
+Unter „Zuordnung dieser Sicht“ lassen sich einzelne historische Zuordnungen gezielt löschen, zum Beispiel
+eine fehlerhafte Mischung ab einem bestimmten Stichtag. Der Vergleich rechnet danach mit den verbleibenden
 Einträgen.
 
-### Standardbenchmark je Depot
+### Standardbenchmark je Sicht
 
-Die Standardbenchmark gilt pro Sicht (Charlotte, Robert, Gesamt) und wird beim Öffnen der Seite 
-vorausgewählt. Sie überschreibt keine individuelle Zuordnung: Ist für ein Depot bereits eine Historie 
-gespeichert, bleibt diese unverändert. Die mitgelieferte Referenz ist MSCI World. Verfügt die 
-Datenbeschaffung über den Net Total Return-Index in EUR, wird dieser verwendet. Andernfalls steht ein 
-geeigneter MSCI-World-ETF mit bereinigter Kurshistorie als ausdrücklich gekennzeichnete Ersatzreferenz zur 
-Verfügung. Der Hinweis „Ersatzreferenz“ zeigt an, dass die Reihe einen ETF und keinen Index beschreibt. 
-Es werden keine künstlichen Kurse, Depotpositionen oder Transaktionen erzeugt.
+Die Standardbenchmark gilt pro Sicht, also je Depot oder für Gesamt, und wird auf der Seite Benchmarking
+vorausgewählt und berechnet. Ein Depot übernimmt die Standardbenchmark von Gesamt nicht. „Keine
+Standardbenchmark“ entfernt sie wieder. Sie überschreibt keine individuelle Zuordnung: Eine gespeicherte
+Historie bleibt unverändert.
+
+Mitgeliefert wird MSCI World. Eine verifizierte Indexreihe liegt nicht vor (IE00B4L5Y983 ist der iShares
+Core MSCI World ETF, nicht der Index). Deshalb wird der SPDR MSCI World UCITS ETF (IE00BFY0GT14) mit
+bereinigter Kurshistorie als „MSCI World (ETF, bereinigt)“ angeboten und als „Ersatzreferenz“ gekennzeichnet,
+sobald seine Kurse vorhanden sind. Die Migration `Migrate-TradingBenchmarkDefinitions.py --write` lässt sich
+beliebig oft ausführen: Die Standardreferenz wird an ihrem Inhalt erkannt, auch nach einer Umbenennung, und
+nie doppelt angelegt. Es werden keine künstlichen Kurse, Depotpositionen oder Transaktionen erzeugt.
 
 ## Referenzen einrichten
 

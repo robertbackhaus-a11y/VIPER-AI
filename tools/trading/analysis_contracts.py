@@ -348,14 +348,16 @@ class PortfolioContext:
     current_security_weight_pct: Optional[float]
     allocation_quality: DataQuality
     allocation_guardrails: tuple[str, ...] = ()
-    # Display-only allocation shares (dashboard). Computed even when strategy assignments are incomplete:
-    # these never feed planner, sizing or guardrail logic - they exist so the dashboard can show the
-    # known long-term/swing shares and a separate "unassigned" segment instead of an empty ring.
-    # ``None`` = not computable (no valuation at all); a float = share of total market value in percent.
+    # Display-only allocation shares (dashboard). Computed even when valuations or strategy assignments are incomplete:
+    # these never feed planner, sizing or guardrail logic. Basis is ``display_base_value``, the EUR value of the
+    # positions WITH a valuation; ``None`` = nothing valued. Counts name what is missing, separately.
     display_swing_weight_pct: Optional[float] = None
     display_long_term_weight_pct: Optional[float] = None
+    display_tactical_weight_pct: Optional[float] = None
     display_unassigned_weight_pct: Optional[float] = None
-    display_allocation_details: tuple[str, ...] = ()
+    display_base_value: Optional[float] = None
+    display_unvalued_positions: int = 0
+    display_unassigned_positions: int = 0
     exposures: tuple[PortfolioSecurityExposure, ...] = ()
     # True: low internal cash alone must not block BUY/ADD sizing; allocation, weight, data and campaign guards stay binding.
     external_funding_available: bool = False

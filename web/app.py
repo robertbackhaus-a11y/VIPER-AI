@@ -343,7 +343,8 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         def write():
             conn = state.engine.connect_write()
             try:
-                return module.update_definition(conn, definition_id, body.get("name"), body.get("components"))
+                return module.update_definition(conn, definition_id, body.get("name"), body.get("components"),
+                                                body.get("substitute"))
             finally:
                 conn.close()
 
@@ -404,9 +405,7 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
             conn = state.engine.connect_write()
             try:
                 if definition_id in (None, "", 0):
-                    conn.execute("DELETE FROM benchmark_default WHERE scope=?", (portfolio_id or 0,))
-                    conn.commit()
-                    return None
+                    return module.clear_default(conn, portfolio_id)
                 return module.set_default(conn, portfolio_id, definition_id)
             finally:
                 conn.close()

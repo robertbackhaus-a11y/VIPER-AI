@@ -16,12 +16,21 @@ from engine_i18n import T
 from strategy_config import FXConfig
 
 
+def _has(conn, table):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
+
+
+def _scope(conn, portfolio_id=None):
+    """The stored scope: the given depot, else the depot of this connection; 0 is the total."""
+    return (portfolio_scope.current(conn) if portfolio_id is None else portfolio_id) or 0
+
+
 def history(conn):
-    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='benchmark_assignment'").fetchone():
+    if not _has(conn, "benchmark_assignment"):
         return []
     return [{"since": day, "components": json.loads(data)} for day, data in conn.execute(
         "SELECT since, components FROM benchmark_assignment WHERE scope=? ORDER BY since",
-        (portfolio_scope.current(conn) or 0,))]
+        (_scope(conn),))]
 
 
 def configuration(conn):
@@ -39,12 +48,17 @@ def _components(conn, components):
         if not isinstance(item, dict):
             raise ValueError(T("Ungültige Referenz"))
         sid, weight, kind = item.get("id"), item.get("weight"), item.get("kind")
-        if (type(sid) is not int or not 0 < sid < 2**63 or sid in selected or kind not in ("price", "total", "adjusted")
-                or type(weight) not in (int, float) or not 0 < weight <= 100):
-            raise ValueError(T("Ungültige Referenz"))
+        if type(sid) is not int or not 0 < sid < 2**63:
+            raise ValueError(T("Bitte für jede Zeile ein Wertpapier wählen"))
+        if sid in selected:
+            raise ValueError(T("Ein Wertpapier ist mehrfach gewählt"))
+        if kind not in ("price", "total", "adjusted"):
+            raise ValueError(T("Ungültige Kursart"))
+        if type(weight) not in (int, float) or not 0 < weight <= 100:
+            raise ValueError(T("Jedes Gewicht muss größer als 0 und höchstens 100 % sein"))
         row = conn.execute("SELECT symbol, name FROM security WHERE id=?", (sid,)).fetchone()
         if not row:
-            raise ValueError(T("Ungültige Referenz"))
+            raise ValueError(T("Wertpapier unbekannt"))
         selected[sid] = {"id": sid, "symbol": row[0] or row[1], "weight": weight, "kind": kind}
     if not math.isclose(sum(c["weight"] for c in selected.values()), 100, rel_tol=0, abs_tol=1e-8):
         raise ValueError(T("Gewichte müssen zusammen 100 % ergeben"))
@@ -63,7 +77,7 @@ def _ensure(conn):
 
 def definitions(conn):
     """The named benchmarks available for a comparison, independent of any depot assignment."""
-    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='benchmark_definition'").fetchone():
+    if not _has(conn, "benchmark_definition"):
         return []
     return [{"id": row[0], "name": row[1], "components": json.loads(row[2]), "substitute": bool(row[3]),
              "updated_at": row[4]} for row in conn.execute(
@@ -71,7 +85,7 @@ def definitions(conn):
 
 
 def _definition(conn, definition_id):
-    row = conn.execute("SELECT id, name, components, substitute FROM benchmark_definition WHERE id=?",
+    row = _has(conn, "benchmark_definition") and conn.execute("SELECT id, name, components, substitute FROM benchmark_definition WHERE id=?",
                        (definition_id,)).fetchone()
     if not row:
         raise ValueError(T("Benchmark unbekannt"))
@@ -79,11 +93,10 @@ def _definition(conn, definition_id):
 
 
 def default(conn, portfolio_id=None):
-    """The standard benchmark of one depot (``None`` = the total); never an assignment."""
-    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='benchmark_default'").fetchone():
+    """The standard benchmark of one depot (``None`` = the depot of this connection, 0 the total); never an assignment."""
+    if not _has(conn, "benchmark_default"):
         return None
-    row = conn.execute("SELECT benchmark_id FROM benchmark_default WHERE scope=?",
-                       (portfolio_scope.current(conn) if portfolio_id is None else portfolio_id or 0,)).fetchone()
+    row = conn.execute("SELECT benchmark_id FROM benchmark_default WHERE scope=?", (_scope(conn, portfolio_id),)).fetchone()
     return _definition(conn, row[0]) if row else None
 
 
@@ -95,7 +108,15 @@ def set_default(conn, portfolio_id, definition_id):
         _ensure(conn)
         conn.execute("INSERT OR REPLACE INTO benchmark_default (scope, benchmark_id, updated_at) "
                      "VALUES (?,?,CURRENT_TIMESTAMP)", (portfolio_id or 0, int(definition_id)))
-    return default(conn, portfolio_id)
+    return default(conn, portfolio_id or 0)
+
+
+def clear_default(conn, portfolio_id):
+    """The depot has no standard benchmark any more; works on a database that never had one."""
+    portfolio_scope.require_portfolio(conn, portfolio_id, active=True)
+    with conn:
+        _ensure(conn)
+        conn.execute("DELETE FROM benchmark_default WHERE scope=?", (portfolio_id or 0,))
 
 
 def create_definition(conn, name, components, substitute=False):
@@ -112,16 +133,19 @@ def create_definition(conn, name, components, substitute=False):
         return _definition(conn, row.lastrowid)
 
 
-def update_definition(conn, definition_id, name=None, components=None):
+def update_definition(conn, definition_id, name=None, components=None, substitute=None):
     current = _definition(conn, definition_id)
     basket = _components(conn, components) if components is not None else current["components"]
+    if name is not None and not isinstance(name, str):
+        raise ValueError(T("Name fehlt"))
     name = current["name"] if name is None else name.strip()
     if not name:
         raise ValueError(T("Name fehlt"))
+    substitute = current["substitute"] if substitute is None else bool(substitute)
     with conn:
         try:
-            conn.execute("UPDATE benchmark_definition SET name=?, components=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                         (name, json.dumps(basket), int(definition_id)))
+            conn.execute("UPDATE benchmark_definition SET name=?, components=?, substitute=?, updated_at=CURRENT_TIMESTAMP "
+                         "WHERE id=?", (name, json.dumps(basket), int(substitute), int(definition_id)))
         except sqlite3.IntegrityError:
             raise ValueError(T("Benchmark-Name bereits vergeben")) from None
     return _definition(conn, definition_id)
@@ -138,6 +162,8 @@ def delete_definition(conn, definition_id):
 def delete_assignment(conn, portfolio_id, since):
     """Deletes one dated assignment of a depot; the remaining ones keep their dates and components."""
     portfolio_scope.require_portfolio(conn, portfolio_id, active=True)
+    if not _has(conn, "benchmark_assignment"):
+        raise ValueError(T("Zuordnung fehlt"))
     with conn:
         deleted = conn.execute("DELETE FROM benchmark_assignment WHERE scope=? AND since=?",
                                (portfolio_id or 0, since)).rowcount
@@ -176,16 +202,24 @@ def _covered(conn, security_id, field):
                         (security_id,)).fetchone()[0] > 0
 
 
+STANDARD_NAME = "MSCI World (ETF, bereinigt)"  # stored once, the same in every language; the interface marks it "Ersatzreferenz"
+
+
 def seed_standard(conn):
     """MSCI World as the shipped standard benchmark. Without a verified index series the marked substitute
-    (an MSCI World ETF with adjusted history) is offered. Never touches an existing assignment."""
-    _ensure(conn)
-    conn.commit()
+    (an MSCI World ETF with adjusted history) is offered. Never touches an existing assignment or default.
+
+    Repeatable: the standard is recognised by its content (the substitute ETF alone, adjusted), not by its name,
+    so a renamed standard is found again and never seeded twice."""
+    with conn:
+        _ensure(conn)
     etf = conn.execute("SELECT id FROM security WHERE isin=?", (MSCI_WORLD_ETF_ISIN,)).fetchone()
     if not etf or not _covered(conn, etf[0], "adjusted_close"):
         return None
-    return create_definition(conn, T("MSCI World (Ersatzreferenz: ETF, bereinigt)"),
-                             [{"id": etf[0], "weight": 100, "kind": "adjusted"}], substitute=True)
+    for definition in definitions(conn):
+        if definition["substitute"] and [(c["id"], c["kind"]) for c in definition["components"]] == [(etf[0], "adjusted")]:
+            return definition
+    return create_definition(conn, STANDARD_NAME, [{"id": etf[0], "weight": 100, "kind": "adjusted"}], substitute=True)
 
 
 MAX_GAP_DAYS = 7  # longest stretch bridged between two real closes (holidays), never filled with prices

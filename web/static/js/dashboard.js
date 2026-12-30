@@ -84,7 +84,7 @@ export async function render(target) {
     el("div", { class: "grid cols-3" },
       el("div", { class: "span-2" }, historyPanel),
       panel(T("Allokation nach Position"), allocation),
-      panel(T("Strategie"), strategy),
+      panel(T("Strategie"), strategy, strategyNotes(t)),
       panel(T("Sektoren"), sector),
       el("div", { class: "grid" }, movers(T("Top heute"), byDay.slice(0, 3), "day_change_pct", (v) => pct(v, 2)),
         movers(T("Flop heute"), byDay.slice(-3).reverse(), "day_change_pct", (v) => pct(v, 2))),
@@ -95,23 +95,31 @@ export async function render(target) {
 
   drawHistory();
   donut(allocation, portfolio.positions.filter((p) => p.market_value_eur).map((p) => ({ name: p.symbol, value: round(p.market_value_eur) })));
-  // Strategy allocation: display-only shares that also cover positions without a valid strategy assignment.
-  // ``unassigned_weight_pct`` is the share not assigned to long-term or swing; it is shown separately, never guessed.
+  // Strategy allocation: display-only shares of the valued depot value; "Nicht zugeordnet" is never guessed.
   const strategyParts = [
     [T("Swing"), t.display_swing_weight_pct],
     [T("Long-Term"), t.display_long_term_weight_pct],
+    [T("Taktisch"), t.display_tactical_weight_pct],
     [T("Nicht zugeordnet"), t.display_unassigned_weight_pct],
-  ].filter(([, v]) => v !== null && v !== undefined)
+  ].filter(([, v]) => v !== null && v !== undefined && v > 0)
     .map(([name, w]) => ({ name, value: round(w) }));
-  donut(strategy, strategyParts, (p) => T("{0}<br>{1} des Depotwerts", p.name, pct(p.value)));
-  if (Array.isArray(t.display_allocation_details) && t.display_allocation_details.length) {
-    strategy.replaceChildren(el("p", { class: "note warning small" }, T("Strategiezuordnung unvollständig: "), t.display_allocation_details.join("; ")));
-  }
+  donut(strategy, strategyParts, (p) => T("{0}<br>{1} des bewerteten Depotwerts", p.name, pct(p.value)));
   if (sectors && sectors.ok !== false && Array.isArray(sectors.sectors)) {
     donut(sector, sectors.sectors.map((s) => ({ name: s.kind === "unassigned" ? T("Nicht zugeordnet") : s.kind === "etf_category" ? T("{0} (ETF)", s.label) : s.label, value: round(s.market_value_eur) })));
   } else {
     sector.replaceChildren(el("p", { class: "muted" }, T("Sektorübersicht nicht verfügbar")));
   }
+}
+
+/** The notes under the strategy ring: its basis, and missing valuations and missing assignments, each named separately. */
+function strategyNotes(t) {
+  const lines = [];
+  if (t.display_base_value_eur) lines.push(el("p", { class: "muted small" }, T("Bezug: bewerteter Depotwert {0}", eur(t.display_base_value_eur))));
+  if (t.display_unvalued_positions) lines.push(el("p", { class: "note warning small" },
+    T("{0} Position(en) ohne EUR-Bewertung: nicht im Diagramm enthalten.", t.display_unvalued_positions)));
+  if (t.display_unassigned_positions) lines.push(el("p", { class: "note warning small" },
+    T("{0} Position(en) ohne gültige Strategiezuordnung: als „Nicht zugeordnet“ gezeigt.", t.display_unassigned_positions)));
+  return lines;
 }
 
 function kpi(label, value, sub, main = false) {

@@ -109,6 +109,48 @@ class BenchmarkTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             bm.compare(conn, "MAX", definition_id=999999)
 
+    def test_total_standard_and_clearing_on_a_fresh_database(self):
+        conn = self.conn
+        bm.clear_default(conn, None)  # no benchmark table yet: clearing must not fail
+        world = bm.create_definition(conn, "Welt", [component(1)])
+        self.assertEqual(bm.set_default(conn, None, world["id"])["id"], world["id"])
+        self.assertEqual(bm.default(conn)["id"], world["id"])  # the total (scope 0) is found again
+        self.assertIsNone(bm.default(conn, 1))
+        bm.clear_default(conn, None)
+        self.assertIsNone(bm.default(conn))
+
+    def test_invalid_input_names_the_problem(self):
+        cases = [([{"id": 0, "weight": 100, "kind": "price"}], "Wertpapier wählen"),
+                 ([component(1, 50), component(1, 50)], "mehrfach"),
+                 ([{"id": 1, "weight": None, "kind": "price"}], "Gewicht"),
+                 ([component(1, 60)], "100 %")]
+        for components, text in cases:
+            with self.assertRaisesRegex(ValueError, text):
+                bm.create_definition(self.conn, "X", components)
+        with self.assertRaisesRegex(ValueError, "Name fehlt"):
+            bm.update_definition(self.conn, bm.create_definition(self.conn, "Y", [component(1)])["id"], name=5)
+
+    def test_migration_runs_twice_and_finds_a_renamed_standard(self):
+        import importlib.util
+        path = Path(__file__).resolve().parent.parent / "tools" / "trading" / "Migrate-TradingBenchmarkDefinitions.py"
+        spec = importlib.util.spec_from_file_location("_migrate_benchmarks", path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        conn = self.conn
+        conn.execute("ALTER TABLE metadata ADD COLUMN updated_at TEXT")  # the production schema has it
+        conn.execute("INSERT INTO security (id, symbol, isin, name, asset_type) "
+                     "VALUES (91,'SPPW','IE00BFY0GT14','SPDR MSCI World UCITS ETF','etf')")
+        conn.execute("INSERT INTO market_data (security_id, trade_date, close, adjusted_close, currency) "
+                     "SELECT 91, trade_date, close, close, currency FROM market_data WHERE security_id=1")
+        conn.commit()
+        first = migration.apply_migration(conn)
+        standard = first["standard_benchmark"]
+        bm.update_definition(conn, standard["id"], name="Welt (Ersatz)")  # renamed by the user
+        second = migration.apply_migration(conn)
+        self.assertEqual(second["standard_benchmark"]["id"], standard["id"])
+        self.assertEqual(second["after"]["definitions"], 1)
+        self.assertEqual(second["after"]["feature_version"], "1")
+
     def test_seed_standard_marks_the_substitute(self):
         conn = self.conn
         self.assertIsNone(bm.seed_standard(conn))  # no MSCI series in the fixture

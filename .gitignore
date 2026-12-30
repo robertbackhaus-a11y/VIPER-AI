@@ -13,8 +13,12 @@
 .env
 .env.*
 !.env.example
-secrets*
-credentials*
+# Credential files stay out of the repository; the source module viper_ai/shared/services/credentials.py is code.
+secrets.json
+secrets.*.json
+credentials.json
+credentials.*.json
+*.credentials.json
 *.pem
 *.key
 tools/trading/universe/*_local.json

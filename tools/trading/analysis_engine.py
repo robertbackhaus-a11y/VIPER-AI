@@ -1134,11 +1134,11 @@ def build_portfolio_context(
         def _strategy_fractions(exposure) -> dict[str, float]:
             return mixed_shares.get(exposure.security_id) or {exposure.strategy.value: 1.0}
 
-        strategy_valid = all(
-            exposure.strategy_quality.status is AvailabilityStatus.AVAILABLE
-            and StrategyType.UNKNOWN.value not in _strategy_fractions(exposure)
-            for exposure in exposures
-        )
+        def _strategy_assigned(exposure) -> bool:
+            return (exposure.strategy_quality.status is AvailabilityStatus.AVAILABLE
+                    and StrategyType.UNKNOWN.value not in _strategy_fractions(exposure))
+
+        strategy_valid = all(_strategy_assigned(exposure) for exposure in exposures)
         target_scope_complete = all(
             set(_strategy_fractions(exposure)) <= {StrategyType.SWING.value, StrategyType.LONG_TERM.value}
             for exposure in exposures
@@ -1183,37 +1183,23 @@ def build_portfolio_context(
                 evaluation_as_of,
             )
 
-        # Display-only allocation for the dashboard: the known long-term/swing shares plus a separate
-        # "unassigned" segment, computed even when some positions lack a valid strategy assignment.
-        # These values NEVER feed planner, sizing or guardrail logic (those keep using the strict
-        # swing_weight_pct / long_term_weight_pct above, which stay None when assignments are incomplete).
-        display_allocation_details: list[str] = []
-        display_swing_weight_pct: Optional[float] = None
-        display_long_term_weight_pct: Optional[float] = None
-        display_unassigned_weight_pct: Optional[float] = None
-        if total_market_value is not None and total_market_value > 0:
-            display_swing_value = 0.0
-            display_long_term_value = 0.0
-            display_unassigned_value = 0.0
-            for exposure in exposures:
+        # Display-only allocation for the dashboard. Basis is the VALUED part of the depot (positions with an EUR
+        # valuation); positions without one are counted, never estimated. A position without a valid strategy
+        # assignment goes whole into "unassigned"; Tactical is a strategy of its own. These values NEVER feed
+        # planner, sizing or guardrail logic (those keep the strict swing_weight_pct / long_term_weight_pct above).
+        valued = [e for e in exposures if e.valuation_quality.status is AvailabilityStatus.AVAILABLE]
+        display_base_value = sum(float(e.market_value_eur or 0.0) for e in valued)
+        display_shares: dict[str, Optional[float]] = dict.fromkeys(("swing", "long_term", "tactical", "unassigned"))
+        if display_base_value > 0:
+            values = dict.fromkeys(display_shares, 0.0)
+            for exposure in valued:
                 value = float(exposure.market_value_eur or 0.0)
-                fractions = _strategy_fractions(exposure)
-                assigned = sum(
-                    fraction for key, fraction in fractions.items()
-                    if key in (StrategyType.SWING.value, StrategyType.LONG_TERM.value)
-                )
-                display_swing_value += value * fractions.get(StrategyType.SWING.value, 0.0)
-                display_long_term_value += value * fractions.get(StrategyType.LONG_TERM.value, 0.0)
-                display_unassigned_value += value * (1.0 - assigned)
-            display_swing_weight_pct = display_swing_value / float(total_market_value) * 100.0
-            display_long_term_weight_pct = display_long_term_value / float(total_market_value) * 100.0
-            display_unassigned_weight_pct = display_unassigned_value / float(total_market_value) * 100.0
-            if not valuation_complete:
-                display_allocation_details.append(
-                    "some positions lack an EUR valuation; their value is not included in the display allocation"
-                )
-        else:
-            display_allocation_details.append("portfolio market value must be positive")
+                if not _strategy_assigned(exposure):
+                    values["unassigned"] += value
+                    continue
+                for key, fraction in _strategy_fractions(exposure).items():
+                    values[key if key in values else "unassigned"] += value * fraction
+            display_shares = {key: value / display_base_value * 100.0 for key, value in values.items()}
 
         current_exposure = next(
             (
@@ -1274,10 +1260,13 @@ def build_portfolio_context(
             current_security_weight_pct=current_security_weight,
             allocation_quality=allocation_quality,
             allocation_guardrails=guardrails,
-            display_swing_weight_pct=display_swing_weight_pct,
-            display_long_term_weight_pct=display_long_term_weight_pct,
-            display_unassigned_weight_pct=display_unassigned_weight_pct,
-            display_allocation_details=tuple(display_allocation_details),
+            display_swing_weight_pct=display_shares["swing"],
+            display_long_term_weight_pct=display_shares["long_term"],
+            display_tactical_weight_pct=display_shares["tactical"],
+            display_unassigned_weight_pct=display_shares["unassigned"],
+            display_base_value=display_base_value if display_base_value > 0 else None,
+            display_unvalued_positions=len(exposures) - len(valued),
+            display_unassigned_positions=sum(1 for e in exposures if not _strategy_assigned(e)),
             exposures=exposures,
             external_funding_available=capital_state.external_funding_available,
         )

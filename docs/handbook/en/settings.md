@@ -43,7 +43,7 @@ Chat and Intelligence use the provider under **KI-Anbieter**:
 1. Choose the provider, check URL and model, **Speichern** (save).
 2. Store, change or remove the API key in the provider section. The key is kept outside `settings.json` (its own file in the settings folder). Alternatively set it as a user environment variable (Windows: `setx OPENAI_API_KEY "…"`) and restart VIPER-AI; a key from the environment variable is still preferred.
 3. The **Verbindung testen** (test connection) button checks authentication, endpoint and model selection separately; the message names the step that failed instead of a general provider error.
-4. The model list of the chosen provider is shown in the provider section; changing the provider refreshes the model selection.
+4. The page opens at once, even when the provider cannot be reached. The model list of the provider chosen in the form then loads on its own and appears in the provider section; changing the provider reloads it and turns the model field into a selection. The diagnosis also fills in afterwards.
 
 With OpenAI and Anthropic the chat questions, the results of the read-only tools and the analysis context go to the cloud provider. With Ollama and Basalt everything stays on the computer.
 

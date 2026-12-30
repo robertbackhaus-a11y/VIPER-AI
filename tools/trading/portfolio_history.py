@@ -128,13 +128,14 @@ def holdings(conn: sqlite3.Connection, as_of: Optional[str] = None) -> dict[str,
             "day_change_pct": day_pct, "day_change_eur": day_eur, "day_coverage_pct": day_coverage,
             "cash_eur": _num(context.cash_available), "cash_as_of": context.capital_state_as_of,
             "swing_weight_pct": _num(context.swing_weight_pct), "long_term_weight_pct": _num(context.long_term_weight_pct),
-            # Display-only allocation shares (dashboard). Computed even when some positions lack a valid
-            # strategy assignment; ``unassigned_weight_pct`` names the share that is not assigned to
-            # long-term or swing. These never feed planner/sizing logic (which use the strict fields above).
+            # Display-only allocation shares (dashboard), based on the valued part of the depot; never planner input.
             "display_swing_weight_pct": _num(context.display_swing_weight_pct),
             "display_long_term_weight_pct": _num(context.display_long_term_weight_pct),
+            "display_tactical_weight_pct": _num(context.display_tactical_weight_pct),
             "display_unassigned_weight_pct": _num(context.display_unassigned_weight_pct),
-            "display_allocation_details": list(context.display_allocation_details),
+            "display_base_value_eur": _num(context.display_base_value),
+            "display_unvalued_positions": context.display_unvalued_positions,
+            "display_unassigned_positions": context.display_unassigned_positions,
         },
         "positions": rows,
     }

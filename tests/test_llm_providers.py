@@ -14,7 +14,7 @@ import sys
 import types
 import unittest
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Optional
 
 from viper_ai.shared.services import credentials, llm_client, settings as settings_mod
 from viper_ai.shared.services import tool_loop
@@ -350,6 +350,38 @@ class ProviderTest(unittest.TestCase):
             finally:
                 settings_mod.app_dir = original
                 os.environ.pop("OPENAI_API_KEY", None)
+
+    # the settings page: key status at once, the model list on its own request ------------------------------------------
+    def test_key_status_never_waits_for_the_provider(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from fastapi.testclient import TestClient
+        from tests import test_investment_review as review
+        from web.app import create_app
+
+        def unreachable(*args, **kwargs):
+            raise AssertionError("the key status must not contact the provider")
+
+        original, original_dir = llm_client.check, settings_mod.app_dir
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
+            db = Path(folder) / "providers.db"
+            source, dest = review.PerformanceAttributionTest()._prepare(), sqlite3.connect(db)
+            source.backup(dest)
+            source.close()
+            dest.close()
+            settings_mod.app_dir = lambda: Path(folder)
+            llm_client.check = unreachable
+            try:
+                with TestClient(create_app(str(db)), base_url="http://127.0.0.1:8765") as client:
+                    keys = client.get("/api/providers").json()["keys"]
+                    self.assertEqual([k["provider"] for k in keys], list(credentials.PROVIDERS))
+                    llm_client.check = lambda s, timeout=2.0: llm_client.OllamaStatus(False, error="offline")
+                    listing = client.get("/api/providers/models?provider=openai").json()
+                    self.assertEqual((listing["provider"], listing["reachable"], listing["models"]), ("openai", False, []))
+            finally:
+                llm_client.check = original
+                settings_mod.app_dir = original_dir
 
 
 if __name__ == "__main__":

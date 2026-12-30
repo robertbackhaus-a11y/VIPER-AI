@@ -43,7 +43,7 @@ Chat und Intelligence verwenden den Anbieter unter **KI-Anbieter**:
 1. Anbieter wählen, URL und Modell prüfen, **Speichern**.
 2. API-Schlüssel im Anbieterbereich hinterlegen, ändern oder entfernen. Der Schlüssel wird außerhalb von `settings.json` gespeichert (eigene Datei im Einstellungsordner). Alternativ weiterhin als Umgebungsvariable des Benutzers setzen (Windows: `setx OPENAI_API_KEY "…"`) und VIPER-AI neu starten; ein Schlüssel aus der Umgebungsvariable wird bevorzugt verwendet.
 3. Über den Button **Verbindung testen** wird Authentifizierung, Endpunkt und Modellauswahl getrennt geprüft; die Meldung nennt den fehlgeschlagenen Schritt statt eines pauschalen Providerfehlers.
-4. Die Modellliste des gewählten Anbieters wird im Anbieterbereich angezeigt; beim Wechsel des Anbieters aktualisiert sich die Modellauswahl.
+4. Die Seite öffnet sofort, auch wenn der Anbieter nicht erreichbar ist. Die Modellliste des im Formular gewählten Anbieters wird danach separat geladen und im Anbieterbereich angezeigt; beim Wechsel des Anbieters wird sie neu geladen und das Modellfeld wird zur Auswahl. Die Diagnose ergänzt sich ebenfalls nachträglich.
 
 Bei OpenAI und Anthropic gehen die Fragen des Chats, die Ergebnisse der lesenden Werkzeuge und der Analysekontext an den Cloud-Anbieter. Mit Ollama und Basalt bleibt alles auf dem Rechner.
 

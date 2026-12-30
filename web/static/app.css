@@ -95,4 +95,5 @@ details.ref { display: inline-block; position: relative; margin: 0 1px; } detail
 .benchmark-row { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin: .7rem 0; }
 .benchmark-row select:first-child { flex: 1 1 16rem; min-width: 0; }
 .benchmark-row input { width: 6rem; }
+.row-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .benchmark-context { margin-bottom: .75rem; }

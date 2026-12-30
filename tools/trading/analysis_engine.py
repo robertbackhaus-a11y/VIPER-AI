@@ -1183,6 +1183,38 @@ def build_portfolio_context(
                 evaluation_as_of,
             )
 
+        # Display-only allocation for the dashboard: the known long-term/swing shares plus a separate
+        # "unassigned" segment, computed even when some positions lack a valid strategy assignment.
+        # These values NEVER feed planner, sizing or guardrail logic (those keep using the strict
+        # swing_weight_pct / long_term_weight_pct above, which stay None when assignments are incomplete).
+        display_allocation_details: list[str] = []
+        display_swing_weight_pct: Optional[float] = None
+        display_long_term_weight_pct: Optional[float] = None
+        display_unassigned_weight_pct: Optional[float] = None
+        if total_market_value is not None and total_market_value > 0:
+            display_swing_value = 0.0
+            display_long_term_value = 0.0
+            display_unassigned_value = 0.0
+            for exposure in exposures:
+                value = float(exposure.market_value_eur or 0.0)
+                fractions = _strategy_fractions(exposure)
+                assigned = sum(
+                    fraction for key, fraction in fractions.items()
+                    if key in (StrategyType.SWING.value, StrategyType.LONG_TERM.value)
+                )
+                display_swing_value += value * fractions.get(StrategyType.SWING.value, 0.0)
+                display_long_term_value += value * fractions.get(StrategyType.LONG_TERM.value, 0.0)
+                display_unassigned_value += value * (1.0 - assigned)
+            display_swing_weight_pct = display_swing_value / float(total_market_value) * 100.0
+            display_long_term_weight_pct = display_long_term_value / float(total_market_value) * 100.0
+            display_unassigned_weight_pct = display_unassigned_value / float(total_market_value) * 100.0
+            if not valuation_complete:
+                display_allocation_details.append(
+                    "some positions lack an EUR valuation; their value is not included in the display allocation"
+                )
+        else:
+            display_allocation_details.append("portfolio market value must be positive")
+
         current_exposure = next(
             (
                 exposure
@@ -1242,6 +1274,10 @@ def build_portfolio_context(
             current_security_weight_pct=current_security_weight,
             allocation_quality=allocation_quality,
             allocation_guardrails=guardrails,
+            display_swing_weight_pct=display_swing_weight_pct,
+            display_long_term_weight_pct=display_long_term_weight_pct,
+            display_unassigned_weight_pct=display_unassigned_weight_pct,
+            display_allocation_details=tuple(display_allocation_details),
             exposures=exposures,
             external_funding_available=capital_state.external_funding_available,
         )

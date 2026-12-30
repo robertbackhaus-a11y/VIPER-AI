@@ -95,8 +95,18 @@ export async function render(target) {
 
   drawHistory();
   donut(allocation, portfolio.positions.filter((p) => p.market_value_eur).map((p) => ({ name: p.symbol, value: round(p.market_value_eur) })));
-  donut(strategy, [[T("Swing"), t.swing_weight_pct], [T("Long-Term"), t.long_term_weight_pct]].filter(([, v]) => v !== null && v !== undefined)
-    .map(([name, w]) => ({ name, value: round(w) })), (p) => T("{0}<br>{1} des Depotwerts", p.name, pct(p.value)));
+  // Strategy allocation: display-only shares that also cover positions without a valid strategy assignment.
+  // ``unassigned_weight_pct`` is the share not assigned to long-term or swing; it is shown separately, never guessed.
+  const strategyParts = [
+    [T("Swing"), t.display_swing_weight_pct],
+    [T("Long-Term"), t.display_long_term_weight_pct],
+    [T("Nicht zugeordnet"), t.display_unassigned_weight_pct],
+  ].filter(([, v]) => v !== null && v !== undefined)
+    .map(([name, w]) => ({ name, value: round(w) }));
+  donut(strategy, strategyParts, (p) => T("{0}<br>{1} des Depotwerts", p.name, pct(p.value)));
+  if (Array.isArray(t.display_allocation_details) && t.display_allocation_details.length) {
+    strategy.replaceChildren(el("p", { class: "note warning small" }, T("Strategiezuordnung unvollständig: "), t.display_allocation_details.join("; ")));
+  }
   if (sectors && sectors.ok !== false && Array.isArray(sectors.sectors)) {
     donut(sector, sectors.sectors.map((s) => ({ name: s.kind === "unassigned" ? T("Nicht zugeordnet") : s.kind === "etf_category" ? T("{0} (ETF)", s.label) : s.label, value: round(s.market_value_eur) })));
   } else {

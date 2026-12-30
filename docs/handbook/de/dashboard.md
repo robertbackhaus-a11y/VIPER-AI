@@ -55,7 +55,7 @@ Weiter unten folgen Top/Flop heute, beste und schwächste Positionen, die Positi
 
 - **Depotwert und Rendite sind verschiedene Kennzahlen.** Ein steigender Depotwert kann allein aus Einzahlungen stammen; die zeitgewichtete Rendite rechnet Zu- und Abflüsse heraus.
 - **„Nicht berechenbar“** bei der Rendite heißt: Im Zeitraum fehlt an mindestens einem Tag ein vollständiger Depotwert. Nichts wird geschätzt.
-- **Allokation nach Strategie** zeigt Long-Term und Swing. Liegt ein Anteil außerhalb des Zielbands der Depotstrategie, erscheint im Block „Portfolio laut Engine“ ein Allokationshinweis.
+- **Allokation nach Strategie** zeigt Long-Term und Swing. Auch wenn einzelnen Positionen eine Strategie fehlt, werden die Anteile der bereits zugeordneten Positionen angezeigt; nicht zugeordnete Positionen erscheinen separat als „Nicht zugeordnet“ und werden nicht geraten. Liegt ein Anteil außerhalb des Zielbands der Depotstrategie, erscheint im Block „Portfolio laut Engine“ ein Allokationshinweis. Diese Anzeige ist reine Darstellung: Planner, Konstruktion, Monitoring und Risikoanalyse bleiben streng und melden die Allokation als nicht verfügbar, solange die Zuordnung unvollständig ist.
 - **Der Planner-Block ist eine Simulation.** „SELL 1“ heißt: Die Engine würde nach den Regeln eine Position vollständig verkaufen. Es entsteht keine Order.
 - **„Externes Kapital für den Plan: nicht nötig“** bedeutet: Alle geplanten Käufe passen in das Cash über der Reserve.
 

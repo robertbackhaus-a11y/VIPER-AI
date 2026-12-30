@@ -1,12 +1,13 @@
 # VIPER-AI – Roadmap
 
 **Stand:** 29.12.2026
-**Ausgangspunkt:** VIPER-AI v1.13.0
-**Erreicht:** VIPER-AI v1.13.0 (29.12.2026, Portfolio Benchmarking)
+**Ausgangspunkt:** VIPER-AI v1.13.1
+**Erreicht:** VIPER-AI v1.13.1 (29.12.2026, Korrekturrelease: Dashboard-Strategieallokation bei unvollständiger Zuordnung)
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
 Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen, mit v1.4.3 auch M3b. Zuletzt abgeschlossen:
+v1.13.1 – Korrekturrelease Dashboard-Strategieallokation (Long-Term/Swing-Anteile auch bei teilweiser Zuordnung, nicht zugeordnete Positionen separat).
 v1.13.0 – Portfolio Benchmarking.
 
 ## Status

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-29
+
+Correction release. The dashboard strategy allocation showed only a grey ring for a depot whose strategy assignments were incomplete (one position without a valid assignment withheld the whole allocation). No schema change, no new dependency, no change to existing strategy assignments.
+
+### Fixed
+- Dashboard strategy allocation (`/api/portfolio` → `dashboard.js`): the Long-Term and Swing shares are now shown even when some positions lack a valid strategy assignment. Positions that are not assigned to Long-Term or Swing are named separately as "Nicht zugeordnet" instead of being guessed or dropped, and a note lists the incomplete-assignment reasons. Missing valuations stay transparent through the existing valuation status.
+
+### Kept strict
+- The planner, portfolio construction, depot strategy, monitoring and risk analysis keep using the strict allocation fields, which stay unavailable when assignments are incomplete. The new display-only shares never feed capital-related planner decisions; the strict prerequisites are not weakened by this presentation fix.
+
 ## [1.13.0] - 2026-12-29
 
 Portfolio benchmarking. One additive table (`benchmark_assignment`, created with the first saved assignment), no new dependency.

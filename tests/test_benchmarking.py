@@ -75,6 +75,93 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(result["benchmark_pct"], 0)
         self.assertTrue(bm.compare(conn, "MAX")["available"])
 
+    def test_definitions_default_and_targeted_delete(self):
+        conn = self.conn
+        bm.save(conn, None, "2026-01-12", [component(1)])
+        bm.save(conn, None, "2026-01-13", [component(2)])
+        world = bm.create_definition(conn, "Welt", [component(1, 60), component(2, 40)])
+        self.assertEqual([c["symbol"] for c in world["components"]], ["AAA", "BBB"])
+        with self.assertRaises(ValueError):
+            bm.create_definition(conn, "Welt", [component(1)])
+        self.assertEqual(bm.update_definition(conn, world["id"], name="Welt 60/40")["name"], "Welt 60/40")
+        self.assertEqual(bm.set_default(conn, 1, world["id"])["id"], world["id"])
+        self.assertIsNone(bm.default(conn, 2))  # a standard benchmark is never shared implicitly
+        bm.delete_assignment(conn, None, "2026-01-12")
+        self.assertEqual([a["since"] for a in bm.history(conn)], ["2026-01-13"])
+        with self.assertRaises(ValueError):
+            bm.delete_assignment(conn, None, "2026-01-12")
+        bm.delete_definition(conn, world["id"])
+        self.assertEqual(bm.definitions(conn), [])
+        self.assertIsNone(bm.default(conn, 1))
+        self.assertEqual([a["since"] for a in bm.history(conn)], ["2026-01-13"])  # history kept
+
+    def test_temporary_comparison_keeps_the_stored_history(self):
+        conn = self.conn
+        bm.save(conn, None, "2026-01-12", [component(1)])
+        other = bm.create_definition(conn, "Nur BBB", [component(2)])
+        stored = bm.history(conn)
+        result = bm.compare(conn, "MAX", definition_id=other["id"])
+        self.assertTrue(result["available"], result.get("reason"))
+        self.assertEqual(result["temporary"]["id"], other["id"])
+        self.assertIsNone(result["active"])
+        self.assertEqual(bm.history(conn), stored)
+        self.assertIsNone(bm.default(conn))
+        with self.assertRaises(ValueError):
+            bm.compare(conn, "MAX", definition_id=999999)
+
+    def test_seed_standard_marks_the_substitute(self):
+        conn = self.conn
+        self.assertIsNone(bm.seed_standard(conn))  # no MSCI series in the fixture
+        conn.execute("INSERT INTO security (id, symbol, isin, name, asset_type) "
+                     "VALUES (91,'SPPW','IE00BFY0GT14','SPDR MSCI World UCITS ETF','etf')")
+        self.assertIsNone(bm.seed_standard(conn))  # an ETF without adjusted quotes is no reference
+        conn.execute("INSERT INTO market_data (security_id, trade_date, close, adjusted_close, currency) "
+                      "SELECT 91, trade_date, close, close, currency FROM market_data WHERE security_id=1")
+        etf = bm.seed_standard(conn)
+        self.assertTrue(etf["substitute"])
+        self.assertEqual(etf["components"][0]["symbol"], "SPPW")
+        self.assertEqual(etf["components"][0]["kind"], "adjusted")
+        bm.save(conn, None, "2026-01-12", [component(1)])
+        self.assertEqual([a["since"] for a in bm.history(conn)], ["2026-01-12"])  # assignment untouched
+
+    def test_web_benchmark_management(self):
+        from fastapi.testclient import TestClient
+        from web.app import PORTFOLIO_HEADER, create_app
+
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
+            db = Path(folder) / "benchmark-web.db"
+            dest = sqlite3.connect(db)
+            self.conn.backup(dest)
+            dest.close()
+            app = create_app(str(db))
+            with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+                headers = {PORTFOLIO_HEADER: "1"}
+                payload = {"since": "2026-01-12", "components": [component(1)]}
+                self.assertEqual(client.post("/api/benchmarks", json=payload, headers=headers).status_code, 200)
+                created = client.post("/api/benchmark-definitions",
+                                      json={"name": "Welt", "components": [component(1, 60), component(2, 40)]},
+                                      headers=headers).json()
+                self.assertTrue(created["ok"], created)
+                did = created["definition"]["id"]
+                renamed = client.put(f"/api/benchmark-definitions/{did}", json={"name": "Welt 60/40"}, headers=headers)
+                self.assertEqual(renamed.json()["definition"]["name"], "Welt 60/40")
+                standard = client.post("/api/benchmark-default", json={"benchmark_id": did}, headers=headers).json()
+                self.assertEqual(standard["default"]["id"], did)
+                compared = client.get(f"/api/benchmark?period=MAX&benchmark={did}", headers=headers).json()
+                self.assertTrue(compared["available"], compared.get("message"))
+                self.assertEqual(compared["temporary"]["id"], did)
+                listed = client.get("/api/benchmarks", headers=headers).json()
+                self.assertEqual([d["id"] for d in listed["definitions"]], [did])
+                self.assertEqual(listed["default"]["id"], did)
+                self.assertEqual(len(listed["history"]), 1)
+                self.assertEqual(client.request("DELETE", "/api/benchmark-assignments",
+                                               json={"since": "2026-01-12"}, headers=headers).json()["ok"], True)
+                self.assertEqual(client.delete(f"/api/benchmark-definitions/{did}", headers=headers).json()["ok"], True)
+                after = client.get("/api/benchmarks", headers=headers).json()
+                self.assertEqual(after["definitions"], [])
+                self.assertIsNone(after["default"])
+                self.assertEqual(after["history"], [])
+
     def test_web_and_read_tool(self):
         from fastapi.testclient import TestClient
         from web.app import PORTFOLIO_HEADER, create_app

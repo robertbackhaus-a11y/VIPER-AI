@@ -1,54 +1,134 @@
 // Copyright (C) 2026 Robert Backhaus
 // SPDX-License-Identifier: Apache-2.0
-import { DASH, dataTable, day, disposeCharts, echart, el, eur, failure, get, loading, num, panel, pct, post, read, T } from "./core.js";
+import { DASH, api, dataTable, day, disposeCharts, echart, el, eur, failure, get, loading, num, panel, pct, post, read, T } from "./core.js";
 
 const kinds = { price: T("Kursindex / Kurs"), total: T("Total-Return-Index"), adjusted: T("ETF · bereinigt") };
 function description(entry) {
   return entry.components.map(c => `${c.symbol} · ${pct(c.weight, 2)} · ${kinds[c.kind]}`).join(" + ");
 }
+const label = d => d.name + (d.substitute ? T(" (Ersatzreferenz)") : "");
+const put = (path, body = {}) => api(path, { method: "PUT", body: JSON.stringify(body) });
+const del = (path, body = {}) => api(path, { method: "DELETE", body: JSON.stringify(body) });
 
+/** The named benchmarks: create, rename, edit and delete. Depot assignments and their history are never touched. */
 export async function editor() {
   const config = await get("/api/benchmarks");
-  const since = el("input", { type: "date", required: true });
   const rows = el("div");
   const message = el("div", { class: "note error", hidden: true });
+  const note = text => { message.hidden = !text; message.textContent = text || ""; };
   function add(component) {
     const security = el("select", { required: true, "aria-label": T("Referenz") },
       el("option", { value: "" }, T("Referenz wählen")),
       config.securities.map(s => el("option", { value: s.id, selected: s.id === component?.id }, `${s.symbol || ""} · ${s.name} (#${s.id})`)));
     const kind = el("select", { "aria-label": T("Kursart") },
-      Object.entries(kinds).map(([key, label]) => el("option", { value: key, selected: key === component?.kind }, label)));
+      Object.entries(kinds).map(([key, text]) => el("option", { value: key, selected: key === component?.kind }, text)));
     const weight = el("input", { type: "number", min: 0, max: 100, step: "any", required: true,
       "aria-label": T("Gewicht in Prozent"), title: T("Gewicht in Prozent"), value: component?.weight ?? (rows.childElementCount ? 0 : 100) });
     const row = el("div", { class: "benchmark-row" }, security, kind, weight, "%",
       el("button", { type: "button", onclick: () => row.remove() }, T("Entfernen")));
     rows.append(row);
   }
+  const basket = () => Array.from(rows.children, row => {
+    const [security, kind, weight] = row.children;
+    return { id: Number(security.value), kind: kind.value, weight: weight.valueAsNumber };
+  });
+
+  // -- the named benchmarks -------------------------------------------------
+  const name = el("input", { required: true, "aria-label": T("Name der Benchmark"), placeholder: T("Name der Benchmark") });
+  const substitute = el("input", { type: "checkbox", "aria-label": T("Ausdrücklich als Ersatzreferenz kennzeichnen") });
+  const create = el("button", { class: "primary", onclick: async () => {
+    note("");
+    try {
+      await post("/api/benchmark-definitions", { name: name.value, components: basket(), substitute: substitute.checked });
+      location.reload();
+    } catch (error) { note(error.message); }
+  } }, T("Benchmark anlegen"));
+  add();
+
+  const list = panel(T("Verfügbare Benchmarks"),
+    el("p", { class: "muted" }, T("Eine Benchmark ist eine benannte Referenz (einzelner Index, ein ETF oder gewichtete Kombination). Sie ist unabhängig von jeder Depotzuordnung.")),
+    config.definitions.length ? dataTable(config.definitions.map(d => ({ id: d.id, name: label(d), components: description(d) })),
+      [{ key: "name", label: T("Name") }, { key: "components", label: T("Referenz") }],
+      { onRow: row => el("div", {},
+        el("button", { type: "button", onclick: async () => {
+          note("");
+          try {
+            await put(`/api/benchmark-definitions/${row.id}`, { name: row.name });
+            location.reload();
+          } catch (error) { note(error.message); }
+        } }, T("Umbenennen")), " ",
+        el("button", { type: "button", onclick: async () => {
+          note("");
+          try {
+            await del(`/api/benchmark-definitions/${row.id}`);
+            location.reload();
+          } catch (error) { note(error.message); }
+        } }, T("Löschen"))) }) : null,
+    el("p", { class: "muted small" }, T("Beim Löschen einer Benchmark bleiben die gespeicherten Depotzuordnungen und ihre Historie erhalten.")));
+
+  // -- the standard benchmark of this depot ----------------------------------
+  const standard = el("select", { "aria-label": T("Standardbenchmark") },
+    el("option", { value: "" }, T("Keine Standardbenchmark")),
+    config.definitions.map(d => el("option", { value: d.id, selected: config.default?.id === d.id }, label(d))));
+  const standardPanel = panel(T("Standardbenchmark dieses Depots"),
+    el("p", { class: "muted" }, T("Die Standardbenchmark gilt nur für dieses Depot und überschreibt keine vorhandene individuelle Zuordnung.")),
+    standard, " ", el("button", { type: "button", onclick: async () => {
+      note("");
+      try {
+        await post("/api/benchmark-default", { benchmark_id: standard.value ? Number(standard.value) : null });
+        location.reload();
+      } catch (error) { note(error.message); }
+    } }, T("Standardbenchmark festlegen")));
+
+  // -- the dated assignments of this depot -----------------------------------
+  const since = el("input", { type: "date", required: true });
+  const assignRows = el("div");
+  function addAssignment(component) {
+    const security = el("select", { required: true, "aria-label": T("Referenz") },
+      el("option", { value: "" }, T("Referenz wählen")),
+      config.securities.map(s => el("option", { value: s.id, selected: s.id === component?.id }, `${s.symbol || ""} · ${s.name} (#${s.id})`)));
+    const kind = el("select", { "aria-label": T("Kursart") },
+      Object.entries(kinds).map(([key, text]) => el("option", { value: key, selected: key === component?.kind }, text)));
+    const weight = el("input", { type: "number", min: 0, max: 100, step: "any", required: true,
+      "aria-label": T("Gewicht in Prozent"), title: T("Gewicht in Prozent"), value: component?.weight ?? (assignRows.childElementCount ? 0 : 100) });
+    assignRows.append(el("div", { class: "benchmark-row" }, security, kind, weight, "%",
+      el("button", { type: "button", onclick: () => assignRows.lastChild.remove() }, T("Entfernen"))));
+  }
   const last = config.history.at(-1);
-  if (last) last.components.forEach(add);
-  else add();
+  if (last) last.components.forEach(addAssignment);
+  else addAssignment();
   const submit = el("button", { class: "primary" }, T("Benchmark speichern"));
   const form = el("form", { onsubmit: async event => {
     event.preventDefault();
     submit.disabled = true;
+    note("");
     try {
-      const components = Array.from(rows.children, row => {
+      const components = Array.from(assignRows.children, row => {
         const [security, kind, weight] = row.children;
         return { id: Number(security.value), kind: kind.value, weight: weight.valueAsNumber };
       });
       await post("/api/benchmarks", { since: since.value, components });
       location.reload();
     } catch (error) {
-      message.hidden = false;
-      message.textContent = error.message;
+      note(error.message);
       submit.disabled = false;
     }
-  } }, el("label", {}, T("Gültig ab"), " ", since), rows,
-  el("button", { type: "button", onclick: () => add() }, T("+ Referenz")), " ", submit, message);
-  return panel(T("Benchmark"), el("p", { class: "muted" },
-    T("Eigene Zuordnung für die gewählte Sicht. Gewichte zusammen 100 %. Wechsel zum Schlusskurs. Frühere Einträge bleiben erhalten.")),
-    config.history.slice().reverse().map(h => el("p", {}, day(h.since), " · ", description(h))),
-    form, el("a", { href: "#/benchmark" }, T("Zum Benchmarking")));
+  } }, el("label", {}, T("Gültig ab"), " ", since), assignRows,
+  el("button", { type: "button", onclick: () => addAssignment() }, T("+ Referenz")), " ", submit);
+  const history = panel(T("Zuordnung dieses Depots"),
+    el("p", { class: "muted" }, T("Eigene Zuordnung für die gewählte Sicht. Gewichte zusammen 100 %. Wechsel zum Schlusskurs. Frühere Einträge bleiben erhalten.")),
+    config.history.length ? dataTable(config.history.slice().reverse().map(h => ({ since: h.since, components: description(h) })),
+      [{ key: "since", label: T("Gültig ab"), fmt: v => day(v) }, { key: "components", label: T("Referenz") }],
+      { onRow: row => el("button", { type: "button", onclick: async () => {
+        note("");
+        try {
+          await del("/api/benchmark-assignments", { since: row.since });
+          location.reload();
+        } catch (error) { note(error.message); }
+      } }, T("Löschen")) }) : null,
+    form);
+  return panel(T("Benchmark"), message, list, standardPanel, history,
+    el("a", { href: "#/benchmark" }, T("Zum Benchmarking")));
 }
 
 const depot = T("Depot");
@@ -58,7 +138,16 @@ const percent = value => pct(value, 2);
 const metric = (name, value, sub) => el("div", { class: "kpi" }, el("div", { class: "label" }, name),
   el("div", { class: "value" }, value), el("div", { class: "sub" }, sub));
 
-export async function render(target) {
+export async function render(target, arg) {
+  if (arg === "edit") {
+    target.replaceChildren(await editor());
+    return;
+  }
+  const config = await get("/api/benchmarks");
+  let chosen = "";  // "" = the historically assigned depot benchmark
+  const choice = el("select", { "aria-label": T("Benchmark"), onchange: () => { chosen = choice.value; load(); } },
+    el("option", { value: "" }, T("Historisch zugeordnete Depotbenchmark")),
+    config.definitions.map(d => el("option", { value: d.id, selected: config.default?.id === d.id }, label(d))));
   const period = el("select", { "aria-label": T("Zeitraum"), onchange: () => {
     custom.hidden = period.value !== "custom";
     if (custom.hidden) load();
@@ -74,10 +163,12 @@ export async function render(target) {
     disposeCharts();
     loading(body);
     try {
-      const d = await get(`/api/benchmark?period=${period.value}&start=${start.value}&end=${end.value}`);
+      const d = await get(`/api/benchmark?period=${period.value}&start=${start.value}&end=${end.value}&benchmark=${chosen}`);
       if (id !== request || !target.contains(body)) return;
-      const active = panel(T("Aktive Benchmark"), d.active ? description(d.active) + " · " : "",
-        el("a", { href: "#/strategy" }, T("Depotstrategie")));
+      const active = panel(T("Aktive Benchmark"),
+        d.temporary ? el("p", {}, label(d.temporary), " · ", T("Temporärer Vergleich · keine gespeicherte Änderung"))
+          : d.active ? description(d.active) + " · " : "",
+        el("a", { href: "#/strategy" }, T("Depotstrategie")), " · ", el("a", { href: "#/benchmark/edit" }, T("Benchmarks verwalten")));
       const range = d.start && d.end ? el("p", { class: "muted" }, day(d.start), " – ", day(d.end), " · EUR") : null;
       if (!d.available) {
         body.replaceChildren(active, range || "", el("div", { class: "note warning" }, d.reason));
@@ -107,7 +198,8 @@ export async function render(target) {
       if (id === request) failure(body, error);
     }
   }
-  target.replaceChildren(el("div", { class: "head" }, el("h1", {}, T("Benchmarking")), el("div", {}, period, " ", custom)), body);
+  target.replaceChildren(el("div", { class: "head" }, el("h1", {}, T("Benchmarking")),
+    el("div", {}, choice, " ", period, " ", custom)), body);
   await load();
 }
 

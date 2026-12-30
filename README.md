@@ -214,7 +214,7 @@ Tasks are managed from VIPER's web interface or CLI. Windows uses Task Scheduler
 3. Start VIPER-AI from the Start menu or the optional desktop shortcut.
 4. Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) if your browser does not open automatically.
 
-The installer includes a private Python runtime and the packaged application. It also offers optional startup at logon. To use chat and Intelligence with a local model, install and start Ollama or Basalt separately and select the provider and an available model in VIPER's settings. OpenAI and Anthropic are optional; their API keys are read only from the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), never stored in the settings, and questions and tool results then leave your computer.
+The installer includes a private Python runtime and the packaged application. It also offers optional startup at logon. To use chat and Intelligence with a local model, install and start Ollama or Basalt separately and select the provider and an available model in VIPER's settings. OpenAI and Anthropic are optional; store, change or remove their API keys in the settings provider section (kept outside `settings.json`), or set them as environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), which are still preferred. With a remote provider, questions and tool results then leave your computer.
 
 From PowerShell in the selected installation directory (the example uses the default):
 

@@ -50,8 +50,8 @@ async function depotPanel() {
   return panel(T("Depots"), box, message);
 }
 
-// The language model of chat and analyses: one provider is active; API keys come from environment variables (OPENAI_API_KEY, ANTHROPIC_API_KEY,
-// optional BASALT_API_KEY), never from this form.
+// The language model of chat and analyses: one provider is active.  API keys are kept outside settings.json (see
+// viper_ai/shared/services/credentials.py); an environment variable (OPENAI_API_KEY, ANTHROPIC_API_KEY, BASALT_API_KEY) still wins.
 const PROVIDERS = [["ollama", T("Ollama (lokal)")], ["basalt", T("Basalt (lokal)")], ["openai", T("OpenAI")], ["anthropic", T("Anthropic")]];
 const LANGUAGES = [["de", "Deutsch"], ["en", "English"]];
 const FIELDS = [["language", T("Sprache / Language")], ["llm_provider", T("KI-Anbieter")], ["ollama_base_url", T("Ollama-URL")], ["ollama_model", T("Ollama-Modell")],
@@ -59,9 +59,67 @@ const FIELDS = [["language", T("Sprache / Language")], ["llm_provider", T("KI-An
   ["anthropic_model", T("Anthropic-Modell")], ["trading_db_path", T("Datenbank")],
   ["refresh_interval_s", T("Aktualisierung (Sekunden)")], ["think_enabled", T("Thinking im Chat")]];
 
+/** Provider connection: the key of every provider that needs one (hinterlegen, ändern, entfernen), the model list of the chosen provider and an
+ * explicit connection test whose message names the step that failed instead of a general provider error. */
+async function providerPanel(currentProvider) {
+  const box = el("div");
+  const message = el("div");
+  const select = choice(PROVIDERS, currentProvider);
+  const keys = el("div");
+  const models = el("div");
+  const fail = (error) => message.replaceChildren(el("div", { class: "note error" }, error.message));
+  const run = async (fn, done) => {
+    try {
+      const r = await fn();
+      message.replaceChildren(el("div", { class: "note ok" }, done(r)));
+      await load();
+    } catch (error) {
+      fail(error);
+    }
+  };
+  const keyRow = (k) => {
+    const input = el("input", { type: "password", placeholder: T("Neuer API-Schlüssel"), style: "width:100%" });
+    return el("div", { class: "head", style: "margin:8px 0" },
+      el("div", { style: "min-width:130px" }, el("strong", {}, k.provider),
+        el("div", { class: "muted small" }, k.configured ? (k.environment ? T("aus der Umgebungsvariable") : T("hinterlegt")) : T("nicht hinterlegt"),
+          k.masked ? el("div", { class: "muted small" }, k.masked) : "")),
+      el("div", { style: "flex:1" }, input),
+      el("button", { onclick: () => run(() => post("/api/providers/key", { provider: k.provider, key: input.value }), T("Schlüssel für {0} gespeichert.", k.provider)) }, T("Hinterlegen")), " ",
+      el("button", { class: "danger", onclick: () => run(() => post("/api/providers/key", { provider: k.provider, key: "" }), T("Schlüssel für {0} entfernt.", k.provider)) }, T("Entfernen")));
+  };
+  const load = async () => {
+    const data = await get(`/api/providers?provider=${encodeURIComponent(select.value)}`);
+    keys.replaceChildren(...data.keys.map(keyRow));
+    models.replaceChildren(
+      el("p", { class: "muted small" }, data.reachable ? T("{0} Modelle verfügbar.", data.models.length) : T("Nicht erreichbar: {0}", data.error || T("keine Antwort"))),
+      data.models.length ? el("div", { class: "table-wrap", style: "max-height:220px;overflow:auto" }, el("table", {},
+        el("tbody", {}, data.models.map((m) => el("tr", {}, el("td", {}, m))))) : "");
+    return data;
+  };
+  const test = async () => {
+    message.replaceChildren(el("div", { class: "muted small" }, T("Verbindung wird getestet …")));
+    try {
+      const r = await post("/api/providers/test", { provider: select.value });
+      message.replaceChildren(...r.steps.map((s) => el("div", { class: s.ok ? "note ok" : "note error" }, `${s.step}: ${s.message}`)));
+    } catch (error) {
+      fail(error);
+    }
+  };
+  select.onchange = () => { load().catch(fail); };
+  await load().catch(fail);
+  box.replaceChildren(
+    el("div", { class: "head" }, el("div", { style: "min-width:220px" }, T("Anbieter"), select),
+      el("button", { onclick: test }, T("Verbindung testen"))),
+    keys, models,
+    el("p", { class: "muted small" }, T("Ein Schlüssel aus der Umgebungsvariable wird weiterhin bevorzugt verwendet.")));
+  return panel(T("KI-Anbieter"), box, message);
+}
+
 export async function render(target) {
-  const [diag, current, depots] = await Promise.all([get("/api/diagnostics"), get("/api/settings"), depotPanel()]);
+  const current = await get("/api/settings");
+  const [diag, depots, provider] = await Promise.all([get("/api/diagnostics"), depotPanel(), providerPanel(current.settings.llm_provider)]);
   const inputs = {};
+  const modelFields = {};
   const message = el("div");
   const activeModel = `${current.settings.llm_provider}_model`;
   const formRows = FIELDS.map(([key, label]) => {
@@ -72,8 +130,23 @@ export async function render(target) {
       : key === activeModel && diag.models.length ? modelSelect(value, diag.models)
       : el("input", { value: value ?? "", style: "width:100%" });
     inputs[key] = input;
+    if (key.endsWith("_model")) modelFields[key] = input;
     return [label, input];
   });
+  // the model list belongs to the provider: changing the provider replaces the model field of the newly chosen provider
+  inputs.llm_provider.onchange = async () => {
+    const name = inputs.llm_provider.value;
+    try {
+      const data = await get(`/api/providers?provider=${encodeURIComponent(name)}`);
+      const field = `${name}_model`;
+      if (!modelFields[field]) return;
+      const fresh = data.models.length ? modelSelect(current.settings[field], data.models) : el("input", { value: current.settings[field] ?? "", style: "width:100%" });
+      modelFields[field].replaceWith(fresh);
+      inputs[field] = fresh;
+    } catch (error) {
+      message.replaceChildren(el("div", { class: "note error" }, T("Modellliste nicht abrufbar: {0}", error.message)));
+    }
+  };
   const save = async () => {
     const body = {};
     for (const [key] of FIELDS) {
@@ -100,6 +173,7 @@ export async function render(target) {
       panel(T("Einstellungen"), kv(formRows),
         diag.models.length ? "" : el("p", { class: "muted small" }, T("Der KI-Anbieter ist nicht erreichbar: das Modell kann nur von Hand eingetragen werden.")),
         el("div", { class: "head", style: "margin-top:10px" }, el("button", { class: "primary", onclick: save }, T("Speichern"))), message),
+      el("div", { class: "span-2" }, provider),
       el("div", { class: "span-2" }, depots),
       el("div", { class: "span-2" }, panel(T("Tool-Klassifikation (tool_policy.py)"), el("div", { class: "table-wrap" }, el("table", {},
         el("thead", {}, el("tr", {}, [T("Tool"), T("Klasse"), T("Web")].map((h) => el("th", {}, h)))),

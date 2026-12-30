@@ -2,15 +2,25 @@
 
 ## [Unreleased]
 
+### Fixed
+- OpenAI and Anthropic provider reliability (`viper_ai/shared/services/llm_client.py`): the Anthropic adapter now forwards the thinking/reasoning deltas it receives and maps provider errors to the failing step (authentication, endpoint, model selection) instead of a general provider error. API keys can be stored, changed or removed in the settings provider section (`viper_ai/shared/services/credentials.py`, kept outside `settings.json`); a key from the environment variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `BASALT_API_KEY`) is still preferred. The settings page lists the chosen provider's models, refreshes the model selection on provider change and adds an explicit **Verbindung testen** (test connection) button. Ollama and Basalt are unchanged.
+- Standard benchmark seeding (`benchmarking.seed_standard`): ISIN IE00B4L5Y983 is the iShares Core MSCI World UCITS ETF (IWDA), not the MSCI World Net Total Return index, so it was removed as an index identification. No verified index series is available, so the MSCI World ETF (SPDR MSCI World UCITS ETF, SPPW, ISIN IE00BFY0GT14) stays the explicitly marked substitute reference. No new data source and no additional import logic.
+
 ## [1.13.1] - 2026-12-29
 
-Correction release. The dashboard strategy allocation showed only a grey ring for a depot whose strategy assignments were incomplete (one position without a valid assignment withheld the whole allocation). No schema change, no new dependency, no change to existing strategy assignments.
+Correction release. The dashboard strategy allocation showed only a grey ring for a depot whose strategy assignments were incomplete (one position without a valid assignment withheld the whole allocation), and the benchmarking page offered no way to manage or switch the reference. Two additive tables (`benchmark_definition`, `benchmark_default`, created by `tools/trading/Migrate-TradingBenchmarkDefinitions.py`), no new dependency, no change to existing strategy assignments or their history.
 
 ### Fixed
 - Dashboard strategy allocation (`/api/portfolio` → `dashboard.js`): the Long-Term and Swing shares are now shown even when some positions lack a valid strategy assignment. Positions that are not assigned to Long-Term or Swing are named separately as "Nicht zugeordnet" instead of being guessed or dropped, and a note lists the incomplete-assignment reasons. Missing valuations stay transparent through the existing valuation status.
 
 ### Kept strict
 - The planner, portfolio construction, depot strategy, monitoring and risk analysis keep using the strict allocation fields, which stay unavailable when assignments are incomplete. The new display-only shares never feed capital-related planner decisions; the strict prerequisites are not weakened by this presentation fix.
+
+### Added
+- Benchmark management (page **Benchmarking**): named benchmarks of single indices, ETFs and weighted combinations can be created, renamed, edited and deleted. Existing dated assignments stay editable and can be deleted individually (`DELETE /api/benchmark-assignments`); the stored history is never rewritten by a management action.
+- Direct benchmark selection on page **Benchmarking**: switch the reference of the shown period without touching the depot strategy. The whole selected period is calculated against the chosen benchmark. The historically assigned depot benchmark stays its own choice, and a temporary comparison selection changes no stored benchmark history.
+- A standard benchmark per depot (`POST /api/benchmark-default`). It never overwrites an existing individual assignment.
+- MSCI World as the shipped standard benchmark: the index series (ISIN IE00B4L5Y983, net total return in EUR) is preferred when real quotes exist; otherwise a marked substitute reference (an MSCI World ETF with adjusted history, ISIN IE00BFY0GT14) is offered. Index and ETF are not equated, no prices, positions or transactions are created, and seeding never touches an existing assignment.
 
 ## [1.13.0] - 2026-12-29
 

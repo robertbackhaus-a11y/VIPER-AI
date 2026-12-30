@@ -41,8 +41,9 @@ Chat und Intelligence verwenden den Anbieter unter **KI-Anbieter**:
 | Anthropic | Cloud | Modell `claude-opus-5-6` | `ANTHROPIC_API_KEY` |
 
 1. Anbieter wählen, URL und Modell prüfen, **Speichern**.
-2. Schlüssel nie in die Einstellungen schreiben: als Umgebungsvariable des Benutzers setzen (Windows: `setx OPENAI_API_KEY "…"`) und VIPER-AI neu starten. Die Diagnose zeigt „gesetzt“ oder „nicht gesetzt“.
-3. Nach dem Speichern listet die Diagnose die Modelle des Anbieters; das Modellfeld wird zur Auswahl.
+2. API-Schlüssel im Anbieterbereich hinterlegen, ändern oder entfernen. Der Schlüssel wird außerhalb von `settings.json` gespeichert (eigene Datei im Einstellungsordner). Alternativ weiterhin als Umgebungsvariable des Benutzers setzen (Windows: `setx OPENAI_API_KEY "…"`) und VIPER-AI neu starten; ein Schlüssel aus der Umgebungsvariable wird bevorzugt verwendet.
+3. Über den Button **Verbindung testen** wird Authentifizierung, Endpunkt und Modellauswahl getrennt geprüft; die Meldung nennt den fehlgeschlagenen Schritt statt eines pauschalen Providerfehlers.
+4. Die Modellliste des gewählten Anbieters wird im Anbieterbereich angezeigt; beim Wechsel des Anbieters aktualisiert sich die Modellauswahl.
 
 Bei OpenAI und Anthropic gehen die Fragen des Chats, die Ergebnisse der lesenden Werkzeuge und der Analysekontext an den Cloud-Anbieter. Mit Ollama und Basalt bleibt alles auf dem Rechner.
 

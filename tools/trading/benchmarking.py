@@ -4,6 +4,7 @@
 
 import json
 import math
+import sqlite3
 from datetime import date
 from statistics import fmean, pstdev
 
@@ -24,19 +25,13 @@ def history(conn):
 
 
 def configuration(conn):
-    return {"history": history(conn), "securities": [dict(row) for row in conn.execute(
-        "SELECT id, symbol, name FROM security ORDER BY symbol, name")]}
+    return {"history": history(conn), "definitions": definitions(conn), "default": default(conn),
+            "securities": [dict(row) for row in conn.execute(
+                "SELECT id, symbol, name FROM security ORDER BY symbol, name")]}
 
 
-def save(conn, portfolio_id, since, components):
-    portfolio_scope.require_portfolio(conn, portfolio_id, active=True)
-    if not isinstance(since, str) or len(since) != 10 or since > date.today().isoformat():
-        raise ValueError(T("Ungültiger Benchmark-Stichtag"))
-    try:
-        if date.fromisoformat(since).isoformat() != since:
-            raise ValueError
-    except ValueError:
-        raise ValueError(T("Ungültiger Benchmark-Stichtag")) from None
+def _components(conn, components):
+    """The validated basket: known securities, one kind per component, weights adding up to 100 %."""
     if not isinstance(components, list) or not components:
         raise ValueError(T("Referenz fehlt"))
     selected = {}
@@ -53,14 +48,144 @@ def save(conn, portfolio_id, since, components):
         selected[sid] = {"id": sid, "symbol": row[0] or row[1], "weight": weight, "kind": kind}
     if not math.isclose(sum(c["weight"] for c in selected.values()), 100, rel_tol=0, abs_tol=1e-8):
         raise ValueError(T("Gewichte müssen zusammen 100 % ergeben"))
+    return list(selected.values())
+
+
+def _ensure(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS benchmark_definition (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        components TEXT NOT NULL, substitute INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS benchmark_default (
+        scope INTEGER PRIMARY KEY, benchmark_id INTEGER NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+
+
+def definitions(conn):
+    """The named benchmarks available for a comparison, independent of any depot assignment."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='benchmark_definition'").fetchone():
+        return []
+    return [{"id": row[0], "name": row[1], "components": json.loads(row[2]), "substitute": bool(row[3]),
+             "updated_at": row[4]} for row in conn.execute(
+        "SELECT id, name, components, substitute, updated_at FROM benchmark_definition ORDER BY name")]
+
+
+def _definition(conn, definition_id):
+    row = conn.execute("SELECT id, name, components, substitute FROM benchmark_definition WHERE id=?",
+                       (definition_id,)).fetchone()
+    if not row:
+        raise ValueError(T("Benchmark unbekannt"))
+    return {"id": row[0], "name": row[1], "components": json.loads(row[2]), "substitute": bool(row[3])}
+
+
+def default(conn, portfolio_id=None):
+    """The standard benchmark of one depot (``None`` = the total); never an assignment."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='benchmark_default'").fetchone():
+        return None
+    row = conn.execute("SELECT benchmark_id FROM benchmark_default WHERE scope=?",
+                       (portfolio_scope.current(conn) if portfolio_id is None else portfolio_id or 0,)).fetchone()
+    return _definition(conn, row[0]) if row else None
+
+
+def set_default(conn, portfolio_id, definition_id):
+    """Name the standard benchmark of a depot. Existing assignments stay untouched."""
+    portfolio_scope.require_portfolio(conn, portfolio_id, active=True)
+    _definition(conn, definition_id)
+    with conn:
+        _ensure(conn)
+        conn.execute("INSERT OR REPLACE INTO benchmark_default (scope, benchmark_id, updated_at) "
+                     "VALUES (?,?,CURRENT_TIMESTAMP)", (portfolio_id or 0, int(definition_id)))
+    return default(conn, portfolio_id)
+
+
+def create_definition(conn, name, components, substitute=False):
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(T("Name fehlt"))
+    basket = _components(conn, components)
+    with conn:
+        _ensure(conn)
+        try:
+            row = conn.execute("INSERT INTO benchmark_definition (name, components, substitute) VALUES (?,?,?)",
+                               (name.strip(), json.dumps(basket), int(bool(substitute))))
+        except sqlite3.IntegrityError:
+            raise ValueError(T("Benchmark-Name bereits vergeben")) from None
+        return _definition(conn, row.lastrowid)
+
+
+def update_definition(conn, definition_id, name=None, components=None):
+    current = _definition(conn, definition_id)
+    basket = _components(conn, components) if components is not None else current["components"]
+    name = current["name"] if name is None else name.strip()
+    if not name:
+        raise ValueError(T("Name fehlt"))
+    with conn:
+        try:
+            conn.execute("UPDATE benchmark_definition SET name=?, components=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                         (name, json.dumps(basket), int(definition_id)))
+        except sqlite3.IntegrityError:
+            raise ValueError(T("Benchmark-Name bereits vergeben")) from None
+    return _definition(conn, definition_id)
+
+
+def delete_definition(conn, definition_id):
+    """Removes the named benchmark and its standard pointer; stored depot assignments and their history stay."""
+    _definition(conn, definition_id)
+    with conn:
+        conn.execute("DELETE FROM benchmark_default WHERE benchmark_id=?", (int(definition_id),))
+        conn.execute("DELETE FROM benchmark_definition WHERE id=?", (int(definition_id),))
+
+
+def delete_assignment(conn, portfolio_id, since):
+    """Deletes one dated assignment of a depot; the remaining ones keep their dates and components."""
+    portfolio_scope.require_portfolio(conn, portfolio_id, active=True)
+    with conn:
+        deleted = conn.execute("DELETE FROM benchmark_assignment WHERE scope=? AND since=?",
+                               (portfolio_id or 0, since)).rowcount
+    if not deleted:
+        raise ValueError(T("Zuordnung fehlt"))
+
+
+def save(conn, portfolio_id, since, components):
+    portfolio_scope.require_portfolio(conn, portfolio_id, active=True)
+    if not isinstance(since, str) or len(since) != 10 or since > date.today().isoformat():
+        raise ValueError(T("Ungültiger Benchmark-Stichtag"))
+    try:
+        if date.fromisoformat(since).isoformat() != since:
+            raise ValueError
+    except ValueError:
+        raise ValueError(T("Ungültiger Benchmark-Stichtag")) from None
+    selected = _components(conn, components)
     with conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS benchmark_assignment (
             scope INTEGER NOT NULL, since TEXT NOT NULL, components TEXT NOT NULL,
             PRIMARY KEY(scope, since))""")
         saved = conn.execute("INSERT OR IGNORE INTO benchmark_assignment VALUES (?,?,?)",
-                             (portfolio_id or 0, since, json.dumps(list(selected.values()))))
+                             (portfolio_id or 0, since, json.dumps(selected)))
         if not saved.rowcount:
             raise ValueError(T("Für diesen Stichtag besteht bereits eine Zuordnung"))
+
+
+# No verified MSCI World index series is identified in the data (IE00B4L5Y983 is the iShares Core MSCI World
+# ETF IWDA, not the index), so the SPDR MSCI World UCITS ETF (SPPW) stays the marked substitute reference.
+MSCI_WORLD_ETF_ISIN = "IE00BFY0GT14"
+
+
+def _covered(conn, security_id, field):
+    """True when the security really carries a stored series in ``field`` (BM-FIX03: no reference without data)."""
+    return conn.execute(f"SELECT COUNT(*) FROM market_data WHERE security_id=? AND {field} > 0",
+                        (security_id,)).fetchone()[0] > 0
+
+
+def seed_standard(conn):
+    """MSCI World as the shipped standard benchmark. Without a verified index series the marked substitute
+    (an MSCI World ETF with adjusted history) is offered. Never touches an existing assignment."""
+    _ensure(conn)
+    conn.commit()
+    etf = conn.execute("SELECT id FROM security WHERE isin=?", (MSCI_WORLD_ETF_ISIN,)).fetchone()
+    if not etf or not _covered(conn, etf[0], "adjusted_close"):
+        return None
+    return create_definition(conn, T("MSCI World (Ersatzreferenz: ETF, bereinigt)"),
+                             [{"id": etf[0], "weight": 100, "kind": "adjusted"}], substitute=True)
 
 
 MAX_GAP_DAYS = 7  # longest stretch bridged between two real closes (holidays), never filled with prices
@@ -141,12 +266,21 @@ def _reference(conn, assignments, days):
     return series
 
 
-def compare(conn, period="1J", start=None, end=None, *, detail=False, as_of=None):
+def compare(conn, period="1J", start=None, end=None, *, detail=False, as_of=None, definition_id=None):
+    """``definition_id`` compares against a named benchmark for this one request only: nothing is written and
+    the stored benchmark history stays as it is."""
     cutoff = min(str(as_of)[:10], date.today().isoformat()) if as_of else date.today().isoformat()
     assignments = [a for a in history(conn) if a["since"] <= cutoff]
-    out = {"available": False, "active": assignments[-1] if assignments else None, "period": period}
+    out = {"available": False, "active": assignments[-1] if assignments else None, "period": period,
+           "temporary": None, "default": default(conn)}
+    if definition_id is not None:
+        chosen = _definition(conn, definition_id)
+        assignments = [{"since": "1900-01-01", "components": chosen["components"], "definition": chosen}]
+        out["temporary"] = chosen
+        out["active"] = None
     if not assignments:
-        return {**out, "reason": T("Keine Benchmark zugeordnet")}
+        return {**out, "reason": T("Keine Benchmark zugeordnet") if definition_id is None
+                 else T("Benchmark nicht verfügbar")}
     months = dict(portfolio_history.PERIODS)
     if not isinstance(period, str) or (period not in months and period != "custom"):
         raise ValueError(T("Ungültiger Zeitraum"))
@@ -184,6 +318,8 @@ def compare(conn, period="1J", start=None, end=None, *, detail=False, as_of=None
     if period == "MAX":  # a booking on a weekend: the comparison begins with the next depot trading day
         start = min((d for d in sessions if d >= start), default=start)
     out.update(start=start, end=end, base_currency="EUR", rebalance="each_interval", return_basis="time_weighted")
+    if definition_id is not None:  # a temporary comparison starts with the first close the reference has
+        start = max(start, assignments[0]["effective"])
     if not first or start < first or start >= end or start < assignments[0]["effective"]:
         return {**out, "reason": T("Depot oder Zuordnung deckt den Zeitraum nicht ab")}
     if start not in sessions or end not in sessions:

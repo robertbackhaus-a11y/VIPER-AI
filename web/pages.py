@@ -482,6 +482,54 @@ def register(app: FastAPI, state) -> None:  # noqa: C901 - one flat list of endp
         i18n.set_language(new.language)
         return {"saved": True, "restart_needed": db_changed}
 
+    # -- language model providers (PR02): keys outside settings.json, the model list of the chosen provider, an explicit connection test -------
+    @app.get("/api/providers")
+    async def providers(provider: Optional[str] = None):
+        """The key status of every provider that needs one and the models of ``provider`` (the one chosen, or the configured one)."""
+        from .deps import credentials, llm_client
+
+        s = state.settings
+        chosen = provider if provider in llm_client.PROVIDERS else llm_client.provider(s)
+        keys = [credentials.status(p) for p in credentials.PROVIDERS]
+        probe = replace(s, llm_provider=chosen)
+        models = await asyncio.to_thread(llm_client.models, probe)
+        return {"provider": chosen, "keys": keys, "models": models.get("models") or [], "reachable": bool(models.get("reachable")),
+                "error": models.get("error"), "env_var": llm_client.KEY_ENV.get(chosen)}
+
+    @app.post("/api/providers/key")
+    async def providers_key(request: Request):
+        """Store, change or remove the key of one provider; an empty ``key`` removes it.  The environment is never changed."""
+        from .deps import credentials, llm_client
+
+        body = await request.json()
+        name = str(body.get("provider") or "")
+        if name not in credentials.PROVIDERS:
+            raise ValueError(T("Unbekannter KI-Anbieter: {0}", name))
+        key = str(body.get("key") or "")
+        if key and len(key) < 8:
+            raise ValueError(T("Der API-Schlüssel ist zu kurz – bitte den vollständigen Schlüssel einfügen"))
+        removed = credentials.remove_key(name) if not key.strip() else False
+        if key.strip():
+            credentials.set_key(name, key)
+        state.forget()
+        return {"saved": True, "removed": removed, "status": credentials.status(name),
+                "note": T("Der Schlüssel aus der Umgebungsvariable {0} wird weiterhin bevorzugt verwendet.", llm_client.KEY_ENV[name])
+                if os.environ.get(llm_client.KEY_ENV[name]) else None}
+
+    @app.post("/api/providers/test")
+    async def providers_test(request: Request):
+        """``Verbindung testen``: the provider in four separate steps – key, reachability, model list, one short inference – so the message says which one failed."""
+        from .deps import credentials, llm_client
+
+        body = await request.json()
+        name = str(body.get("provider") or "")
+        if name not in llm_client.PROVIDERS:
+            raise ValueError(T("Unbekannter KI-Anbieter: {0}", name))
+        model_name = str(body.get("model") or "").strip()
+        probe = replace(state.settings, llm_provider=name, **{f"{name}_model": model_name} if model_name else {})
+        steps = await asyncio.to_thread(llm_client.test_connection, probe, model_name or None)
+        return {"provider": name, "steps": steps, "ok": all(s["ok"] for s in steps)}
+
     # -- cash and stock splits (v1.10.0 DM02): Manage-TradingCapitalState.record_cash / Manage-TradingCorporateActions.split_and_rebuild ----------
     def write(run) -> Any:
         """``run(conn)`` on a short write connection (autocommit; the module runs its own transaction), closed in every case."""

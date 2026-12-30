@@ -2,6 +2,27 @@
 
 How did your investments compare with an alternative chosen in advance? Select a depot or Total in the header and open [Depot strategy](depot-strategy.md). Each view has its own history. Total includes the active depots and has an independent benchmark.
 
+## Manage benchmarks
+
+Under "Manage benchmarks" you create your own benchmarks, rename them, change the weights and delete them 
+again. A benchmark consists of one or more securities whose weights add up to exactly 100%. It can be a 
+single index, a single ETF or a weighted combination of several series. Index and ETF stay distinct types: 
+the quote type decides how the series is read, not the name.
+
+Deleting a benchmark removes only the definition. The already calculated history of the depot assignments 
+remains. Individual historical assignments can be deleted selectively, for example a faulty blend from a 
+specific effective date. The comparison then uses the remaining entries.
+
+### Standard benchmark per depot
+
+The standard benchmark applies per view (Charlotte, Robert, Total) and is preselected when the page opens. 
+It never overwrites an individual assignment: if a depot already has a stored history, that history stays 
+unchanged. The supplied reference is MSCI World. If the data acquisition provides the net total return 
+index in EUR, that series is used. Otherwise a suitable MSCI World ETF with adjusted price history is 
+offered as an explicitly labelled substitute reference. The "substitute reference" note shows that the 
+series describes an ETF and not an index. No artificial prices, portfolio positions or transactions are 
+created.
+
 ## Set up the reference
 
 1. Check the symbol, currency and provider identifier in the security master. To add a missing security, use the onboarding form on the Watchlist page. Select Index or ETF and enter the exact Yahoo symbol, including a leading ^ where applicable. Watchlist membership is optional.
@@ -14,6 +35,12 @@ How did your investments compare with an alternative chosen in advance? Select a
 ![Figure 1 – Depot strategy, Total. Fictional AAA and BBB weighted 60% total return and 40% adjusted ETF.](../images/benchmark-strategy-en.png)
 
 ## Read a comparison
+
+Open Benchmarking. Select an available benchmark directly at the top. Switching does not change the depot 
+strategy: it only changes the comparison series for this request. The whole selected period is calculated 
+against the selected benchmark. The historically assigned depot benchmark remains available as its own 
+choice. A temporary comparison selection does not change any stored benchmark history; the selection 
+applies to the current view only.
 
 Open Benchmarking. Choose 1M, 3M, 6M, 1Y, 3Y, 5Y, MAX or enter two trading dates for a custom period. Presets end on the latest stored trading day of portfolio securities. If the start or end falls on a day on which not every reference is quoted, the last common close within seven days applies. An assignment dated on a weekend takes effect at the first following close; a switch dated on a non-trading day takes effect at the last close common to both baskets before it. MAX begins at the later of first valuation and first assignment. Check the actual dates above the figures. The current benchmark appears at the top. The chart lists the assignments that applied during your window.
 

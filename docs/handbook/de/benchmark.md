@@ -2,6 +2,29 @@
 
 Wie hätte sich eine vorab gewählte Alternative im selben Zeitraum entwickelt? Wählen Sie oben ein Depot oder Gesamt. Öffnen Sie [Depotstrategie](depot-strategy.md). Jede Sicht hat eine eigene Historie. Gesamt umfasst die aktiven Depots und hat eine eigene Referenz.
 
+## Benchmarks verwalten
+
+Unter „Benchmarks verwalten“ legen Sie eigene Benchmarks an, benennen sie, ändern die Gewichtung und löschen 
+sie wieder. Eine Benchmark besteht aus einem oder mehreren Wertpapieren mit Gewichten, die zusammen genau 
+100 % ergeben. Sie kann einen einzelnen Index, einen einzelnen ETF oder eine gewichtete Kombination aus 
+mehreren Reihen enthalten. Index und ETF bleiben dabei getrennte Typen: die Auswahl der Kursart entscheidet, 
+wie die Reihe gelesen wird, nicht der Name.
+
+Das Löschen einer Benchmark entfernt nur die Definition. Die bereits berechnete Historie der 
+Depotzuordnungen bleibt erhalten. Einzelne historische Zuordnungen lassen sich gezielt löschen, zum Beispiel 
+eine fehlerhafte Mischung ab einem bestimmten Stichtag. Der Vergleich rechnet danach mit den verbleibenden 
+Einträgen.
+
+### Standardbenchmark je Depot
+
+Die Standardbenchmark gilt pro Sicht (Charlotte, Robert, Gesamt) und wird beim Öffnen der Seite 
+vorausgewählt. Sie überschreibt keine individuelle Zuordnung: Ist für ein Depot bereits eine Historie 
+gespeichert, bleibt diese unverändert. Die mitgelieferte Referenz ist MSCI World. Verfügt die 
+Datenbeschaffung über den Net Total Return-Index in EUR, wird dieser verwendet. Andernfalls steht ein 
+geeigneter MSCI-World-ETF mit bereinigter Kurshistorie als ausdrücklich gekennzeichnete Ersatzreferenz zur 
+Verfügung. Der Hinweis „Ersatzreferenz“ zeigt an, dass die Reihe einen ETF und keinen Index beschreibt. 
+Es werden keine künstlichen Kurse, Depotpositionen oder Transaktionen erzeugt.
+
 ## Referenzen einrichten
 
 1. Prüfen Sie in den Stammdaten Symbol, Währung und Anbieterkennung. Fehlt ein Wert, erfassen Sie ihn über die Wertpapieranlage auf der Watchlist. Wählen Sie Index oder ETF und hinterlegen Sie das genaue Yahoo-Symbol, bei Indizes gegebenenfalls mit ^. Ein Watchlist-Eintrag ist optional.
@@ -14,6 +37,12 @@ Wie hätte sich eine vorab gewählte Alternative im selben Zeitraum entwickelt? 
 ![Abbildung 1 – Depotstrategie, Gesamt. Fiktive Referenzen AAA und BBB, 60 % Total Return und 40 % bereinigter ETF.](../images/benchmark-strategy-de.png)
 
 ## Einen Vergleich lesen
+
+Öffnen Sie Benchmarking. Wählen Sie oben direkt eine verfügbare Benchmark aus. Die Umschaltung ändert die 
+Depotstrategie nicht: Es wird nur die Vergleichsreihe für diese Anfrage gewechselt. Der gesamte gewählte 
+Zeitraum wird gegen die ausgewählte Benchmark berechnet. Die historisch zugeordnete Depotbenchmark bleibt 
+als eigene Auswahl erhalten. Eine temporäre Vergleichsauswahl verändert keine gespeicherte Benchmark-Historie; 
+die Auswahl gilt nur für die aktuelle Ansicht.
 
 Öffnen Sie Benchmarking. Wählen Sie 1M, 3M, 6M, 1J, 3J, 5J, MAX oder den eigenen Zeitraum mit zwei Handelstagen. Die festen Fenster enden am letzten gespeicherten Handelstag der Depotwerte. Liegt Beginn oder Ende auf einem Tag, an dem nicht alle Referenzen notiert sind, gilt der letzte gemeinsame Schlusskurs innerhalb von sieben Tagen. Ein Zuordnungsdatum am Wochenende wirkt ab dem ersten folgenden Schlusskurs, ein Wechsel an einem Ruhetag zum letzten gemeinsamen Schluss beider Körbe davor. MAX beginnt mit der späteren Grenze aus erster Bewertung und erster Zuordnung. Prüfen Sie die tatsächlichen Daten über den Kennzahlen. Die aktuelle Benchmark steht oben, die für den Zeitraum wirksamen Einträge unter der Grafik.
 

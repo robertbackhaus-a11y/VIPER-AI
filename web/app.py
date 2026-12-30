@@ -281,10 +281,14 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
             conn.close()
 
     @app.get("/api/benchmark")
-    async def comparison(period: str = "1J", start: str | None = None, end: str | None = None):
+    async def comparison(period: str = "1J", start: str | None = None, end: str | None = None,
+                         benchmark: str | None = None):
+        """``benchmark`` is the id of a named benchmark compared for this request only: no assignment is written."""
         module = state.engine.module("benchmarking")
+        definition_id = int(benchmark) if benchmark and benchmark.strip().isdigit() else None
         try:
-            return as_json(await state.engine.with_readonly(lambda conn: module.compare(conn, period, start, end, detail=True)))
+            return as_json(await state.engine.with_readonly(
+                lambda conn: module.compare(conn, period, start, end, detail=True, definition_id=definition_id)))
         except ValueError as exc:
             return as_json({"message": str(exc)}, 422)
 
@@ -301,7 +305,62 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
         def write():
             conn = state.engine.connect_write()
             try:
-                module.save(conn, portfolio_id, body.get("since"), body.get("components"))
+                return module.save(conn, portfolio_id, body.get("since"), body.get("components"))
+            finally:
+                conn.close()
+
+        try:
+            result = await asyncio.to_thread(write)
+        except ValueError as exc:
+            return as_json({"ok": False, "message": str(exc)}, 422)
+        state.forget()
+        return as_json({"ok": True, "history": result})
+
+    @app.post("/api/benchmark-definitions")
+    async def benchmark_definition_create(request: Request):
+        """Name a benchmark (single index, single ETF or a weighted combination). Depot assignments stay untouched."""
+        body = await _arguments(request)
+        module = state.engine.module("benchmarking")
+
+        def write():
+            conn = state.engine.connect_write()
+            try:
+                return module.create_definition(conn, body.get("name"), body.get("components"),
+                                                bool(body.get("substitute")))
+            finally:
+                conn.close()
+
+        try:
+            return as_json({"ok": True, "definition": await asyncio.to_thread(write)})
+        except ValueError as exc:
+            return as_json({"ok": False, "message": str(exc)}, 422)
+
+    @app.put("/api/benchmark-definitions/{definition_id}")
+    async def benchmark_definition_update(definition_id: int, request: Request):
+        body = await _arguments(request)
+        module = state.engine.module("benchmarking")
+
+        def write():
+            conn = state.engine.connect_write()
+            try:
+                return module.update_definition(conn, definition_id, body.get("name"), body.get("components"))
+            finally:
+                conn.close()
+
+        try:
+            return as_json({"ok": True, "definition": await asyncio.to_thread(write)})
+        except ValueError as exc:
+            return as_json({"ok": False, "message": str(exc)}, 422)
+
+    @app.delete("/api/benchmark-definitions/{definition_id}")
+    async def benchmark_definition_delete(definition_id: int):
+        """Removes the named benchmark and its standard pointer; stored depot assignments and their history stay."""
+        module = state.engine.module("benchmarking")
+
+        def write():
+            conn = state.engine.connect_write()
+            try:
+                module.delete_definition(conn, definition_id)
             finally:
                 conn.close()
 
@@ -311,6 +370,53 @@ def create_app(db_path: Optional[str] = None, settings_path: Optional[Path] = No
             return as_json({"ok": False, "message": str(exc)}, 422)
         state.forget()
         return as_json({"ok": True})
+
+    @app.delete("/api/benchmark-assignments")
+    async def benchmark_assignment_delete(request: Request):
+        """Deletes one dated assignment of the chosen depot; the remaining ones keep their dates and components."""
+        body = await _arguments(request)
+        module = state.engine.module("benchmarking")
+        portfolio_id = PORTFOLIO.get()
+
+        def write():
+            conn = state.engine.connect_write()
+            try:
+                module.delete_assignment(conn, portfolio_id, body.get("since"))
+            finally:
+                conn.close()
+
+        try:
+            await asyncio.to_thread(write)
+        except ValueError as exc:
+            return as_json({"ok": False, "message": str(exc)}, 422)
+        state.forget()
+        return as_json({"ok": True})
+
+    @app.post("/api/benchmark-default")
+    async def benchmark_default_set(request: Request):
+        """The standard benchmark of the chosen depot. An existing individual assignment is never overwritten."""
+        body = await _arguments(request)
+        module = state.engine.module("benchmarking")
+        portfolio_id = PORTFOLIO.get()
+        definition_id = body.get("benchmark_id")
+
+        def write():
+            conn = state.engine.connect_write()
+            try:
+                if definition_id in (None, "", 0):
+                    conn.execute("DELETE FROM benchmark_default WHERE scope=?", (portfolio_id or 0,))
+                    conn.commit()
+                    return None
+                return module.set_default(conn, portfolio_id, definition_id)
+            finally:
+                conn.close()
+
+        try:
+            result = await asyncio.to_thread(write)
+        except ValueError as exc:
+            return as_json({"ok": False, "message": str(exc)}, 422)
+        state.forget()
+        return as_json({"ok": True, "default": result})
 
     @app.get("/api/depot-strategy")
     async def depot_strategy_get(conformity: bool = True):

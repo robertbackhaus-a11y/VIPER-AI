@@ -2,13 +2,15 @@
 
 **Stand:** 29.12.2026
 **Ausgangspunkt:** VIPER-AI v1.13.1
-**Erreicht:** VIPER-AI v1.13.1 (29.12.2026, Korrekturrelease: Dashboard-Strategieallokation bei unvollständiger Zuordnung)
+**Erreicht:** VIPER-AI v1.13.1 (29.12.2026, Korrekturrelease: Dashboard-Strategieallokation bei unvollständiger Zuordnung; Benchmark-Verwaltung und -Auswahl)
 **Ziel:** Eigenständige lokale Investment Decision Support Platform mit Weboberfläche und VIPER-spezifischer Reasoning-Orchestrierung; kein autonomer Trader.
 
 Diese Roadmap ist die verbindliche Arbeitsgrundlage. Architektur und Begründungen: [ARCHITECTURE.md](ARCHITECTURE.md).
 Status wird erst nach Prüfung auf „erledigt“ gesetzt. Mit v1.0.0 sind M0 bis M7 abgeschlossen, mit v1.4.3 auch M3b. Zuletzt abgeschlossen:
-v1.13.1 – Korrekturrelease Dashboard-Strategieallokation (Long-Term/Swing-Anteile auch bei teilweiser Zuordnung, nicht zugeordnete Positionen separat).
+v1.13.1 – Korrekturrelease Dashboard-Strategieallokation (Long-Term/Swing-Anteile auch bei teilweiser Zuordnung, nicht zugeordnete Positionen separat) und Benchmark-Verwaltung (Benchmarks anlegen/benennen/bearbeiten/löschen, direkte Auswahl auf der Seite Benchmarking, Standardbenchmark je Depot, MSCI World als mitgelieferte Referenz).
 v1.13.0 – Portfolio Benchmarking.
+
+In Arbeit (unveröffentlicht): OpenAI- und Anthropic-Anbieter zuverlässiger machen – API-Schlüssel in den Einstellungen hinterlegen/ändern/entfernen (`viper_ai/shared/services/credentials.py`, Umgebungsvariable hat Vorrang), Modellliste je Anbieter, expliziter „Verbindung testen“-Button, differenzierte Fehlermeldungen und korrigierte Thinking-/Reasoning-Weitergabe. Ollama und Basalt bleiben unverändert.
 
 ## Status
 

@@ -12,8 +12,9 @@ Every client offers the same ``chat_stream`` as :class:`ollama_client.OllamaClie
 ``role=tool`` with ``tool_name``), the tools in OpenAI's function form, chunks of the same kinds, failures as :class:`ollama_client.OllamaError`.
 So the tool loop and the reasoning workflow do not know which provider answers.
 
-API keys are never stored in ``settings.json``: they come from the environment (``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``, optional
-``BASALT_API_KEY``).  The provider SDKs (``openai``, ``anthropic``) are imported only when that provider is used.
+API keys are never stored in ``settings.json``: :mod:`credentials` keeps them in ``credentials.json`` of the settings folder, and a key in
+the environment (``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``, optional ``BASALT_API_KEY``) wins over the stored one.  The provider SDKs
+(``openai``, ``anthropic``) are imported only when that provider is used.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import json
 import os
 from typing import Any, Iterator, Optional
 
+from . import credentials
 from .ollama_client import (CANCELLED, HTTP_ERROR, MODEL_MISSING, PROTOCOL, TIMEOUT, UNREACHABLE, CancelToken, Chunk, OllamaClient, OllamaError,
                             OllamaStatus, _normalize_call, check_ollama)
 from ..i18n import T
@@ -75,10 +77,58 @@ def check(settings, timeout: float = 2.0) -> OllamaStatus:
         return OllamaStatus(False, error=f"{type(exc).__name__}: {exc}"[:200])
 
 
+def api_key(p: str) -> Optional[str]:
+    """The key of ``p``: the environment first, then ``credentials.json`` (never raises)."""
+    key, _ = credentials.credential(p)
+    return key
+
+
+def models(settings, timeout: float = 15.0) -> dict[str, Any]:
+    """``{"reachable", "models", "error"}`` of the configured provider: the model list of the settings page, never raises."""
+    status = check(settings, timeout)
+    return {"reachable": status.reachable, "models": list(status.models or []), "error": status.error or None}
+
+
+def test_connection(settings, model_name: Optional[str] = None, timeout: float = 30.0) -> list[dict[str, Any]]:
+    """``Verbindung testen`` in four separate steps, so the message names the one that failed instead of a general provider error.
+
+    Key, reachability and model list are checked first; the short inference only runs when a model is known, and its failure text is the
+    provider's own.  Never raises.
+    """
+    p = provider(settings)
+    steps: list[dict[str, Any]] = []
+    key, source = credentials.credential(p)
+    if p in KEY_ENV:
+        steps.append({"step": "key", "ok": key is not None,
+                      "message": T("Schlüssel vorhanden ({0})", {"environment": T("aus der Umgebungsvariable {0}", KEY_ENV[p]),
+                                                                 "stored": T("hinterlegt")}.get(source or "", T("nicht gesetzt")))})
+    else:
+        steps.append({"step": "key", "ok": True, "message": T("Der Anbieter braucht keinen API-Schlüssel.")})
+    status = check(settings, timeout)
+    steps.append({"step": "reachable", "ok": status.reachable, "message": status.error or T("{0} erreichbar", label(settings)),
+                  "version": status.version})
+    chosen = str(model_name or model(settings) or "")
+    known = bool(status.models) and (not status.models or chosen in list(status.models))
+    steps.append({"step": "model", "ok": known, "model": chosen,
+                  "message": T("Modell {0} verfügbar", chosen) if known else T("Modell {0} nicht in der Modellliste des Anbieters", chosen)})
+    if not known:
+        steps.append({"step": "inference", "ok": False, "message": T("Keine Inferenz: zuerst ein verfügbares Modell wählen.")})
+        return steps
+    try:
+        client = make_client(settings, timeout)
+        text = "".join(c.text for c in client.chat_stream(chosen, [{"role": "user", "content": "OK"}], token=CancelToken()) if c.kind == "content")
+        steps.append({"step": "inference", "ok": True, "message": T("Antwort des Modells empfangen ({0} Zeichen)", len(text))})
+    except OllamaError as exc:
+        steps.append({"step": "inference", "ok": False, "message": str(exc)})
+    except Exception as exc:  # noqa: BLE001 - a test must report, not fail
+        steps.append({"step": "inference", "ok": False, "message": f"{type(exc).__name__}: {exc}"[:300]})
+    return steps
+
+
 def _api_key(p: str) -> Optional[str]:
-    key = os.environ.get(KEY_ENV[p], "").strip()
+    key = api_key(p)
     if not key and p != "basalt":  # Basalt runs without a key unless its server was started with --api-key
-        raise OllamaError(HTTP_ERROR, T("API-Schlüssel fehlt: Umgebungsvariable {0} setzen", KEY_ENV[p]))
+        raise OllamaError(HTTP_ERROR, T("API-Schlüssel fehlt: {0} setzen oder den Schlüssel in den Einstellungen hinterlegen", KEY_ENV[p]))
     return key or None
 
 
@@ -95,6 +145,12 @@ def _sdk_error(exc: Exception, token: CancelToken, who: str) -> OllamaError:
         return OllamaError(UNREACHABLE, T("{0} nicht erreichbar", who))
     if name == "AuthenticationError":
         return OllamaError(HTTP_ERROR, T("{0}: API-Schlüssel ungültig ({1})", who, message), status)
+    if name == "PermissionDeniedError":
+        return OllamaError(HTTP_ERROR, T("{0}: Zugriff verweigert – der Schlüssel darf dieses Modell nicht verwenden ({1})", who, message), status)
+    if name == "RateLimitError":
+        return OllamaError(HTTP_ERROR, T("{0}: Kontingent oder Rate-Limit erreicht ({1})", who, message), status)
+    if name in ("BadRequestError", "UnprocessableEntityError"):
+        return OllamaError(HTTP_ERROR, T("{0}: Anfrage abgelehnt – Modell oder Request-Parameter prüfen ({1})", who, message), status)
     if name == "NotFoundError":
         return OllamaError(MODEL_MISSING, T("{0}: Modell nicht vorhanden ({1})", who, message), status)
     if status is not None:
@@ -271,8 +327,11 @@ class AnthropicClient:
                 for event in stream:
                     if token.cancelled:
                         raise OllamaError(CANCELLED, T("abgebrochen"))
-                    if event.type == "content_block_delta" and event.delta.type == "text_delta":
-                        yield Chunk("content", event.delta.text)
+                    if event.type == "content_block_delta":
+                        if event.delta.type == "text_delta":
+                            yield Chunk("content", event.delta.text)
+                        elif event.delta.type == "thinking_delta":
+                            yield Chunk("thinking", event.delta.thinking)
                 final = stream.get_final_message()
             if final.stop_reason == "refusal":
                 raise OllamaError(HTTP_ERROR, T("Anthropic: Anfrage vom Modell abgelehnt (refusal)"))

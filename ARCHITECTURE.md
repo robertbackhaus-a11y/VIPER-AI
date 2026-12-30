@@ -9,7 +9,7 @@ Die Detailreferenz der Engine (Module, Schwellenwerte, MCP-Tools, Schema, Produk
 [docs/trading-agent-architecture.de.md](docs/trading-agent-architecture.de.md); dieses Dokument wiederholt sie nicht.
 
 Die Einstellung Sprache steuert Server (`viper_ai/shared/i18n.py`), Engine (`tools/trading/engine_i18n.py`) und Browser (`web/static/js/i18n.js`). Deutsche Originaltexte sind Schlüssel in `viper_ai/shared/en.json`. Zahlen, Daten, Hilfe und neue KI-Antworten folgen der Sprache. Bestehende Chats und Analysen behalten ihre Sprache.
-Ollama und Basalt laufen lokal (optionaler BASALT_API_KEY). Bei OpenAI und Anthropic verlassen Fragen und Werkzeugergebnisse den Rechner. Schlüssel stammen aus OPENAI_API_KEY bzw. ANTHROPIC_API_KEY.
+Ollama und Basalt laufen lokal (optionaler BASALT_API_KEY). Bei OpenAI und Anthropic verlassen Fragen und Werkzeugergebnisse den Rechner. Schlüssel können im Einstellungs-Anbieterbereich hinterlegt werden (`viper_ai/shared/services/credentials.py`, außerhalb der `settings.json`); eine Umgebungsvariable (OPENAI_API_KEY bzw. ANTHROPIC_API_KEY) hat weiterhin Vorrang.
 
 ## Stand v1.0.0
 
